@@ -474,18 +474,8 @@ def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False)
         except SettingsUpdateError as exc:
             raise ValueError(str(exc)) from exc
         if changed:
-            # Keep the Discord bot in step with a saved enable flag, like the
-            # page does. The import stays local: services.discord_bot imports
-            # this module, so a module-level import would be a cycle.
-            try:
-                from services.discord_bot import start_discord_bot, stop_discord_bot
-
-                if updated.get("discord_enabled"):
-                    start_discord_bot()
-                else:
-                    stop_discord_bot()
-            except Exception as exc:  # A bot restart must not undo a saved setting.
-                log_event("settings.discord_sync_failed", "Could not sync the Discord bot", error=str(exc)[:200])
+            # No Discord bot sync here: the enable flag and the allowlists are
+            # locked for the agent, so no change it can make affects the bot.
             log_event("settings.updated", "Updated settings with a tool call", keys=",".join(changed))
         return {"tool": name, "updated": changed, "settings": settings_snapshot(updated)}
 
