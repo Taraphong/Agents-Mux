@@ -23,7 +23,6 @@ def chat_settings(**overrides):
     memory.update(overrides)
     return {
         "system_prompt": "You are a helpful assistant.",
-        "memory_review": "Check the earlier conversation for continuity.",
         "skills": [],
         "memory": memory,
     }
@@ -86,17 +85,6 @@ def test_retrieval_off_leaves_the_prompt_clean(engine):
 
     assert "the deploy key lives in the safe" not in prompt
     assert "Long-term memory" not in prompt
-    assert "You are a helpful assistant." in prompt
-
-
-def test_discord_can_skip_the_memory_review_guidance(engine):
-    prompt = build_system_prompt(
-        chat_settings(),
-        [{"role": "user", "content": "hello"}],
-        include_memory_review=False,
-    )
-
-    assert "Check the earlier conversation" not in prompt
     assert "You are a helpful assistant." in prompt
 
 

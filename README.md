@@ -141,7 +141,7 @@ The Settings view is grouped into cards:
 
 - **Connection** — provider, API key, Base URL, model list, a connection test, custom API keys that skills or schedules can reference, and the Gemini card.
 - **Gemini** — capability report for the stored key (multimodal, Live, Decisions, agents), Decisions runner, managed-agent runner, and a Live API start button that mints a short-lived token in the browser.
-- **Agent** — agent name, role, system prompt, memory-review instructions, and the skills selected for every conversation.
+- **Agent** — agent name, role, system prompt, and the skills selected for every conversation.
 - **Response** — response language (`auto`, Thai, English), response style, markdown, clarifying questions, temperature, top-p, max tokens, streaming, thinking level, and the fallback model.
 - **Integrations** — machine access and the Discord bot (token, prefix, allowlists).
 - **Security** — Pairing Keys and connected devices, with per-device revoke and sign-out.

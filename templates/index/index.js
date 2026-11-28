@@ -294,7 +294,7 @@ const I18N = {
     "settings.saveScopeHint": "การบันทึกมีผลกับการตั้งค่าทุกหมวด",
     "settings.agentInstructionsTitle": "คำสั่งประจำ Agent",
     "settings.agentInstructionsHint":
-      "System prompt และสิ่งที่ Agent ควรทบทวนก่อนตอบ",
+      "System prompt ที่กำหนดบุคลิกและข้อกำหนดของ Agent",
     "settings.skillsCardTitle": "Skills",
     "settings.skillsCardHint":
       "เลือก Skill ที่จะใช้กับ Agent หรือสร้าง Skill ใหม่จากที่นี่",
@@ -345,9 +345,6 @@ const I18N = {
     "settings.customKeySaved": "บันทึกไว้ในเครื่องนี้แล้ว",
     "settings.customKeysEmpty": "ยังไม่มีคีย์อื่นที่บันทึกไว้",
     "settings.customKeyNameRequired": "กรอกชื่อคีย์และค่า API key ก่อนบันทึก",
-    "settings.memoryReview": "ทบทวนความจำ",
-    "settings.memoryReviewPlaceholder": "กำหนดสิ่งที่ Agent ควรทบทวนก่อนตอบ",
-    "settings.memoryReviewHint": "แนวทางนี้จะถูกส่งให้ Agent ทุกครั้งที่ตอบ เพื่อรักษาบริบทและลดความผิดพลาด",
     "settings.skills": "Skills ที่ใช้กับ Agent",
     "settings.skillsHint": "เลือกได้หลายสกิล ระบบจะส่งเนื้อหาไปเป็นแนวทางให้ Agent",
     "settings.newSkillName": "ชื่อ Skill ใหม่",
@@ -996,7 +993,7 @@ const I18N = {
     "settings.saveScopeHint": "Saving applies to every section",
     "settings.agentInstructionsTitle": "Agent instructions",
     "settings.agentInstructionsHint":
-      "System prompt and what the agent should review before answering",
+      "The system prompt that defines the agent's persona and rules",
     "settings.skillsCardTitle": "Skills",
     "settings.skillsCardHint":
       "Pick the skills that guide the agent, or add a new one here",
@@ -1047,9 +1044,6 @@ const I18N = {
     "settings.customKeySaved": "Saved on this machine",
     "settings.customKeysEmpty": "No other keys saved yet",
     "settings.customKeyNameRequired": "Enter a key name and value before saving",
-    "settings.memoryReview": "Memory review",
-    "settings.memoryReviewPlaceholder": "Define what the agent should review before answering",
-    "settings.memoryReviewHint": "This guidance is sent to the agent on every response to preserve context and reduce errors.",
     "settings.skills": "Skills used by the agent",
     "settings.skillsHint": "Select multiple skills. Their content will guide the agent.",
     "settings.newSkillName": "New skill name",
@@ -4843,7 +4837,6 @@ async function loadSettings() {
     customBaseUrls[activeProvider] = loadedBase;
   }
   $("system_prompt").value = s.system_prompt ?? "";
-  $("memory_review").value = s.memory_review ?? "";
   const skillsSelect = $("skills");
   skillsSelect.innerHTML = "";
   (s.available_skills || []).forEach((skill) => {
@@ -4944,7 +4937,6 @@ function collectSettingsBody() {
     model: currentModel(),
     base_url: $("base_url").value,
     system_prompt: $("system_prompt").value,
-    memory_review: $("memory_review").value,
     skills: Array.from($("skills").selectedOptions).map((option) => option.value),
     api_key: $("api_key").value,
     temperature: Number($("temperature").value),

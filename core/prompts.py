@@ -49,23 +49,15 @@ def agent_profile_prompt(settings: dict[str, Any]) -> str:
 def build_system_prompt(
     settings: dict[str, Any],
     messages: list[dict[str, Any]],
-    *,
-    include_memory_review: bool = True,
 ) -> str:
     """Assemble the system prompt with the memory block before tool rules.
 
     The block sits before the skill and tool instructions: a stored note must
     never occupy the position the model treats as the strongest instruction.
     """
-    memory_review = (
-        f"Memory review guidance:\n{settings.get('memory_review', '')}"
-        if include_memory_review and settings.get("memory_review")
-        else ""
-    )
     parts = (
         settings.get("system_prompt", ""),
         agent_profile_prompt(settings),
-        memory_review,
         memory_context_block(messages, settings),
         skills_prompt(settings),
         TOOL_INSTRUCTIONS,
