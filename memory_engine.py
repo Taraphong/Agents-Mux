@@ -697,6 +697,85 @@ def _conversation_id(record: dict[str, Any], path: Path) -> str:
     return match.group(1) if match else _hash(str(path))[:36]
 
 
+def _scheduled_conversation_ids() -> set[str]:
+    """Conversation ids stored on the scheduled jobs.
+
+    Memory keeps what the owner said, not what a cron job reported, so these
+    conversations are never ingested.
+    """
+    try:
+        from core.schedule_store import load_schedules
+    except ImportError:
+        return set()
+    conversation_ids: set[str] = set()
+    for job in load_schedules():
+        if not isinstance(job, dict):
+            continue
+        conversation_id = str(job.get("conversation_id") or "").strip()
+        if conversation_id:
+            conversation_ids.add(conversation_id)
+    return conversation_ids
+
+
+def _is_scheduled_conversation(
+    record: dict[str, Any], conversation_id: str, schedule_ids: set[str]
+) -> bool:
+    """Whether one history record was written by a scheduled job.
+
+    The scheduler stamps every message it saves with ``schedule_id`` and keeps
+    the conversation id on the job; either marker is enough, so renaming the
+    title or deleting the job cannot turn a cron run into a memory.
+    """
+    if conversation_id in schedule_ids:
+        return True
+    messages = record.get("messages")
+    if not isinstance(messages, list):
+        return False
+    return any(
+        isinstance(message, dict) and message.get("schedule_id")
+        for message in messages
+    )
+
+
+def _purge_scheduled_conversations(
+    connection: sqlite3.Connection,
+    conversation_ids: set[str],
+    *,
+    fts_ready: bool,
+    vec_ready: bool,
+) -> int:
+    """Drop rows an older build indexed from scheduled-job conversations.
+
+    REM and Deep Sleep read the candidate table, not the history files, so
+    skipping the file alone would let cron output keep scoring every night.
+    Promoted entries in MEMORY.md stay: those are already the owner's memory.
+    """
+    removed = 0
+    for conversation_id in sorted(conversation_ids):
+        message_ids = [
+            row["id"]
+            for row in connection.execute(
+                "SELECT id FROM message WHERE conversation_id = ?", (conversation_id,)
+            )
+        ]
+        removed += len(message_ids)
+        connection.execute("DELETE FROM message WHERE conversation_id = ?", (conversation_id,))
+        for message_id in message_ids:
+            if fts_ready:
+                try:
+                    connection.execute("DELETE FROM message_fts WHERE rowid = ?", (message_id,))
+                except sqlite3.DatabaseError:
+                    pass
+            if vec_ready:
+                try:
+                    connection.execute("DELETE FROM message_vec WHERE rowid = ?", (message_id,))
+                except sqlite3.DatabaseError:
+                    pass
+        connection.execute("DELETE FROM candidate WHERE conversation_id = ?", (conversation_id,))
+        connection.execute("DELETE FROM source WHERE conversation_id = ?", (conversation_id,))
+    return removed
+
+
 def _find_candidate(connection: sqlite3.Connection, norm_hash: str) -> sqlite3.Row | None:
     """Find a staged candidate with the same normalised text."""
     return connection.execute(
@@ -889,8 +968,15 @@ def light_sleep(
     now = now_local()
     fts_ready = _get_meta(connection, "fts5_ready", "0") == "1"
     vec_ready = _vec_state(connection)["ready"]
+    schedule_ids = _scheduled_conversation_ids()
+    scheduled_conversations: set[str] = set()
     for path, record in _iter_history():
         conversation_id = _conversation_id(record, path)
+        if _is_scheduled_conversation(record, conversation_id, schedule_ids):
+            # A cron run is machine output, not something the owner typed, so it
+            # must not reach the notes, the candidates or a long-term memory.
+            scheduled_conversations.add(conversation_id)
+            continue
         title = str(record.get("title") or "Conversation")
         updated = str(record.get("updated_at") or record.get("created_at") or _iso(now))
         if record.get("locked") and not config["include_locked"]:
@@ -984,6 +1070,19 @@ def light_sleep(
             "message_count = excluded.message_count, ingested_at = excluded.ingested_at",
             (conversation_id, title[:120], str(path), updated, len(messages), _iso(now)),
         )
+    if not dry_run and (scheduled_conversations or schedule_ids):
+        purged = _purge_scheduled_conversations(
+            connection,
+            scheduled_conversations | schedule_ids,
+            fts_ready=fts_ready,
+            vec_ready=vec_ready,
+        )
+        if purged:
+            _log(
+                "memory.schedule",
+                "Removed scheduled-job conversations from the memory index",
+                messages=purged,
+            )
     _set_meta(connection, "last_ingest_at", _iso(now))
     return stats
 
