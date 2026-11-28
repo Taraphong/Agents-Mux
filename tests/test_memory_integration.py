@@ -3,7 +3,8 @@
 Covered here: a keyless loopback endpoint is ready for web chat, a summary
 provider never inherits the chat provider's Base URL, a marked tool result is
 kept out of the index while an ordinary message that merely starts with "Tool
-output" is kept, and a daily note gains only the turns it does not have yet.
+output" is kept, a daily note gains only the turns it does not have yet, and a
+scheduled-job conversation is never ingested as memory.
 """
 
 import json
@@ -14,6 +15,7 @@ import pytest
 from core.providers import keyless_loopback_provider, list_models, provider_readiness
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
+CRON_CONVERSATION_ID = "22222222-2222-2222-2222-222222222222"
 LOOPBACK = "http://127.0.0.1:8080/v1"
 REMOTE = "https://api.example.com/v1"
 
@@ -23,7 +25,7 @@ def provider_settings(provider, *, model="local-model", base_url=LOOPBACK):
     return {"provider": provider, "model": model, "base_url": base_url, "api_keys": {}}
 
 
-def write_history(module, messages, *, age_minutes=90):
+def write_history(module, messages, *, conversation_id=CONVERSATION_ID, title="Test chat", age_minutes=90):
     """Write one conversation record where light_sleep will find it.
 
     The timestamp comes from the engine clock, not a fixed date: the scoring
@@ -36,15 +38,15 @@ def write_history(module, messages, *, age_minutes=90):
     folder.mkdir(parents=True, exist_ok=True)
     stamp = stamp_dt.isoformat(timespec="seconds")
     record = {
-        "id": CONVERSATION_ID,
-        "title": "Test chat",
+        "id": conversation_id,
+        "title": title,
         "created_at": stamp,
         "updated_at": stamp,
         "locked": False,
         "pinned": False,
         "messages": messages,
     }
-    path = folder / f"{stamp_dt.strftime('%H-%M-%S')}_{CONVERSATION_ID}.json"
+    path = folder / f"{stamp_dt.strftime('%H-%M-%S')}_{conversation_id}.json"
     path.write_text(
         json.dumps(record), encoding="utf-8"
     )
@@ -245,3 +247,81 @@ def test_daily_note_keeps_owner_edits_and_adds_other_conversations(engine):
     assert "my edit" in text
     assert text.count("<!-- conv:") == 2
     assert text.count("## Second chat") == 1
+
+
+# --------------------------------------------------------------------------- #
+# A scheduled-job conversation is machine output, not memory input
+# --------------------------------------------------------------------------- #
+
+
+def test_light_sleep_skips_scheduled_job_conversations(engine):
+    write_history(
+        engine,
+        [{"role": "user", "content": "remember that the backup runs to the NAS"}],
+    )
+    write_history(
+        engine,
+        [
+            {"role": "user", "content": "nightly report about the backup", "schedule_id": "job-1"},
+            {"role": "assistant", "content": "The backup finished at 03:00.", "schedule_id": "job-1"},
+        ],
+        conversation_id=CRON_CONVERSATION_ID,
+        title="⏰ Nightly report",
+        age_minutes=30,
+    )
+    config = engine.normalize_settings({"llm": False})
+
+    with engine._session() as connection:
+        connection.isolation_level = None
+        connection.execute("BEGIN")
+        stats = engine.light_sleep(connection, config, "run-cron", dry_run=True)
+        texts = [row["text"] for row in connection.execute("SELECT text FROM message")]
+        sources = [
+            row["conversation_id"]
+            for row in connection.execute("SELECT conversation_id FROM source")
+        ]
+        candidates = [row["text"] for row in connection.execute("SELECT text FROM candidate")]
+        connection.execute("ROLLBACK")
+
+    assert texts == ["remember that the backup runs to the NAS"]
+    assert sources == [CONVERSATION_ID]
+    assert candidates == ["remember that the backup runs to the NAS"]
+    assert stats["messages"] == 1
+
+
+def test_a_run_removes_rows_indexed_from_a_scheduled_job_before_the_fix(engine):
+    write_history(
+        engine,
+        [{"role": "user", "content": "nightly report", "schedule_id": "job-1"}],
+        conversation_id=CRON_CONVERSATION_ID,
+        title="⏰ Nightly report",
+    )
+    config = engine.normalize_settings({"llm": False})
+
+    with engine._session() as connection:
+        connection.isolation_level = None
+        connection.execute("BEGIN")
+        # Rows an older build wrote before scheduled jobs were excluded.
+        connection.execute(
+            "INSERT INTO message (conversation_id, idx, role, text, norm_hash) "
+            "VALUES (?, 0, 'user', 'nightly report', 'cron-hash')",
+            (CRON_CONVERSATION_ID,),
+        )
+        connection.execute(
+            "INSERT INTO source (conversation_id, title, path, updated_at, message_count) "
+            "VALUES (?, '⏰ Nightly report', 'history/cron.json', '2026-01-01T00:00:00', 1)",
+            (CRON_CONVERSATION_ID,),
+        )
+        connection.execute(
+            "INSERT INTO candidate (id, conversation_id, message_idx, text, norm_hash, occurrences) "
+            "VALUES ('candidate-cron', ?, 0, 'nightly report', 'cron-hash', 1)",
+            (CRON_CONVERSATION_ID,),
+        )
+        engine.light_sleep(connection, config, "run-cleanup", dry_run=False)
+        counts = tuple(
+            connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("message", "source", "candidate")
+        )
+        connection.execute("ROLLBACK")
+
+    assert counts == (0, 0, 0)
