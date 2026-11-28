@@ -2,14 +2,16 @@
 
 The Settings page (``PUT /api/settings``) and the AI's own ``update_settings``
 tool both go through :func:`apply_settings_payload`, so the agent can change its
-name, behaviour, models, memory options and Discord allowlists exactly the way
-the page does instead of a second set of rules drifting from the first one.
+name, behaviour, models and memory options exactly the way the page does instead
+of a second set of rules drifting from the first one.
 
-Two kinds of setting stay out of the agent's reach: the stored secrets (API
-keys, the Discord token) and the switches that decide whether tools need an
-approval at all (``machine_access`` and the per-message ``command_mode``). A
-model must never be able to lift its own permission gate; those changes are
-made by the person on the Settings page.
+Three kinds of setting stay out of the agent's reach: the stored secrets (API
+keys, the Discord token), everything that decides where a stored key is sent
+(the chat ``base_url`` and ``memory.base_url``), and the switches that widen its
+own permissions (``machine_access``, ``command_mode``, the Discord enable flag
+and its allowlists). A model must never be able to exfiltrate its own key or
+lift its own permission gate; those changes are made by the person on the
+Settings page.
 """
 
 import os
@@ -67,10 +69,8 @@ ALLOWED_SETTING_KEYS = {
     "discord_allowed_channels",
     "machine_access",
 }
-# The identity and behaviour fields the AI may change about itself.
-AGENT_SETTING_KEYS = ALLOWED_SETTING_KEYS - {"machine_access"}
-# Settings that hold a credential, and the switches that decide whether a tool
-# needs an approval. The page writes them; the agent only reads a masked report.
+# Settings that hold a credential. The page writes them; the agent only reads a
+# masked report.
 SECRET_SETTING_KEYS = {
     "api_key",
     "api_keys",
@@ -79,7 +79,24 @@ SECRET_SETTING_KEYS = {
     "delete_custom_api_key",
     "discord_token",
 }
-LOCKED_AGENT_KEYS = SECRET_SETTING_KEYS | {"machine_access", "command_mode"}
+# The endpoint a stored key travels to. get_base_url() hands the provider key to
+# whatever `base_url` names, so an agent-writable Base URL would turn one tool
+# call into key exfiltration; `memory.base_url` is the same gate for the nightly
+# summary request.
+LOCKED_ENDPOINT_KEYS = {"base_url"}
+# The switches that widen the agent's own permissions: whether a tool needs an
+# approval at all, and who may talk to the Discord bot (an empty allowlist means
+# "no restriction", so it cannot be an agent-writable value either).
+LOCKED_PERMISSION_KEYS = {
+    "machine_access",
+    "command_mode",
+    "discord_enabled",
+    "discord_allowed_users",
+    "discord_allowed_channels",
+}
+LOCKED_AGENT_KEYS = SECRET_SETTING_KEYS | LOCKED_ENDPOINT_KEYS | LOCKED_PERMISSION_KEYS
+# The identity and behaviour fields the AI may change about itself.
+AGENT_SETTING_KEYS = ALLOWED_SETTING_KEYS - LOCKED_AGENT_KEYS
 MASK = "••••••••"
 
 
@@ -117,21 +134,37 @@ def _bounded_int(value: Any, low: int, high: int, fallback: int) -> int:
 
 
 def _reject_locked_agent_keys(body: dict[str, Any]) -> None:
-    """Refuse a change to a secret or to the agent's own permission switches."""
+    """Refuse a change to a secret, an endpoint, or a permission switch.
+
+    These are the values that would let a model exfiltrate its own key (the Base
+    URLs) or widen its own permissions (``machine_access``, ``command_mode``, the
+    Discord enable flag and its allowlists), so the Settings page keeps the only
+    write path for them.
+    """
+
+    def locked(field: str) -> None:
+        raise SettingsUpdateError(
+            "agent_setting_locked",
+            f"The AI cannot change \"{field}\": the Settings page owns the secrets, "
+            "the endpoints a key is sent to, and the tool and bot permissions. "
+            "Ask the user to change it there.",
+            field=field,
+        )
+
     for key in body:
         if key in LOCKED_AGENT_KEYS:
-            raise SettingsUpdateError(
-                "agent_setting_locked",
-                f"The AI cannot change \"{key}\": it holds a secret or controls tool permissions. "
-                "Change it on the Settings page.",
-                field=key,
-            )
+            locked(key)
         if key not in AGENT_SETTING_KEYS:
             raise SettingsUpdateError(
                 "agent_setting_unknown",
                 f"Unknown setting \"{key}\". Read get_settings for the names it may change.",
                 field=key,
             )
+    memory = body.get("memory")
+    if isinstance(memory, dict) and "base_url" in memory:
+        # `memory` itself stays writable (options, model), but its endpoint is
+        # the same exfiltration gate as the chat base_url.
+        locked("memory.base_url")
 
 
 def apply_settings_payload(

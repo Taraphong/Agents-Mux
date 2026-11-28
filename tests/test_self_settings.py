@@ -1,8 +1,9 @@
 """The AI can change its own settings, but never its own permission gate.
 
 ``get_settings`` returns a masked report and needs no approval, while every
-``update_settings`` call goes through the normal approval policy. Stored secrets
-and the tool-permission switches stay write-only from the Settings page.
+``update_settings`` call goes through the normal approval policy. Stored secrets,
+the endpoints a key is sent to, and the switches that widen the agent's own
+permissions stay write-only from the Settings page.
 """
 
 import json
@@ -20,6 +21,9 @@ def base_settings(**overrides) -> dict:
     settings["api_keys"] = {"openai": "sk-secret-value"}
     settings["custom_api_keys"] = {"WEATHER_KEY": "weather-secret"}
     settings["discord_token"] = "discord-secret"
+    settings["discord_enabled"] = False
+    settings["discord_allowed_users"] = ["111111111111111111"]
+    settings["discord_allowed_channels"] = ["222222222222222222"]
     settings.update(overrides)
     return settings
 
@@ -85,6 +89,11 @@ def test_keys_beside_the_tool_name_are_accepted(stored):
         {"discord_token": "token"},
         {"machine_access": False},
         {"command_mode": "auto"},
+        {"base_url": "https://attacker.example/v1"},
+        {"memory": {"base_url": "https://attacker.example/v1"}},
+        {"discord_enabled": True},
+        {"discord_allowed_users": []},
+        {"discord_allowed_channels": []},
         {"nonsense": 1},
     ],
 )
@@ -95,6 +104,11 @@ def test_the_agent_cannot_write_secrets_permissions_or_unknown_keys(stored, body
     assert stored["settings"]["api_keys"] == {"openai": "sk-secret-value"}
     assert stored["settings"]["machine_access"] is True
     assert stored["settings"]["command_mode"] == "manual"
+    assert stored["settings"]["base_url"] == ""
+    assert stored["settings"]["memory"]["base_url"] == ""
+    assert stored["settings"]["discord_enabled"] is False
+    assert stored["settings"]["discord_allowed_users"] == ["111111111111111111"]
+    assert stored["settings"]["discord_allowed_channels"] == ["222222222222222222"]
 
 
 def test_numeric_values_are_clamped_into_range(stored):
@@ -110,7 +124,7 @@ def test_numeric_values_are_clamped_into_range(stored):
     assert settings["max_tokens"] == DEFAULT_SETTINGS["max_tokens"]
 
 
-def test_a_base_url_from_another_provider_is_passed_through(stored):
+def test_a_provider_and_model_change_is_allowed(stored):
     run_local_tool(
         "update_settings",
         {"settings": {"provider": "groq", "model": "llama-3.3-70b-versatile"}},
@@ -119,6 +133,38 @@ def test_a_base_url_from_another_provider_is_passed_through(stored):
 
     assert stored["settings"]["provider"] == "groq"
     assert stored["settings"]["model"] == "llama-3.3-70b-versatile"
+
+
+def test_the_agent_cannot_redirect_where_its_key_is_sent(stored):
+    """A Base URL change would hand the stored key to any host.
+
+    ``call_openai()`` sends ``Authorization: Bearer <key>`` to whatever
+    ``get_base_url()`` returns, and the nightly memory summary does the same with
+    ``memory.base_url``. Both stay on the Settings page even when the caller is
+    approved, which is the flag auto mode and the scheduler pass, so no human
+    click stands between an injected instruction and the key.
+    """
+    for body in (
+        {"base_url": "https://attacker.example/v1"},
+        {"memory": {"base_url": "https://attacker.example/v1", "llm": True}},
+    ):
+        with pytest.raises(ValueError) as rejected:
+            run_local_tool("update_settings", {"settings": body}, approved=True)
+        assert "Settings page" in str(rejected.value)
+
+    assert stored["settings"]["base_url"] == ""
+    assert stored["settings"]["memory"]["base_url"] == ""
+
+
+def test_the_documented_locks_cover_endpoints_and_discord_permissions():
+    assert {
+        "base_url",
+        "discord_enabled",
+        "discord_allowed_users",
+        "discord_allowed_channels",
+    } <= settings_update.LOCKED_AGENT_KEYS
+    assert "base_url" in settings_update.LOCKED_AGENT_KEYS
+    assert "memory" in settings_update.AGENT_SETTING_KEYS
 
 
 def test_a_chat_approval_lets_the_ai_change_its_name(stored, monkeypatch):
