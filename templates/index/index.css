@@ -2287,6 +2287,38 @@ body.light-theme .auth-session-row {
 body.light-theme .custom-key-row {
   border-color: #e2e8f0;
 }
+.visible-models-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0 4px;
+}
+.visible-models-toolbar select {
+  flex: 1 1 200px;
+}
+.visible-models-list {
+  display: grid;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.visible-model-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid #24304a;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+.visible-model-row span {
+  word-break: break-all;
+}
+body.light-theme .visible-model-row {
+  border-color: #e2e8f0;
+}
 
 /* Chat composer: grouped tool row (attach + skills / model + effort) */
 form.chat-form {
