@@ -27,7 +27,7 @@ const I18N = {
     "nav.chat": "แชต",
     "nav.settings": "ตั้งค่า",
     "nav.schedule": "งานตามเวลา",
-    "nav.logs": "Log ระบบ",
+    "nav.logs": "Log",
     "nav.about": "เกี่ยวกับ",
     "sidebar.history": "ประวัติการพูดคุย",
     "history.renameTitle": "เปลี่ยนชื่อประวัติ",
@@ -483,12 +483,18 @@ const I18N = {
     "schedule.editing": "กำลังแก้ไขงานตามเวลา",
     "schedule.updated": "บันทึกการแก้ไขแล้ว",
     "schedule.editCancelled": "ยกเลิกการแก้ไขแล้ว",
-    "logs.title": "Log ระบบ",
+    "logs.title": "Log",
     "logs.system": "Log ระบบ",
     "logs.agent": "Log Agent",
     "logs.filterAria": "ประเภท log",
     "logs.hint":
-      "ดูขั้นตอนการเรียก AI และเครื่องมือย้อนหลังล่าสุด โดยไม่แสดง API key หรือเนื้อหาไฟล์",
+      "แยกเป็น Log ระบบ และ Log Agent อย่างชัดเจน โดยไม่แสดง API key หรือเนื้อหาไฟล์",
+    "logs.systemHint":
+      "เหตุการณ์ของเซิร์ฟเวอร์: การจับคู่อุปกรณ์ ความปลอดภัย TLS ประวัติ ความจำ และการอัปเดตระบบ",
+    "logs.agentHint":
+      "เหตุการณ์ของ Agent: การแชต การเรียกเครื่องมือ การเรียกผู้ให้บริการ งานตามเวลา และ Discord",
+    "logs.systemTabAria": "แสดง Log ระบบ",
+    "logs.agentTabAria": "แสดง Log Agent",
     "logs.saveFile": "บันทึกไฟล์",
     "logs.delete": "ลบ Log",
     "logs.deleteConfirm": "ต้องการลบ Log ทั้งหมดถาวรหรือไม่?",
@@ -496,6 +502,8 @@ const I18N = {
     "logs.refresh": "รีเฟรช",
     "logs.loading": "กำลังโหลด...",
     "logs.empty": "ยังไม่มี log",
+    "logs.systemEmpty": "ยังไม่มี Log ระบบ",
+    "logs.agentEmpty": "ยังไม่มี Log Agent",
     "logs.loadError": "โหลด log ไม่สำเร็จ: {message}",
     "logs.saveFailed": "บันทึกไม่สำเร็จ",
     "about.title": "เกี่ยวกับระบบ",
@@ -505,7 +513,7 @@ const I18N = {
       "API key จะเก็บฝั่งเซิร์ฟเวอร์ในไฟล์ตั้งค่าที่ไม่ถูก commit เข้า Git",
     "page.settings": "ตั้งค่าระบบ",
     "page.schedule": "งานตามเวลา",
-    "page.logs": "Log ระบบ",
+    "page.logs": "Log",
     "page.about": "เกี่ยวกับระบบ",
     "usage.duration": "{duration} วินาที",
     "usage.unknownDuration": "ไม่ทราบเวลา",
@@ -718,7 +726,7 @@ const I18N = {
     "nav.chat": "Chat",
     "nav.settings": "Settings",
     "nav.schedule": "Scheduled jobs",
-    "nav.logs": "System logs",
+    "nav.logs": "Logs",
     "nav.about": "About",
     "sidebar.history": "Conversation history",
     "history.renameTitle": "Rename conversation",
@@ -1175,12 +1183,18 @@ const I18N = {
     "schedule.editing": "Editing scheduled job",
     "schedule.updated": "Scheduled job updated",
     "schedule.editCancelled": "Edit cancelled",
-    "logs.title": "System logs",
-    "logs.system": "System logs",
-    "logs.agent": "Agent logs",
+    "logs.title": "Logs",
+    "logs.system": "System log",
+    "logs.agent": "Agent log",
     "logs.filterAria": "Log type",
     "logs.hint":
-      "Review recent AI and tool activity without exposing API keys or file contents.",
+      "System logs and agent logs are kept apart, without exposing API keys or file contents.",
+    "logs.systemHint":
+      "Server events: device pairing, security, TLS, history, memory and system updates.",
+    "logs.agentHint":
+      "Agent events: chat turns, tool calls, provider requests, scheduled jobs and Discord.",
+    "logs.systemTabAria": "Show system logs",
+    "logs.agentTabAria": "Show agent logs",
     "logs.saveFile": "Save file",
     "logs.delete": "Delete logs",
     "logs.deleteConfirm": "Delete all logs permanently?",
@@ -1188,6 +1202,8 @@ const I18N = {
     "logs.refresh": "Refresh",
     "logs.loading": "Loading...",
     "logs.empty": "No logs yet",
+    "logs.systemEmpty": "No system logs yet",
+    "logs.agentEmpty": "No agent logs yet",
     "logs.loadError": "Could not load logs: {message}",
     "logs.saveFailed": "Save failed",
     "about.title": "About",
@@ -1197,7 +1213,7 @@ const I18N = {
       "API keys are stored only on the server in a settings file that is not committed to Git.",
     "page.settings": "Settings",
     "page.schedule": "Scheduled jobs",
-    "page.logs": "System logs",
+    "page.logs": "Logs",
     "page.about": "About",
     "usage.duration": "{duration}s",
     "usage.unknownDuration": "unknown duration",
@@ -1539,7 +1555,7 @@ let scheduleRefreshTimer = null;
 const SCHEDULE_REFRESH_MS = 20000;
 let currentLogs = [];
 let logsFilter = "system";
-const agentLogPrefixes = ["chat.", "tool.", "provider."];
+const AGENT_LOG_PREFIXES = ["chat.", "tool.", "provider.", "schedule.", "discord."];
 let logsLoaded = false;
 let logsError = "";
 let emptyConversationMode = "ready";
@@ -2699,8 +2715,34 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     }
   });
 });
+// The two tabs are exclusive: anything an agent did (chat turn, tool call,
+// provider request, scheduled run, Discord reply) belongs to the agent log and
+// never appears in the system log.
+function isAgentLog(item) {
+  const event = String((item && item.event) || "");
+  return AGENT_LOG_PREFIXES.some((prefix) => event.startsWith(prefix));
+}
+function systemLogs() {
+  return currentLogs.filter((item) => !isAgentLog(item));
+}
+function agentLogs() {
+  return currentLogs.filter(isAgentLog);
+}
+function renderLogFilterState() {
+  $("logs-system-count").textContent = String(systemLogs().length);
+  $("logs-agent-count").textContent = String(agentLogs().length);
+  document.querySelectorAll("[data-logs-filter]").forEach((button) => {
+    const active = button.dataset.logsFilter === logsFilter;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  $("logs-filter-hint").textContent = t(
+    logsFilter === "agent" ? "logs.agentHint" : "logs.systemHint",
+  );
+}
 function renderLogs() {
   const list = $("logs-list");
+  renderLogFilterState();
   if (logsError) {
     list.innerHTML = `<p class="hint">${escapeHtml(t("logs.loadError", { message: logsError }))}</p>`;
     return;
@@ -2709,11 +2751,9 @@ function renderLogs() {
     list.innerHTML = `<p class="hint">${escapeHtml(t("logs.loading"))}</p>`;
     return;
   }
-  const visibleLogs = logsFilter === "agent"
-    ? currentLogs.filter((item) => agentLogPrefixes.some((prefix) => String(item.event || "").startsWith(prefix)))
-    : currentLogs;
+  const visibleLogs = logsFilter === "agent" ? agentLogs() : systemLogs();
   if (!visibleLogs.length) {
-    list.innerHTML = `<p class="hint">${escapeHtml(t("logs.empty"))}</p>`;
+    list.innerHTML = `<p class="hint">${escapeHtml(t(logsFilter === "agent" ? "logs.agentEmpty" : "logs.systemEmpty"))}</p>`;
     return;
   }
   list.innerHTML = visibleLogs
@@ -2736,8 +2776,6 @@ function renderLogs() {
 document.querySelectorAll("[data-logs-filter]").forEach((button) => {
   button.addEventListener("click", () => {
     logsFilter = button.dataset.logsFilter;
-    document.querySelectorAll("[data-logs-filter]").forEach((item) => item.classList.remove("active"));
-    button.classList.add("active");
     renderLogs();
   });
 });
