@@ -638,6 +638,21 @@ const I18N = {
     "history.emptyHint": "เริ่มบทสนทนาใหม่ได้เลยครับ",
     "nav.memory": "ความจำ",
     "page.memory": "ความจำ",
+    "settings.group.models": "โมเดล",
+    "settings.group.modelsDesc":
+      "เลือกโมเดลที่จะให้แสดงในช่องเลือกโมเดลตอนแชท",
+    "settings.models.title": "โมเดลที่ให้เลือกตอนใช้งาน",
+    "settings.models.hint":
+      "บางค่ายมีโมเดลหลายตัวในรายการ แต่บางตัวใช้กับคีย์นี้ไม่ได้ เลือกได้ว่าจะให้ตัวไหนแสดงในช่องเลือกโมเดลของหน้าคุย ตัวที่ไม่เลือกยังใช้เป็น fallback หรือตั้งค่าอื่นได้",
+    "settings.models.providerAria": "เลือกค่ายที่ต้องการจัดการโมเดล",
+    "settings.models.reload": "โหลดรายการใหม่",
+    "settings.models.showAll": "เลือกทั้งหมด",
+    "settings.models.empty": "ไม่พบรายการโมเดลของค่ายนี้",
+    "settings.models.selectedCount": "แสดง {count} จาก {total} โมเดล",
+    "settings.models.allSelected": "แสดงทั้งหมด ({count} โมเดล)",
+    "settings.models.saveHint":
+      "กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล",
+    "settings.models.loadFailed": "โหลดรายการโมเดลไม่สำเร็จ",
     "settings.group.memory": "ความจำ",
     "settings.group.memoryDesc":
       "คัดกรองความจำเบื้องหลังตอนเครื่องว่าง แล้วโปรโมตเฉพาะเรื่องที่ผ่านเกณฑ์ลง MEMORY.md",
@@ -1336,6 +1351,21 @@ const I18N = {
     "history.emptyHint": "You can start a new conversation.",
     "nav.memory": "Memory",
     "page.memory": "Memory",
+    "settings.group.models": "Models",
+    "settings.group.modelsDesc":
+      "Choose which models appear in the chat model picker",
+    "settings.models.title": "Models offered while chatting",
+    "settings.models.hint":
+      "Some providers list many models but only a few work with this key. Pick which ones appear in the chat model picker; unchecked models can still be used as a fallback or in other settings.",
+    "settings.models.providerAria": "Choose the provider to manage models for",
+    "settings.models.reload": "Reload list",
+    "settings.models.showAll": "Select all",
+    "settings.models.empty": "No models found for this provider",
+    "settings.models.selectedCount": "Showing {count} of {total} models",
+    "settings.models.allSelected": "Showing all ({count} models)",
+    "settings.models.saveHint":
+      "Press Save settings to apply this list to the model picker",
+    "settings.models.loadFailed": "Could not load the model list",
     "settings.group.memory": "Memory",
     "settings.group.memoryDesc":
       "Consolidate memory in the background when the machine is idle, and promote only the topics that pass the threshold into MEMORY.md",
@@ -1558,6 +1588,11 @@ let emptyConversationMode = "ready";
 let modelStatus = { key: "settings.modelNotFetched", vars: {}, title: "" };
 let currentChatModels = [];
 let currentChatSelected = "";
+// Models the user allowed in the chat picker, per provider. A provider without
+// an entry is unrestricted, so a fresh install still lists every model.
+let visibleModels = {};
+let visibleModelsList = [];
+let chatModelsProvider = "";
 let currentScheduleModels = [];
 let currentScheduleSelected = "";
 let currentScheduleEditingId = "";
@@ -2660,6 +2695,7 @@ document.querySelectorAll("nav button").forEach((button) =>
 );
 const SETTINGS_SECTIONS = [
   "connection",
+  "models",
   "agent",
   "response",
   "integrations",
@@ -2709,6 +2745,10 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // Opening the panel refreshes the check result the idle watcher recorded.
     if (button.dataset.settingsSection === "update") {
       loadUpdateState({ quiet: true });
+    }
+    // The model panel reads the provider list, so it loads when opened.
+    if (button.dataset.settingsSection === "models") {
+      loadVisibleModels();
     }
   });
 });
@@ -4193,6 +4233,7 @@ function updateModelOptions(provider, selected = "", models = null) {
 let modelsRequestGeneration = 0;
 async function fetchModels(provider, selected = "", apiKey = "") {
   const generation = ++modelsRequestGeneration;
+  chatModelsProvider = provider;
   $("model_status").textContent = t("model.fetching");
   try {
     const r = apiKey
@@ -4405,9 +4446,85 @@ $("schedule-model").addEventListener("change", (event) => {
 $("fallback_model_select").addEventListener("change", (event) => {
   currentFallbackSelected = event.target.value;
 });
+function visibleModelIds(provider) {
+  const ids = visibleModels[provider];
+  return Array.isArray(ids) && ids.length ? ids : null;
+}
+function filterChatModels(provider, models) {
+  const listed = models || [];
+  const allowedIds = visibleModelIds(provider);
+  if (!allowedIds) return listed;
+  const allowed = new Set(allowedIds.map(String));
+  return listed.filter((model) => allowed.has(String(model.id || model)));
+}
+function visibleModelsStatus(provider, total, chosen) {
+  $("visible-models-status").textContent = visibleModelIds(provider)
+    ? t("settings.models.selectedCount", { count: chosen, total })
+    : t("settings.models.allSelected", { count: total });
+}
+function renderVisibleModels(provider, models) {
+  const list = $("visible-models-list");
+  const ids = (models || [])
+    .map((model) => String(model.id || model))
+    .filter(Boolean);
+  visibleModelsList = ids;
+  if (!ids.length) {
+    list.innerHTML = `<p class="hint">${escapeHtml(t("settings.models.empty"))}</p>`;
+    $("visible-models-status").textContent = "";
+    return;
+  }
+  const allowedIds = visibleModelIds(provider);
+  const chosen = new Set(allowedIds || ids);
+  list.innerHTML = ids
+    .map(
+      (id) =>
+        `<label class="visible-model-row"><input type="checkbox" value="${escapeHtml(id)}"${chosen.has(id) ? " checked" : ""} /><span>${escapeHtml(id)}</span></label>`,
+    )
+    .join("");
+  visibleModelsStatus(provider, ids.length, chosen.size);
+}
+function storeVisibleModels() {
+  const boxes = Array.from(
+    $("visible-models-list").querySelectorAll('input[type="checkbox"]'),
+  );
+  if (!boxes.length) return;
+  const provider = $("visible_models_provider").value;
+  const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
+  // Every model checked is stored as "no restriction" so a model the provider
+  // adds later shows up without editing this list again.
+  if (chosen.length === boxes.length) delete visibleModels[provider];
+  else visibleModels[provider] = chosen;
+  visibleModelsStatus(provider, boxes.length, chosen.length);
+}
+async function loadVisibleModels() {
+  const provider = $("visible_models_provider").value;
+  $("visible-models-status").textContent = t("model.fetching");
+  try {
+    const response = await fetch(
+      `/api/models?provider=${encodeURIComponent(provider)}`,
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok && !Array.isArray(data.models)) {
+      throw new Error(data.error || t("settings.models.loadFailed"));
+    }
+    renderVisibleModels(provider, data.models || []);
+  } catch (error) {
+    $("visible-models-list").innerHTML = `<p class="hint">${escapeHtml(error.message || t("settings.models.loadFailed"))}</p>`;
+    $("visible-models-status").textContent = "";
+  }
+}
+$("visible_models_provider").addEventListener("change", loadVisibleModels);
+$("visible-models-reload").addEventListener("click", loadVisibleModels);
+$("visible-models-all").addEventListener("click", () => {
+  const provider = $("visible_models_provider").value;
+  delete visibleModels[provider];
+  renderVisibleModels(provider, visibleModelsList);
+});
+$("visible-models-list").addEventListener("change", storeVisibleModels);
 function updateChatModelOptions(models, selected = "") {
   const select = $("chat-model-select");
-  const choices = models?.length ? models : [];
+  const listed = filterChatModels(chatModelsProvider, models);
+  const choices = listed?.length ? listed : [];
   if (!choices.length) {
     select.innerHTML = `<option value="${escapeHtml(selected)}">${escapeHtml(selected || t("model.none"))}</option>`;
     select.value = selected;
@@ -4511,6 +4628,10 @@ function applyChatMeta(settings) {
   }
   if (settings.provider) {
     connectionState.provider = settings.provider;
+    chatModelsProvider = settings.provider;
+  }
+  if (settings.visible_models && typeof settings.visible_models === "object") {
+    visibleModels = { ...settings.visible_models };
   }
   updateChatModelOptions([], settings.model ?? "");
 }
@@ -4817,6 +4938,14 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
+  visibleModels =
+    s.visible_models && typeof s.visible_models === "object"
+      ? { ...s.visible_models }
+      : {};
+  $("visible_models_provider").value = s.provider ?? "openai";
+  if (visibleModelsList.length) {
+    renderVisibleModels($("visible_models_provider").value, visibleModelsList);
+  }
   keyProviders = Array.isArray(s.key_providers) ? s.key_providers : [];
   customApiKeys = Array.isArray(s.custom_api_keys) ? s.custom_api_keys : [];
   renderCustomApiKeys();
@@ -4935,6 +5064,7 @@ function collectSettingsBody() {
     ask_clarifying_questions: $("ask_clarifying_questions").checked,
     provider: $("provider").value,
     model: currentModel(),
+    visible_models: visibleModels,
     base_url: $("base_url").value,
     system_prompt: $("system_prompt").value,
     skills: Array.from($("skills").selectedOptions).map((option) => option.value),
@@ -5044,6 +5174,8 @@ $("save").addEventListener("click", async () => {
           ? $("model_custom").value.trim()
           : $("model_select").value,
       });
+      // The saved shortlist changes what the chat picker offers, so refill it.
+      await fetchModels($("provider").value, currentModel());
       await refreshConnectionState();
     }
   } catch (error) {
