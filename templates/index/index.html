@@ -99,8 +99,8 @@
           </button>
           <button
             data-view="logs"
-            title="Log ระบบ"
-            aria-label="Log ระบบ"
+            title="Log"
+            aria-label="Log"
             data-i18n-title="nav.logs"
             data-i18n-aria-label="nav.logs"
           >
@@ -113,7 +113,7 @@
                 <path d="M3 12h.01" />
                 <path d="M3 18h.01" /></svg
             ></span>
-            <span class="nav-label" data-i18n="nav.logs">Log ระบบ</span>
+            <span class="nav-label" data-i18n="nav.logs">Log</span>
           </button>
           <button
             data-view="about"
@@ -1902,10 +1902,10 @@
             <div class="card">
               <div class="logs-toolbar">
                 <div>
-                  <h2 data-i18n="logs.title">Log ระบบ</h2>
+                  <h2 data-i18n="logs.title">Log</h2>
                   <p class="hint" data-i18n="logs.hint">
-                    ดูขั้นตอนการเรียก AI และเครื่องมือย้อนหลังล่าสุด โดยไม่แสดง
-                    API key หรือเนื้อหาไฟล์
+                    แยกเป็น Log ระบบ และ Log Agent อย่างชัดเจน โดยไม่แสดง API
+                    key หรือเนื้อหาไฟล์
                   </p>
                 </div>
                 <div class="logs-actions">
@@ -1934,9 +1934,31 @@
                 </div>
               </div>
               <div class="logs-filter" role="tablist" aria-label="Log type" data-i18n-aria-label="logs.filterAria">
-                <button id="logs-system-filter" class="active" type="button" data-logs-filter="system" data-i18n="logs.system">System logs</button>
-                <button id="logs-agent-filter" type="button" data-logs-filter="agent" data-i18n="logs.agent">Agent logs</button>
+                <button
+                  id="logs-system-filter"
+                  class="active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-logs-filter="system"
+                  data-i18n-aria-label="logs.systemTabAria"
+                >
+                  <span data-i18n="logs.system">Log ระบบ</span>
+                  <span class="logs-count" id="logs-system-count">0</span>
+                </button>
+                <button
+                  id="logs-agent-filter"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-logs-filter="agent"
+                  data-i18n-aria-label="logs.agentTabAria"
+                >
+                  <span data-i18n="logs.agent">Log Agent</span>
+                  <span class="logs-count" id="logs-agent-count">0</span>
+                </button>
               </div>
+              <p class="hint logs-filter-hint" id="logs-filter-hint"></p>
               <div id="logs-list" class="logs-list">
                 <p class="hint" data-i18n="logs.loading">กำลังโหลด...</p>
               </div>
@@ -2105,6 +2127,20 @@
       role="tooltip"
       hidden
     ></div>
+    <!-- Outside the log card on purpose: the card has a backdrop-filter and a
+         transform, which would make it the containing block of a fixed button
+         and push the button off-screen. -->
+    <button
+      id="logs-scroll-top"
+      class="logs-scroll-top"
+      type="button"
+      hidden
+      data-i18n-title="logs.scrollTop"
+      data-i18n-aria-label="logs.scrollTop"
+    >
+      <span class="logs-scroll-top-icon" aria-hidden="true">↑</span>
+      <span data-i18n="logs.scrollTop">เลื่อนขึ้นบน</span>
+    </button>
     <script src="{{ asset_url('index', 'index.js') }}"></script>
   </body>
 </html>
