@@ -422,6 +422,27 @@ def start_discord_bot() -> None:
             if not query or query in name.lower()
         ][:25]
 
+    async def model_listing(provider: str) -> str:
+        """List a provider's models, checked against the API with a fallback list."""
+        settings = load_settings()
+        current_model = settings.get("model") if normalize_provider(settings.get("provider")) == provider else ""
+        try:
+            # Answers from the API list (cached by the provider layer) so the
+            # reply matches what /models shows for the same provider.
+            available = await asyncio.to_thread(list_models, provider, settings)
+            remember_model_names(provider, [item["id"] for item in available])
+            listing = "\n".join(
+                f"• `{name}`{' ← in use' if name == current_model else ''} · ready"
+                for name in [item["id"] for item in available[:25]]
+            ) or "No models found"
+            return f"{PROVIDER_LABELS[provider]} models (checked against the API):\n{listing}"
+        except Exception as exc:
+            listing = "\n".join(
+                f"• `{name}`{' ← in use' if name == current_model else ''} · unverified"
+                for name in FALLBACK_MODELS.get(provider, [])
+            ) or "No fallback list"
+            return f"The {PROVIDER_LABELS[provider]} API is unavailable: {str(exc)[:220]}\nFallback list:\n{listing}"
+
     @command_tree.command(name="models", description="Change the AI agent's provider and model")
     @discord.app_commands.autocomplete(model=model_autocomplete)
     @discord.app_commands.choices(provider=[
@@ -439,25 +460,7 @@ def start_discord_bot() -> None:
             return
         await interaction.response.defer()
         if not model or not model.strip():
-            try:
-                current = load_settings()
-                available = await asyncio.to_thread(list_models, selected_provider, current)
-                remember_model_names(selected_provider, [item["id"] for item in available])
-                current_model = current.get("model") if current.get("provider") == selected_provider else ""
-                names = [item["id"] for item in available[:25]]
-                listing = "\n".join(
-                    f"• `{name}`{' ← in use' if name == current_model else ''} · ready"
-                    for name in names
-                ) or "No models found"
-                await interaction.followup.send(
-                    f"{PROVIDER_LABELS[selected_provider]} models (checked against the API):\n{listing}"
-                )
-            except Exception as exc:
-                names = FALLBACK_MODELS.get(selected_provider, [])
-                listing = "\n".join(f"• `{name}` · unverified" for name in names) or "No fallback list"
-                await interaction.followup.send(
-                    f"The {PROVIDER_LABELS[selected_provider]} API is unavailable: {str(exc)[:220]}\nFallback list:\n{listing}"
-                )
+            await interaction.followup.send(await model_listing(selected_provider))
             return
         # Read-modify-write under the same lock as /api/settings and /fallback,
         # so a concurrent settings change is not overwritten.
@@ -558,17 +561,33 @@ def start_discord_bot() -> None:
             f"Discord: connected\nProvider: {current.get('provider', 'openai')}\nModel: {current.get('model', 'not selected')}\nAI status: {state}"
         )
 
-    @command_tree.command(name="model", description="Show the provider and model the agent uses")
-    async def model_command(interaction: Any) -> None:
+    @command_tree.command(name="model", description="Show or change the model the agent uses")
+    @discord.app_commands.autocomplete(model=model_autocomplete)
+    async def model_command(interaction: Any, model: str | None = None) -> None:
         """Handle the /model slash command."""
+        if model and model.strip() and not await require_server_admin(interaction):
+            return
         await interaction.response.defer()
         current = load_settings()
-        availability = await check_model_availability(
-            current.get("provider", "openai"), current.get("model", ""), current
-        )
-        state = "ready" if availability.get("ready") else f"unavailable: {availability.get('reason', 'check failed')}"
+        provider = normalize_provider(current.get("provider", "openai"))
+        if not model or not model.strip():
+            # No model picked: show the current one with the recommended list,
+            # like /models but for the provider already in use.
+            await interaction.followup.send(
+                f"Current: `{provider}` / `{current.get('model') or 'not selected'}`\n"
+                + await model_listing(provider)
+            )
+            return
+        # Only the model changes: the provider and its base URL stay as they are.
+        with SETTINGS_LOCK:
+            latest = load_settings()
+            latest["model"] = model.strip()[:200]
+            save_settings(latest)
+        STATUS_CACHE.clear()
+        availability = await check_model_availability(provider, latest["model"], latest)
+        state = "ready" if availability.get("ready") else f"not available yet: {availability.get('reason', 'check failed')}"
         await interaction.followup.send(
-            f"Provider: `{current.get('provider', 'openai')}` · Model: `{current.get('model', 'not selected')}` · {state}"
+            f"Model changed to `{latest['model']}` on `{PROVIDER_LABELS[provider]}` · {state}"
         )
 
     @command_tree.command(name="invite", description="Create a bot invite link with Administrator permission")
@@ -602,7 +621,7 @@ def start_discord_bot() -> None:
             "`/fallback model` sets a per-channel fallback\n"
             "`/invite` creates an invite link with Administrator permission (admins only)\n"
             "`/status` checks the bot status\n"
-            "`/model` shows the current model\n"
+            "`/model` shows the current model plus recommended ones, or with a model changes only the model (admins only)\n"
             "`/help` shows this list\n\n"
             f"You can also mention the bot or type `{prefix} message`."
         )
