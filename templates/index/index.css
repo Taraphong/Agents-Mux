@@ -2287,37 +2287,204 @@ body.light-theme .auth-session-row {
 body.light-theme .custom-key-row {
   border-color: #e2e8f0;
 }
-.visible-models-toolbar {
+/* Settings: model shortlist (provider, search, checked rows) */
+.models-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(180px, 1.4fr);
+  gap: 4px 12px;
+  margin: 14px 0 0;
+}
+.models-controls label {
+  margin: 0;
+  min-width: 0;
+}
+.models-controls label > span {
+  margin-bottom: 5px;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+.models-controls select,
+.models-controls input {
+  width: 100%;
+}
+.models-actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: center;
-  margin: 10px 0 4px;
+  margin-top: 6px;
 }
-.visible-models-toolbar select {
-  flex: 1 1 200px;
+.models-actions button {
+  margin: 0;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 0.82rem;
+}
+.models-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border: 1px solid rgba(126, 226, 168, 0.35);
+  border-radius: 999px;
+  background: rgba(126, 226, 168, 0.1);
+  color: #a7f3c9;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.models-count::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7ee2a8;
+}
+.models-count.restricted {
+  border-color: rgba(252, 211, 77, 0.4);
+  background: rgba(252, 211, 77, 0.1);
+  color: #fde68a;
+}
+.models-count.restricted::before {
+  background: #fcd34d;
 }
 .visible-models-list {
   display: grid;
-  gap: 4px;
-  max-height: 320px;
+  gap: 6px;
+  max-height: 340px;
   overflow-y: auto;
-  margin-top: 8px;
+  margin-top: 14px;
+  padding-right: 2px;
 }
 .visible-model-row {
   display: flex;
-  gap: 10px;
   align-items: center;
-  padding: 6px 8px;
-  border: 1px solid #24304a;
-  border-radius: 8px;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #263555;
+  border-radius: 10px;
+  background: #0f1729;
   font-size: 0.85rem;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    opacity 0.16s ease;
 }
-.visible-model-row span {
+.visible-model-row:hover {
+  border-color: rgba(129, 140, 248, 0.55);
+  background: rgba(129, 140, 248, 0.08);
+}
+.visible-model-row[hidden] {
+  display: none;
+}
+.visible-model-row input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #6366f1;
+}
+.visible-model-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.visible-model-text span {
+  display: block;
+  margin: 0;
+}
+.visible-model-name {
+  color: #e5e7eb;
+  font-weight: 600;
+  font-size: 0.87rem;
+  word-break: break-word;
+}
+.visible-model-id {
+  color: #8b9bb4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
   word-break: break-all;
 }
+.visible-model-state {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid rgba(126, 226, 168, 0.4);
+  border-radius: 999px;
+  background: rgba(126, 226, 168, 0.12);
+  color: #7ee2a8;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+.visible-model-row.hidden-model {
+  background: transparent;
+  opacity: 0.82;
+}
+.visible-model-row.hidden-model .visible-model-state {
+  border-color: #475569;
+  background: transparent;
+  color: #94a3b8;
+}
+.models-empty {
+  padding: 18px 14px;
+  border: 1px dashed #2c3a57;
+  border-radius: 10px;
+  text-align: center;
+  margin: 0;
+}
+.models-save-hint {
+  display: block;
+  margin-top: 12px;
+}
+.models-save-hint::before {
+  content: "💡 ";
+}
+body.light-theme .models-controls label > span {
+  color: #64748b;
+}
+body.light-theme .models-count {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #166534;
+}
+body.light-theme .models-count.restricted {
+  border-color: #fcd34d;
+  background: #fef3c7;
+  color: #92400e;
+}
 body.light-theme .visible-model-row {
-  border-color: #e2e8f0;
+  background: #f8fafc;
+  border-color: #dbe3ef;
+}
+body.light-theme .visible-model-row:hover {
+  background: #eef2ff;
+  border-color: #b9c4f8;
+}
+body.light-theme .visible-model-name {
+  color: #172033;
+}
+body.light-theme .visible-model-id {
+  color: #64748b;
+}
+body.light-theme .visible-model-state {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #166534;
+}
+body.light-theme .visible-model-row.hidden-model .visible-model-state {
+  border-color: #cbd5e1;
+  background: transparent;
+  color: #64748b;
+}
+body.light-theme .models-empty {
+  border-color: #dbe3ef;
+}
+@media (max-width: 560px) {
+  .models-controls {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Chat composer: grouped tool row (attach + skills / model + effort) */

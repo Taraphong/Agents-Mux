@@ -645,11 +645,17 @@ const I18N = {
     "settings.models.hint":
       "บางค่ายมีโมเดลหลายตัวในรายการ แต่บางตัวใช้กับคีย์นี้ไม่ได้ เลือกได้ว่าจะให้ตัวไหนแสดงในช่องเลือกโมเดลของหน้าคุย ตัวที่ไม่เลือกยังใช้เป็น fallback หรือตั้งค่าอื่นได้",
     "settings.models.providerAria": "เลือกค่ายที่ต้องการจัดการโมเดล",
+    "settings.models.providerLabel": "ค่าย",
+    "settings.models.searchLabel": "ค้นหาโมเดล",
+    "settings.models.searchPlaceholder": "พิมพ์ชื่อหรือ id ของโมเดล",
     "settings.models.reload": "โหลดรายการใหม่",
     "settings.models.showAll": "เลือกทั้งหมด",
     "settings.models.empty": "ไม่พบรายการโมเดลของค่ายนี้",
-    "settings.models.selectedCount": "แสดง {count} จาก {total} โมเดล",
-    "settings.models.allSelected": "แสดงทั้งหมด ({count} โมเดล)",
+    "settings.models.noMatch": "ไม่พบโมเดลที่ตรงกับคำค้น",
+    "settings.models.shown": "แสดง",
+    "settings.models.hidden": "ซ่อน",
+    "settings.models.selectedCount": "แสดง {count}/{total} โมเดล",
+    "settings.models.allSelected": "ทั้งหมด {count} โมเดล",
     "settings.models.saveHint":
       "กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล",
     "settings.models.loadFailed": "โหลดรายการโมเดลไม่สำเร็จ",
@@ -1358,11 +1364,17 @@ const I18N = {
     "settings.models.hint":
       "Some providers list many models but only a few work with this key. Pick which ones appear in the chat model picker; unchecked models can still be used as a fallback or in other settings.",
     "settings.models.providerAria": "Choose the provider to manage models for",
+    "settings.models.providerLabel": "Provider",
+    "settings.models.searchLabel": "Find a model",
+    "settings.models.searchPlaceholder": "Type a model name or id",
     "settings.models.reload": "Reload list",
     "settings.models.showAll": "Select all",
     "settings.models.empty": "No models found for this provider",
-    "settings.models.selectedCount": "Showing {count} of {total} models",
-    "settings.models.allSelected": "Showing all ({count} models)",
+    "settings.models.noMatch": "No model matches your search",
+    "settings.models.shown": "Shown",
+    "settings.models.hidden": "Hidden",
+    "settings.models.selectedCount": "{count} of {total} shown",
+    "settings.models.allSelected": "All {count} models",
     "settings.models.saveHint":
       "Press Save settings to apply this list to the model picker",
     "settings.models.loadFailed": "Could not load the model list",
@@ -4460,32 +4472,72 @@ function filterChatModels(provider, models) {
   const allowed = new Set(allowedIds.map(String));
   return listed.filter((model) => allowed.has(String(model.id || model)));
 }
+function visibleModelStateLabel(checked) {
+  return checked ? t("settings.models.shown") : t("settings.models.hidden");
+}
 function visibleModelsStatus(provider, total, chosen) {
-  $("visible-models-status").textContent = visibleModelIds(provider)
+  const badge = $("visible-models-status");
+  const restricted = Boolean(visibleModelIds(provider));
+  badge.textContent = restricted
     ? t("settings.models.selectedCount", { count: chosen, total })
     : t("settings.models.allSelected", { count: total });
+  badge.classList.toggle("restricted", restricted);
+}
+function modelRowMarkup(entry, checked) {
+  // The friendly name is only worth a second line when the provider has one
+  // that differs from the id the API expects.
+  const name =
+    entry.name && entry.name !== entry.id
+      ? `<span class="visible-model-name">${escapeHtml(entry.name)}</span>`
+      : "";
+  return (
+    `<label class="visible-model-row${checked ? "" : " hidden-model"}" data-search="${escapeHtml(
+      `${entry.id} ${entry.name}`.toLowerCase(),
+    )}">` +
+    `<input type="checkbox" value="${escapeHtml(entry.id)}"${checked ? " checked" : ""} />` +
+    `<span class="visible-model-text">${name}<span class="visible-model-id">${escapeHtml(entry.id)}</span></span>` +
+    `<span class="visible-model-state">${escapeHtml(visibleModelStateLabel(checked))}</span>` +
+    `</label>`
+  );
+}
+function applyVisibleModelsFilter() {
+  const rows = Array.from(
+    $("visible-models-list").querySelectorAll(".visible-model-row"),
+  );
+  const term = $("visible-models-search").value.trim().toLowerCase();
+  let shown = 0;
+  rows.forEach((row) => {
+    const match = !term || (row.dataset.search || "").includes(term);
+    row.hidden = !match;
+    if (match) shown += 1;
+  });
+  const noMatch = $("visible-models-list").querySelector(".models-no-match");
+  if (noMatch) noMatch.hidden = shown > 0;
 }
 function renderVisibleModels(provider, models) {
   const list = $("visible-models-list");
-  const ids = (models || [])
-    .map((model) => String(model.id || model))
-    .filter(Boolean);
-  visibleModelsList = ids;
+  const entries = (models || [])
+    .map((model) => {
+      const id = String(model.id || model);
+      return { id, name: String(model.name || id) };
+    })
+    .filter((entry) => entry.id);
+  visibleModelsList = entries;
   visibleModelsRenderedProvider = provider;
-  if (!ids.length) {
-    list.innerHTML = `<p class="hint">${escapeHtml(t("settings.models.empty"))}</p>`;
+  if (!entries.length) {
+    const message = visibleModelsError || t("settings.models.empty");
+    list.innerHTML = `<p class="hint models-empty">${escapeHtml(message)}</p>`;
     $("visible-models-status").textContent = "";
+    $("visible-models-status").classList.remove("restricted");
     return;
   }
   const allowedIds = visibleModelIds(provider);
-  const chosen = new Set(allowedIds || ids);
-  list.innerHTML = ids
-    .map(
-      (id) =>
-        `<label class="visible-model-row"><input type="checkbox" value="${escapeHtml(id)}"${chosen.has(id) ? " checked" : ""} /><span>${escapeHtml(id)}</span></label>`,
-    )
-    .join("");
-  visibleModelsStatus(provider, ids.length, chosen.size);
+  const chosen = new Set(allowedIds || entries.map((entry) => entry.id));
+  list.innerHTML =
+    entries.map((entry) => modelRowMarkup(entry, chosen.has(entry.id))).join("") +
+    `<p class="hint models-empty models-no-match" hidden>${escapeHtml(t("settings.models.noMatch"))}</p>`;
+  visibleModelsStatus(provider, entries.length, chosen.size);
+  if ($("visible-models-search").value.trim()) applyVisibleModelsFilter();
 }
 function storeVisibleModels() {
   const boxes = Array.from(
@@ -4496,6 +4548,13 @@ function storeVisibleModels() {
   // arrived for another provider must never be stored as this one's shortlist.
   const provider = visibleModelsRenderedProvider;
   if (!provider || provider !== $("visible_models_provider").value) return;
+  boxes.forEach((box) => {
+    const row = box.closest(".visible-model-row");
+    if (!row) return;
+    row.classList.toggle("hidden-model", !box.checked);
+    const state = row.querySelector(".visible-model-state");
+    if (state) state.textContent = visibleModelStateLabel(box.checked);
+  });
   const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
   // Every model checked is stored as "no restriction" so a model the provider
   // adds later shows up without editing this list again.
@@ -4524,31 +4583,45 @@ async function loadVisibleModels() {
   } catch (error) {
     if (generation !== visibleModelsRequest) return;
     visibleModelsError = error.message || t("settings.models.loadFailed");
-    $("visible-models-list").innerHTML = `<p class="hint">${escapeHtml(visibleModelsError)}</p>`;
+    $("visible-models-list").innerHTML = `<p class="hint models-empty">${escapeHtml(visibleModelsError)}</p>`;
     $("visible-models-status").textContent = "";
+    $("visible-models-status").classList.remove("restricted");
     visibleModelsList = [];
     visibleModelsRenderedProvider = "";
   }
 }
-// The status line and the empty/error text are built from t(), so a language
-// switch must rebuild them without discarding ticks the user has not saved.
+// The status badge, row chips and empty/error text are built from t(), so a
+// language switch must rebuild them without discarding ticks the user has not
+// saved.
 function refreshVisibleModelsLanguage() {
-  const boxes = Array.from(
-    $("visible-models-list").querySelectorAll('input[type="checkbox"]'),
-  );
+  const list = $("visible-models-list");
+  const boxes = Array.from(list.querySelectorAll('input[type="checkbox"]'));
+  boxes.forEach((box) => {
+    const state = box
+      .closest(".visible-model-row")
+      ?.querySelector(".visible-model-state");
+    if (state) state.textContent = visibleModelStateLabel(box.checked);
+  });
   if (boxes.length && visibleModelsRenderedProvider) {
     visibleModelsStatus(
       visibleModelsRenderedProvider,
       boxes.length,
       boxes.filter((box) => box.checked).length,
     );
+    const noMatch = list.querySelector(".models-no-match");
+    if (noMatch) noMatch.textContent = t("settings.models.noMatch");
     return;
   }
-  const hint = $("visible-models-list").querySelector("p.hint");
+  const hint = list.querySelector("p.hint.models-empty:not(.models-no-match)");
   if (hint) hint.textContent = visibleModelsError || t("settings.models.empty");
 }
-$("visible_models_provider").addEventListener("change", loadVisibleModels);
+$("visible_models_provider").addEventListener("change", () => {
+  // The search belongs to the previous provider's list.
+  $("visible-models-search").value = "";
+  loadVisibleModels();
+});
 $("visible-models-reload").addEventListener("click", loadVisibleModels);
+$("visible-models-search").addEventListener("input", applyVisibleModelsFilter);
 $("visible-models-all").addEventListener("click", () => {
   const provider = visibleModelsRenderedProvider;
   if (!provider) return;
