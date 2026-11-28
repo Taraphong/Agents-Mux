@@ -495,6 +495,7 @@ const I18N = {
       "เหตุการณ์ของ Agent: การแชต การเรียกเครื่องมือ การเรียกผู้ให้บริการ งานตามเวลา และ Discord",
     "logs.systemTabAria": "แสดง Log ระบบ",
     "logs.agentTabAria": "แสดง Log Agent",
+    "logs.scrollTop": "เลื่อนขึ้นบน",
     "logs.saveFile": "บันทึกไฟล์",
     "logs.delete": "ลบ Log",
     "logs.deleteConfirm": "ต้องการลบ Log ทั้งหมดถาวรหรือไม่?",
@@ -1195,6 +1196,7 @@ const I18N = {
       "Agent events: chat turns, tool calls, provider requests, scheduled jobs and Discord.",
     "logs.systemTabAria": "Show system logs",
     "logs.agentTabAria": "Show agent logs",
+    "logs.scrollTop": "Back to top",
     "logs.saveFile": "Save file",
     "logs.delete": "Delete logs",
     "logs.deleteConfirm": "Delete all logs permanently?",
@@ -2740,7 +2742,31 @@ function renderLogFilterState() {
     logsFilter === "agent" ? "logs.agentHint" : "logs.systemHint",
   );
 }
+// The log list scrolls inside the card on desktop, while on a phone the whole
+// page container scrolls, so the jump-up button resets every scroller it can
+// be inside of and shows itself only once the reader has scrolled down a bit.
+const LOGS_SCROLL_TOP_THRESHOLD = 240;
+function logsScrollContainers() {
+  return [$("logs-list"), $("logs-view"), document.querySelector(".content")].filter(Boolean);
+}
+function updateLogsScrollTopVisibility() {
+  const button = $("logs-scroll-top");
+  if (!button) return;
+  button.hidden = !logsScrollContainers().some(
+    (element) => element.scrollTop > LOGS_SCROLL_TOP_THRESHOLD,
+  );
+}
+function scrollLogsToTop() {
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  logsScrollContainers().forEach((element) => {
+    element.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+  });
+}
 function renderLogs() {
+  renderLogsContent();
+  updateLogsScrollTopVisibility();
+}
+function renderLogsContent() {
   const list = $("logs-list");
   renderLogFilterState();
   if (logsError) {
@@ -2779,6 +2805,10 @@ document.querySelectorAll("[data-logs-filter]").forEach((button) => {
     renderLogs();
   });
 });
+logsScrollContainers().forEach((element) => {
+  element.addEventListener("scroll", updateLogsScrollTopVisibility, { passive: true });
+});
+$("logs-scroll-top").addEventListener("click", scrollLogsToTop);
 async function loadLogs() {
   logsError = "";
   if (!logsLoaded) renderLogs();
