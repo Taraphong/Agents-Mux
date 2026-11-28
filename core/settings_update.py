@@ -50,7 +50,6 @@ ALLOWED_SETTING_KEYS = {
     "model",
     "base_url",
     "system_prompt",
-    "memory_review",
     "skills",
     "temperature",
     "max_tokens",
