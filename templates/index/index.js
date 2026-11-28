@@ -2660,6 +2660,7 @@ document.querySelectorAll("nav button").forEach((button) =>
     }
     if (button.dataset.view === "memory") loadMemory();
     if (button.dataset.view === "logs") loadLogs();
+    updateLogsScrollTopVisibility();
     closeSidebar();
   }),
 );
@@ -2752,9 +2753,14 @@ function logsScrollContainers() {
 function updateLogsScrollTopVisibility() {
   const button = $("logs-scroll-top");
   if (!button) return;
-  button.hidden = !logsScrollContainers().some(
+  // The button lives outside the log card (a card that has a backdrop-filter
+  // and a transform would become its containing block and push it off-screen),
+  // so it has to hide itself when another view is open.
+  const logsOpen = $("logs-view").classList.contains("active");
+  const scrolled = logsScrollContainers().some(
     (element) => element.scrollTop > LOGS_SCROLL_TOP_THRESHOLD,
   );
+  button.hidden = !(logsOpen && scrolled);
 }
 function scrollLogsToTop() {
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
