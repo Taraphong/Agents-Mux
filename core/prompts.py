@@ -39,10 +39,11 @@ def agent_profile_prompt(settings: dict[str, Any]) -> str:
     questions = "Ask back when the information is missing or the request is ambiguous" if settings.get("ask_clarifying_questions", True) else "Avoid asking back and state the assumptions used"
     markdown = "Use Markdown when it improves readability" if settings.get("use_markdown", True) else "Do not use complex Markdown"
     return "Agent profile guidance:\n" + "\n".join((
-        f"- Name to introduce yourself with: {str(settings.get('agent_name') or 'Mux')[:80]}",
+        f"- Name: {str(settings.get('agent_name') or 'Mux')[:80]} (only when the user asks who you are)",
         f"- Role: {str(settings.get('agent_role') or '')[:500]}",
         f"- Response tone: {str(settings.get('response_style') or '')[:500]}",
         f"- Language: {language}", f"- Format: {markdown}", f"- Asking for more information: {questions}",
+        "- Introductions: answer the request directly; do not open with a greeting, a self-introduction or your name unless the user asks who you are",
     ))
 
 
