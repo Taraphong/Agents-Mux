@@ -731,52 +731,72 @@
                       เลือกโมเดลที่จะให้แสดงในช่องเลือกโมเดลตอนแชท
                     </p>
                   </div>
-                  <div class="card">
+                  <div class="card models-card">
                     <div class="card-head">
                       <h2 data-i18n="settings.models.title">
                         โมเดลที่ให้เลือกตอนใช้งาน
                       </h2>
-                      <span class="hint" id="visible-models-status"></span>
+                      <span class="models-count" id="visible-models-status"></span>
                     </div>
                     <p class="hint" data-i18n="settings.models.hint">
                       บางค่ายมีโมเดลหลายตัวในรายการ แต่บางตัวใช้กับคีย์นี้ไม่ได้
                       เลือกได้ว่าจะให้ตัวไหนแสดงในช่องเลือกโมเดลของหน้าคุย
                       ตัวที่ไม่เลือกจะยังใช้เป็น fallback หรือตั้งค่าอื่นได้
                     </p>
-                    <div class="visible-models-toolbar">
-                      <select
-                        id="visible_models_provider"
-                        aria-label="เลือกค่ายที่ต้องการจัดการโมเดล"
-                        data-i18n-aria-label="settings.models.providerAria"
-                      >
-                        <option value="openai">
-                          OpenAI / OpenAI-compatible
-                        </option>
-                        <option value="gemini">Google Gemini</option>
-                        <option value="anthropic">Anthropic Claude</option>
-                        <option value="hf">Hugging Face</option>
-                        <option value="or">OpenRouter</option>
-                        <option value="groq">Groq</option>
-                      </select>
-                      <button
-                        class="secondary"
-                        id="visible-models-reload"
-                        type="button"
-                        data-i18n="settings.models.reload"
-                      >
-                        โหลดรายการใหม่
-                      </button>
-                      <button
-                        class="secondary"
-                        id="visible-models-all"
-                        type="button"
-                        data-i18n="settings.models.showAll"
-                      >
-                        เลือกทั้งหมด
-                      </button>
+                    <div class="models-controls">
+                      <label>
+                        <span data-i18n="settings.models.providerLabel">ค่าย</span>
+                        <select
+                          id="visible_models_provider"
+                          aria-label="เลือกค่ายที่ต้องการจัดการโมเดล"
+                          data-i18n-aria-label="settings.models.providerAria"
+                        >
+                          <option value="openai">
+                            OpenAI / OpenAI-compatible
+                          </option>
+                          <option value="gemini">Google Gemini</option>
+                          <option value="anthropic">Anthropic Claude</option>
+                          <option value="hf">Hugging Face</option>
+                          <option value="or">OpenRouter</option>
+                          <option value="groq">Groq</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span data-i18n="settings.models.searchLabel">ค้นหา</span>
+                        <input
+                          id="visible-models-search"
+                          type="search"
+                          autocomplete="off"
+                          placeholder="พิมพ์ชื่อหรือ id ของโมเดล"
+                          data-i18n-placeholder="settings.models.searchPlaceholder"
+                        />
+                      </label>
+                      <div class="models-actions">
+                        <button
+                          class="secondary"
+                          id="visible-models-reload"
+                          type="button"
+                          data-i18n="settings.models.reload"
+                        >
+                          โหลดรายการใหม่
+                        </button>
+                        <button
+                          class="secondary"
+                          id="visible-models-all"
+                          type="button"
+                          data-i18n="settings.models.showAll"
+                        >
+                          เลือกทั้งหมด
+                        </button>
+                      </div>
                     </div>
-                    <div id="visible-models-list" class="visible-models-list"></div>
-                    <small class="hint" data-i18n="settings.models.saveHint"
+                    <div
+                      id="visible-models-list"
+                      class="visible-models-list"
+                    ></div>
+                    <small
+                      class="hint models-save-hint"
+                      data-i18n="settings.models.saveHint"
                       >กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล</small
                     >
                   </div>
