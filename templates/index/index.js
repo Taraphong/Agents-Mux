@@ -1592,6 +1592,9 @@ let currentChatSelected = "";
 // an entry is unrestricted, so a fresh install still lists every model.
 let visibleModels = {};
 let visibleModelsList = [];
+let visibleModelsRenderedProvider = "";
+let visibleModelsRequest = 0;
+let visibleModelsError = "";
 let chatModelsProvider = "";
 let currentScheduleModels = [];
 let currentScheduleSelected = "";
@@ -4468,6 +4471,7 @@ function renderVisibleModels(provider, models) {
     .map((model) => String(model.id || model))
     .filter(Boolean);
   visibleModelsList = ids;
+  visibleModelsRenderedProvider = provider;
   if (!ids.length) {
     list.innerHTML = `<p class="hint">${escapeHtml(t("settings.models.empty"))}</p>`;
     $("visible-models-status").textContent = "";
@@ -4488,7 +4492,10 @@ function storeVisibleModels() {
     $("visible-models-list").querySelectorAll('input[type="checkbox"]'),
   );
   if (!boxes.length) return;
-  const provider = $("visible_models_provider").value;
+  // Save against the provider the checkboxes were rendered for: a list that
+  // arrived for another provider must never be stored as this one's shortlist.
+  const provider = visibleModelsRenderedProvider;
+  if (!provider || provider !== $("visible_models_provider").value) return;
   const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
   // Every model checked is stored as "no restriction" so a model the provider
   // adds later shows up without editing this list again.
@@ -4498,25 +4505,53 @@ function storeVisibleModels() {
 }
 async function loadVisibleModels() {
   const provider = $("visible_models_provider").value;
+  const generation = ++visibleModelsRequest;
   $("visible-models-status").textContent = t("model.fetching");
   try {
     const response = await fetch(
       `/api/models?provider=${encodeURIComponent(provider)}`,
     );
     const data = await response.json().catch(() => ({}));
+    // Another provider is selected by now (a settings reload or the user), so
+    // this answer is stale: rendering it would save ids under the wrong one.
+    if (generation !== visibleModelsRequest) return;
+    if ($("visible_models_provider").value !== provider) return;
     if (!response.ok && !Array.isArray(data.models)) {
       throw new Error(data.error || t("settings.models.loadFailed"));
     }
+    visibleModelsError = "";
     renderVisibleModels(provider, data.models || []);
   } catch (error) {
-    $("visible-models-list").innerHTML = `<p class="hint">${escapeHtml(error.message || t("settings.models.loadFailed"))}</p>`;
+    if (generation !== visibleModelsRequest) return;
+    visibleModelsError = error.message || t("settings.models.loadFailed");
+    $("visible-models-list").innerHTML = `<p class="hint">${escapeHtml(visibleModelsError)}</p>`;
     $("visible-models-status").textContent = "";
+    visibleModelsList = [];
+    visibleModelsRenderedProvider = "";
   }
+}
+// The status line and the empty/error text are built from t(), so a language
+// switch must rebuild them without discarding ticks the user has not saved.
+function refreshVisibleModelsLanguage() {
+  const boxes = Array.from(
+    $("visible-models-list").querySelectorAll('input[type="checkbox"]'),
+  );
+  if (boxes.length && visibleModelsRenderedProvider) {
+    visibleModelsStatus(
+      visibleModelsRenderedProvider,
+      boxes.length,
+      boxes.filter((box) => box.checked).length,
+    );
+    return;
+  }
+  const hint = $("visible-models-list").querySelector("p.hint");
+  if (hint) hint.textContent = visibleModelsError || t("settings.models.empty");
 }
 $("visible_models_provider").addEventListener("change", loadVisibleModels);
 $("visible-models-reload").addEventListener("click", loadVisibleModels);
 $("visible-models-all").addEventListener("click", () => {
-  const provider = $("visible_models_provider").value;
+  const provider = visibleModelsRenderedProvider;
+  if (!provider) return;
   delete visibleModels[provider];
   renderVisibleModels(provider, visibleModelsList);
 });
@@ -4942,9 +4977,20 @@ async function loadSettings() {
     s.visible_models && typeof s.visible_models === "object"
       ? { ...s.visible_models }
       : {};
-  $("visible_models_provider").value = s.provider ?? "openai";
-  if (visibleModelsList.length) {
-    renderVisibleModels($("visible_models_provider").value, visibleModelsList);
+  const modelsPanelProvider = s.provider ?? "openai";
+  const modelsPanelChanged =
+    $("visible_models_provider").value !== modelsPanelProvider;
+  $("visible_models_provider").value = modelsPanelProvider;
+  if (modelsPanelChanged) {
+    // The rendered list belongs to the previous provider, so drop it instead
+    // of showing (or saving) those ids for this one.
+    visibleModelsList = [];
+    visibleModelsRenderedProvider = "";
+    $("visible-models-list").innerHTML = "";
+    $("visible-models-status").textContent = "";
+    if (activeSettingsSection === "models") loadVisibleModels();
+  } else if (visibleModelsList.length) {
+    renderVisibleModels(modelsPanelProvider, visibleModelsList);
   }
   keyProviders = Array.isArray(s.key_providers) ? s.key_providers : [];
   customApiKeys = Array.isArray(s.custom_api_keys) ? s.custom_api_keys : [];
@@ -6948,6 +6994,7 @@ function applyTranslations() {
   );
   updateApiKeyHint($("provider").value);
   updateDiscordTokenHint();
+  refreshVisibleModelsLanguage();
   renderCustomApiKeys();
   renderGeminiCapabilities(geminiCapabilityReport);
   if (liveState.phase === "starting" || liveState.phase === "listening") {
