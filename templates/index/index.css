@@ -310,6 +310,34 @@ header h1 {
 .logs-filter-hint {
   margin: 0 0 10px;
 }
+.logs-scroll-top {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border: 1px solid #33415c;
+  border-radius: 999px;
+  background: #1b2540;
+  color: #e5e7eb;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  box-shadow: 0 8px 24px #0009;
+  cursor: pointer;
+}
+.logs-scroll-top[hidden] {
+  display: none;
+}
+.logs-scroll-top:hover {
+  background: #26314f;
+}
+.logs-scroll-top-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
 .logs-list {
   display: block;
   max-height: min(68vh, 720px);
@@ -1100,6 +1128,12 @@ textarea::placeholder {
     padding: 12px 10px;
     max-height: none;
     border-radius: 6px;
+  }
+  .logs-scroll-top {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    padding: 8px 12px;
+    font-size: 0.78rem;
   }
   .log-row {
     grid-template-columns: 28px minmax(0, 1fr);
