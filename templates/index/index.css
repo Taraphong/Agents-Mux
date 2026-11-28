@@ -4934,6 +4934,8 @@ body:not(.light-theme) .history-actions .history-action:hover:not(:disabled) {
 .message-action:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 1px;
+}
+
 /* Memory view: status cells, promoted entries and the nightly log. */
 .memory-actions {
   display: flex;
