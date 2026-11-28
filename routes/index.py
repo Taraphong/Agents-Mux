@@ -963,7 +963,7 @@ def settings_test():
     # Test submitted settings without persisting credentials first. This lets
     # the UI validate a new key before it becomes part of the saved settings.
     stored_base_url = settings.get("base_url")
-    for key in {"provider", "model", "base_url", "system_prompt", "memory_review", "temperature", "max_tokens", "top_p", "thinking_level"}:
+    for key in {"provider", "model", "base_url", "system_prompt", "temperature", "max_tokens", "top_p", "thinking_level"}:
         if key in body:
             settings[key] = body[key]
     if "••" in str(settings.get("base_url") or ""):

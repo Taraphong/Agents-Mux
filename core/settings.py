@@ -31,10 +31,6 @@ DEFAULT_SETTINGS = {
     "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
     "base_url": os.getenv("AI_BASE_URL", ""),
     "system_prompt": "You are a polite, clear AI assistant who helps the user achieve their goals.",
-    "memory_review": (
-        "Before answering, review the earlier conversation to keep continuity, check facts and "
-        "outstanding tasks, and ask the user when information conflicts. Do not reveal internal reasoning."
-    ),
     "temperature": 0.7,
     "max_tokens": 2048,
     "top_p": 1,
