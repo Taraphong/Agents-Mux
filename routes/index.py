@@ -597,9 +597,19 @@ def status_get():
     probe_provider = request.args.get("provider")
     if probe_provider:
         settings["provider"] = normalize_provider(probe_provider)
+    probing = bool(probe_provider) or "model" in request.args
     if "model" in request.args:
         settings["model"] = str(request.args.get("model") or "").strip()[:200]
-    return jsonify(provider_readiness(settings, normalize_language(request.args.get("lang"))))
+    # Only an explicit probe demands that the model exists in the provider's
+    # list; the saved-model answer stays lenient so the chat retry and its
+    # fallback are not blocked by a model that disappeared from a listing.
+    return jsonify(
+        provider_readiness(
+            settings,
+            normalize_language(request.args.get("lang")),
+            verify_model=probing,
+        )
+    )
 
 
 @index_bp.get("/api/history")

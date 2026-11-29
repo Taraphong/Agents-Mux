@@ -1872,14 +1872,13 @@ async function runSlashCommand(raw) {
           if (!response.ok)
             throw new Error(data.error || `HTTP ${response.status}`);
           await loadChatMeta();
+          const provider =
+            connectionState.provider || data.provider || "openai";
           addCommandResult(
             t("slash.modelSwitchedState", {
-              provider:
-                PROVIDER_LABELS_WEB[connectionState.provider] ||
-                connectionState.provider ||
-                "-",
+              provider: PROVIDER_LABELS_WEB[provider] || provider,
               model: rest,
-              state: connectionStateText(),
+              state: await probeModelAvailability(provider, rest),
             }),
           );
         } catch (error) {
@@ -1898,11 +1897,11 @@ async function runSlashCommand(raw) {
         );
         return { handled: true };
       }
-      const state = data.ready
-        ? t("slash.statusOn")
-        : t("slash.statusOff", {
-            reason: data.reason || t("status.notConnectedReason"),
-          });
+      // The saved-status answer only proves the key works; the explicit probe
+      // also checks that the model is really in the provider's list.
+      const state = data.model
+        ? await probeModelAvailability(data.provider, data.model)
+        : connectionStateText();
       addCommandResult(
         t("slash.modelInfo", {
           provider:
@@ -1948,7 +1947,7 @@ async function runSlashCommand(raw) {
             t("slash.modelSwitchedState", {
               provider: PROVIDER_LABELS_WEB[provider] || provider,
               model,
-              state: connectionStateText(),
+              state: await probeModelAvailability(provider, model),
             }),
           );
         } catch (error) {
@@ -2006,10 +2005,9 @@ async function runSlashCommand(raw) {
             }`;
         let statusLine = "";
         if (current) {
-          await refreshConnectionState();
           statusLine = t("slash.modelsStatus", {
             model: current,
-            state: connectionStateText(),
+            state: await probeModelAvailability(provider, current),
           });
         }
         addCommandResult(
