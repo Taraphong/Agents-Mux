@@ -1510,6 +1510,102 @@ $("theme-toggle").addEventListener("click", () => {
     light ? "light" : "dark",
   );
 });
+// Liquid Glass: pick a motion tier once and only pay for effects the device can
+// afford. body.lg-capable turns on the blur, the floating blobs and the scroll
+// parallax; body.lg-reduced keeps the flat, still fallback.
+(function liquidGlass() {
+  // deviceMemory is undefined outside a secure context, which is how the app
+  // normally runs (plain HTTP on the tailnet): only a known small value counts.
+  if (
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    (navigator.hardwareConcurrency || 2) < 4 ||
+    (navigator.deviceMemory != null && navigator.deviceMemory < 4)
+  ) {
+    document.body.classList.add("lg-reduced");
+    return;
+  }
+  document.body.classList.add("lg-capable");
+
+  const layer = document.createElement("div");
+  layer.className = "lg-bg-blobs";
+  layer.setAttribute("aria-hidden", "true");
+  layer.innerHTML =
+    '<span class="lg-blob b1"></span><span class="lg-blob b2"></span><span class="lg-blob b3"></span>';
+  document.body.prepend(layer);
+
+  // Parallax the blob layer by whichever column is scrolling right now.
+  let frame = 0;
+  const paint = () => {
+    frame = 0;
+    const list = $("messages");
+    const scroller =
+      list && list.scrollHeight > list.clientHeight
+        ? list
+        : document.querySelector(".content");
+    const top = scroller ? scroller.scrollTop : 0;
+    layer.style.transform = `translate3d(0, ${Math.min(top, 480) * -0.14}px, 0)`;
+  };
+  const onScroll = () => {
+    if (!frame) frame = requestAnimationFrame(paint);
+  };
+  const scrollTargets = [$("messages"), document.querySelector(".content")].filter(
+    Boolean,
+  );
+  scrollTargets.forEach((el) => el.addEventListener("scroll", onScroll, { passive: true }));
+
+  // Drop every effect and detach every listener. Used by the fps downgrade and
+  // by a mid-session switch to reduced motion, so neither leaves a leak behind.
+  let disabled = false;
+  const disable = () => {
+    if (disabled) return;
+    disabled = true;
+    if (frame) cancelAnimationFrame(frame);
+    scrollTargets.forEach((el) => el.removeEventListener("scroll", onScroll));
+    motionQuery.removeEventListener("change", onMotionChange);
+    document.body.classList.remove("lg-capable");
+    layer.remove();
+  };
+
+  // An OS toggle to reduced motion must stop the parallax and blur at once, not
+  // only the blob keyframes (which the CSS media query already handles).
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const onMotionChange = (event) => {
+    if (event.matches) disable();
+  };
+  motionQuery.addEventListener("change", onMotionChange);
+
+  // Once the page has settled, drop the effects if the compositor still cannot
+  // hold ~30fps: a busy first paint must not downgrade a device that is fine.
+  const runFpsCheck = () => {
+    const samples = [];
+    let last = performance.now();
+    const tick = (now) => {
+      if (disabled) return;
+      samples.push(now - last);
+      last = now;
+      if (samples.length < 20) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      samples.sort((a, b) => a - b);
+      if (samples[10] > 34) disable();
+    };
+    requestAnimationFrame(tick);
+  };
+  window.setTimeout(() => {
+    // A background tab throttles rAF, which would skew the sample: wait until it
+    // is visible instead of skipping the check forever.
+    if (document.hidden) {
+      document.addEventListener("visibilitychange", function onVisible() {
+        if (document.hidden) return;
+        document.removeEventListener("visibilitychange", onVisible);
+        if (!disabled) runFpsCheck();
+      });
+      return;
+    }
+    runFpsCheck();
+  }, 2000);
+})();
 const messages = [];
 const PROVIDER_LABELS_WEB = {
   openai: "OpenAI / OpenAI-compatible",

@@ -5335,3 +5335,220 @@ body:not(.light-theme) .history-actions .history-action:hover:not(:disabled) {
   background: #34d399;
   vertical-align: middle;
 }
+/* ==========================================================================
+   Liquid Glass design language
+   --------------------------------------------------------------------------
+   Tokens: :root holds the dark theme, body.light-theme the light one.
+   index.js adds body.lg-capable when the device can afford the blur, the
+   floating blobs and the parallax, and body.lg-reduced when motion must stop.
+   Tint opacity alone keeps text readable, so a browser without
+   backdrop-filter still gets solid, readable panels.
+   ========================================================================== */
+:root {
+  --lg-blur: 20px;
+  --lg-saturate: 150%;
+  --lg-tint: rgba(20, 20, 23, 0.68);
+  --lg-tint-solid: rgba(24, 24, 27, 0.97);
+  --lg-tint-raised: rgba(38, 38, 42, 0.62);
+  --lg-border: rgba(255, 255, 255, 0.14);
+  --lg-highlight: rgba(255, 255, 255, 0.22);
+  --lg-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
+  --lg-shadow-lift: 0 18px 44px rgba(0, 0, 0, 0.5);
+  --lg-ring: rgba(255, 255, 255, 0.7);
+  --lg-duration: 240ms;
+  --lg-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-blob-1: #4a63c8;
+  --lg-blob-2: #7a5fbf;
+  --lg-blob-3: #b86285;
+  --lg-blob-opacity: 0.26;
+}
+body.light-theme {
+  --lg-tint: rgba(255, 255, 255, 0.74);
+  --lg-tint-solid: rgba(255, 255, 255, 0.97);
+  --lg-tint-raised: rgba(255, 255, 255, 0.85);
+  --lg-border: rgba(15, 23, 42, 0.12);
+  --lg-highlight: rgba(255, 255, 255, 0.9);
+  --lg-shadow: 0 10px 28px rgba(30, 41, 59, 0.12);
+  --lg-shadow-lift: 0 18px 40px rgba(30, 41, 59, 0.2);
+  --lg-ring: rgba(23, 32, 51, 0.8);
+  --lg-blob-1: #c6dafc;
+  --lg-blob-2: #ddcff5;
+  --lg-blob-3: #f6d3e0;
+  --lg-blob-opacity: 0.3;
+}
+body.lg-reduced {
+  --lg-duration: 0ms;
+}
+
+/* ---- Background: drifting gradient blobs, capable devices only ---------- */
+.lg-bg-blobs {
+  position: fixed;
+  inset: -12%;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* Parallax moves this layer, so each blob keeps its own animation. */
+  will-change: transform;
+}
+.lg-bg-blobs .lg-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: var(--lg-blob-opacity);
+  will-change: transform;
+  animation: lg-blob-float 26s ease-in-out infinite;
+}
+body:not(.light-theme) .lg-bg-blobs .lg-blob {
+  mix-blend-mode: screen;
+}
+.lg-blob.b1 {
+  width: 46vmax;
+  height: 46vmax;
+  top: -12vmax;
+  left: -10vmax;
+  background: var(--lg-blob-1);
+}
+.lg-blob.b2 {
+  width: 40vmax;
+  height: 40vmax;
+  right: -12vmax;
+  bottom: -14vmax;
+  background: var(--lg-blob-2);
+  animation-delay: -9s;
+}
+.lg-blob.b3 {
+  width: 28vmax;
+  height: 28vmax;
+  top: 4%;
+  right: -6vmax;
+  background: var(--lg-blob-3);
+  animation-delay: -17s;
+}
+@keyframes lg-blob-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(6%, -4%, 0) scale(1.1);
+  }
+  66% {
+    transform: translate3d(-5%, 5%, 0) scale(0.94);
+  }
+}
+/* Body background paints below the fixed blob layer, the app above it. */
+.app {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- Surfaces ---------------------------------------------------------- */
+/* :is(body, body.light-theme) matches the specificity of the existing
+   body.light-theme rules above, which this block has to override. */
+:is(body, body.light-theme)
+  :is(
+    aside,
+    header,
+    .chat-form,
+    .card,
+    .modal,
+    .schedule-item,
+    .log-row,
+    .new-chat,
+    .slash-menu,
+    .header-model,
+    .assistant
+  ) {
+  background: var(--lg-tint);
+  border-color: var(--lg-border);
+  box-shadow: var(--lg-shadow), inset 0 1px 0 var(--lg-highlight);
+  transition:
+    transform var(--lg-duration) var(--lg-spring),
+    box-shadow var(--lg-duration) var(--lg-spring);
+}
+/* The user bubble carries its own accent tint in each theme. */
+:is(body, body.light-theme) .user {
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-shadow), inset 0 1px 0 var(--lg-highlight);
+}
+body:not(.light-theme) .user {
+  background: rgba(84, 112, 255, 0.3);
+  color: #f7f8ff;
+}
+body.light-theme .user {
+  background: rgba(99, 102, 241, 0.14);
+  color: #1e1b4b;
+}
+
+/* Real refraction on the few large panels only: enough to sell the glass,
+   cheap enough for a phone. Rows, chips and bubbles stay plain tint. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body.lg-capable aside,
+  body.lg-capable header,
+  body.lg-capable .chat-form,
+  body.lg-capable .card,
+  body.lg-capable .modal {
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate));
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate));
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* Match the .light-theme selector too, otherwise its more specific --lg-tint
+     (0.1.1 vs 0.0.1) wins and the light theme keeps a translucent panel. */
+  :is(body, body.light-theme) {
+    --lg-tint: var(--lg-tint-solid);
+  }
+}
+
+/* ---- Inputs ------------------------------------------------------------ */
+:is(body, body.light-theme) :is(input, select, textarea) {
+  background: var(--lg-tint-raised);
+  border: 1px solid var(--lg-border);
+  box-shadow: inset 0 1px 0 var(--lg-highlight);
+  transition:
+    border-color var(--lg-duration) var(--lg-spring),
+    box-shadow var(--lg-duration) var(--lg-spring);
+}
+/* The composer keeps its borderless, blended textarea. */
+:is(body, body.light-theme) .chat-form textarea {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+:is(body, body.light-theme) :is(input, select, textarea):focus {
+  border-color: var(--lg-ring);
+  box-shadow:
+    0 0 0 3px var(--lg-highlight),
+    inset 0 1px 0 var(--lg-highlight);
+}
+
+/* ---- Motion and micro-interactions ------------------------------------ */
+body.lg-capable :is(.card, .schedule-item, .log-row, .new-chat):hover {
+  transform: translateY(-2px);
+  box-shadow: var(--lg-shadow-lift), inset 0 1px 0 var(--lg-highlight);
+}
+body.lg-capable button:active {
+  transform: scale(0.97);
+}
+/* The message enter animation already exists at .message { message-in }. */
+:focus-visible {
+  outline: 2px solid var(--lg-ring);
+  outline-offset: 2px;
+}
+
+/* ---- Reduced motion and downgraded devices ---------------------------- */
+body.lg-reduced *,
+body.lg-reduced *::before,
+body.lg-reduced *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}
+body.lg-reduced .lg-bg-blobs {
+  display: none;
+}
+/* Blobs only exist while capable, but an OS toggle can arrive mid-session. */
+@media (prefers-reduced-motion: reduce) {
+  .lg-bg-blobs .lg-blob {
+    animation: none;
+  }
+}
