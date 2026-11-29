@@ -6630,18 +6630,28 @@ function renderGeminiCapabilities(report = geminiCapabilityReport) {
     label.textContent = t(`gemini.group.${groupKey}`);
     const state = document.createElement("span");
     // Preset agent ids are suggestions until discovery proves the key can
-    // reach them, so they are not shown as available on their own.
+    // reach them, so they are not shown as available on their own. A group
+    // whose calls were rate limited or timed out is "unverified", not missing.
     const unverified = groupKey === "agents" && !group.verified;
+    const pending = (group.unverified_count || 0) > 0;
     state.className = `gemini-status ${
-      unverified ? "unknown" : group.ready ? "ready" : "missing"
+      unverified || (!group.ready && pending)
+        ? "unknown"
+        : group.ready
+          ? "ready"
+          : "missing"
     }`;
-    state.textContent = unverified
-      ? t("gemini.unverified")
-      : group.ready
-        ? t("gemini.ready")
-        : t("gemini.unavailable");
+    state.textContent =
+      unverified || (!group.ready && pending)
+        ? t("gemini.unverified")
+        : group.ready
+          ? t("gemini.ready")
+          : t("gemini.unavailable");
     const detail = document.createElement("small");
-    detail.textContent = (group.models || []).slice(0, 4).join(", ");
+    const listed = (group.models || []).slice(0, 4);
+    detail.textContent = (
+      listed.length ? listed : (group.unverified || []).slice(0, 4)
+    ).join(", ");
     row.append(label, state, detail);
     host.appendChild(row);
   }
