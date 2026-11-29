@@ -1177,14 +1177,26 @@ def gemini_live_token():
     key = get_api_key("gemini", settings)
     if not key:
         return jsonify({"error": status_message(language, "gemini_key_missing")}), 400
-    model = str(body.get("model") or settings.get("gemini_live_model") or "").strip()[:120]
-    if not model:
-        # Prefer a conversational model the key can actually reach; the
-        # capability check is cached, so a second Live start is cheap.
-        try:
-            model = str(gemini_capabilities(settings, language).get("live_default") or "")
-        except (requests.RequestException, RuntimeError, ValueError, KeyError):
-            model = ""
+    submitted = body.get("model")
+    if isinstance(submitted, str) and submitted.strip():
+        model = submitted.strip()[:120]
+    else:
+        # An explicit empty model is the browser's "Automatic" choice, so the
+        # discovered default wins over the saved setting: that setting can
+        # point at a model the live catalog no longer offers. A caller that
+        # omits the field still gets its saved choice.
+        model = (
+            ""
+            if "model" in body
+            else str(settings.get("gemini_live_model") or "").strip()[:120]
+        )
+        if not model:
+            # Prefer a conversational model the key can actually reach; the
+            # capability check is cached, so a second Live start is cheap.
+            try:
+                model = str(gemini_capabilities(settings, language).get("live_default") or "")
+            except (requests.RequestException, RuntimeError, ValueError, KeyError):
+                model = ""
     if not model or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", model):
         model = GEMINI_LIVE_FALLBACK_MODEL
     now = datetime.now(timezone.utc)

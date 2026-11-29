@@ -6,6 +6,8 @@ after normalization instead.
 """
 
 import json
+import threading
+import time
 
 import pytest
 
@@ -57,3 +59,60 @@ def test_save_settings_is_reentrant_under_the_lock(settings_file):
     with settings_module.SETTINGS_LOCK:
         settings_module.save_settings({"agent_name": "Mux"})
     assert json.loads(settings_file.read_text(encoding="utf-8"))["agent_name"] == "Mux"
+
+
+def test_migration_does_not_overwrite_a_concurrent_save(settings_file, monkeypatch):
+    # The migration reads the file before it writes the normalized settings. If
+    # that read and write are not under SETTINGS_LOCK, a save that lands between
+    # them is replaced by the migration's stale snapshot.
+    settings_file.write_text(
+        json.dumps({"api_key": "sk-legacy", "agent_name": "old"}),
+        encoding="utf-8",
+    )
+    real_migrate = settings_module.migrate_legacy_api_key
+    inside_migration = threading.Event()
+    release_migration = threading.Event()
+
+    def slow_migrate(settings):
+        result = real_migrate(settings)
+        inside_migration.set()
+        assert release_migration.wait(5), "the migration was not released"
+        return result
+
+    monkeypatch.setattr(settings_module, "migrate_legacy_api_key", slow_migrate)
+
+    saved = []
+
+    def concurrent_save():
+        assert inside_migration.wait(5), "the migration never started"
+        settings_module.save_settings(
+            {
+                **settings_module.DEFAULT_SETTINGS,
+                "agent_name": "new",
+                "api_keys": {"openai": "k"},
+            }
+        )
+        saved.append(True)
+
+    def release_after_the_writer_reaches_the_lock():
+        assert inside_migration.wait(5), "the migration never started"
+        # Give the writer time to reach save_settings. While load_settings holds
+        # the lock it blocks there; without the lock it writes first and the
+        # migration then overwrites it.
+        time.sleep(0.25)
+        release_migration.set()
+
+    writer = threading.Thread(target=concurrent_save)
+    releaser = threading.Thread(target=release_after_the_writer_reaches_the_lock)
+    writer.start()
+    releaser.start()
+    try:
+        settings_module.load_settings()
+    finally:
+        release_migration.set()
+    writer.join(5)
+    releaser.join(5)
+    assert not writer.is_alive() and not releaser.is_alive()
+    assert saved == [True]
+    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert stored["agent_name"] == "new"
