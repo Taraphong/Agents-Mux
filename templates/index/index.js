@@ -6673,16 +6673,30 @@ function renderGeminiLiveModels(models = [], defaultModel = "") {
   automatic.value = "";
   automatic.textContent = t("gemini.defaultModel");
   select.appendChild(automatic);
-  const names = (Array.isArray(models) ? models : []).filter(
+  const catalog = (Array.isArray(models) ? models : []).filter(
     isConversationalLiveModel,
   );
+  const names = [...catalog];
   if (
     isConversationalLiveModel(defaultModel) &&
     !names.includes(defaultModel)
   ) {
     names.unshift(defaultModel);
   }
-  if (current && !names.includes(current)) names.unshift(current);
+  // A saved model the verified live catalog no longer lists must not stay
+  // selectable: the browser would open the Live socket with it and the session
+  // would fail. Dropping it leaves Automatic selected, and the server resolves
+  // the discovered live default instead of the stale saved setting. Keep it
+  // only while no verified catalog is known (the first render, or a probe that
+  // could not verify the group).
+  if (
+    current &&
+    !names.includes(current) &&
+    catalog.length === 0 &&
+    isConversationalLiveModel(current)
+  ) {
+    names.unshift(current);
+  }
   for (const name of names) {
     if (!name) continue;
     const option = document.createElement("option");
@@ -6691,7 +6705,8 @@ function renderGeminiLiveModels(models = [], defaultModel = "") {
     select.appendChild(option);
   }
   // A blank saved model keeps Automatic selected; the server resolves the
-  // discovered default when a session starts.
+  // discovered default when a session starts instead of reusing a stale saved
+  // model.
   select.value = current && names.includes(current) ? current : "";
 }
 function renderGeminiCapabilities(report = geminiCapabilityReport) {
