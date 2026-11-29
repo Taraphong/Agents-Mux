@@ -638,6 +638,27 @@ const I18N = {
     "history.emptyHint": "เริ่มบทสนทนาใหม่ได้เลยครับ",
     "nav.memory": "ความจำ",
     "page.memory": "ความจำ",
+    "settings.group.models": "โมเดล",
+    "settings.group.modelsDesc":
+      "เลือกโมเดลที่จะให้แสดงในช่องเลือกโมเดลตอนแชท",
+    "settings.models.title": "โมเดลที่ให้เลือกตอนใช้งาน",
+    "settings.models.hint":
+      "บางค่ายมีโมเดลหลายตัวในรายการ แต่บางตัวใช้กับคีย์นี้ไม่ได้ เลือกได้ว่าจะให้ตัวไหนแสดงในช่องเลือกโมเดลของหน้าคุย ตัวที่ไม่เลือกยังใช้เป็น fallback หรือตั้งค่าอื่นได้",
+    "settings.models.providerAria": "เลือกค่ายที่ต้องการจัดการโมเดล",
+    "settings.models.providerLabel": "ค่าย",
+    "settings.models.searchLabel": "ค้นหาโมเดล",
+    "settings.models.searchPlaceholder": "พิมพ์ชื่อหรือ id ของโมเดล",
+    "settings.models.reload": "โหลดรายการใหม่",
+    "settings.models.showAll": "เลือกทั้งหมด",
+    "settings.models.empty": "ไม่พบรายการโมเดลของค่ายนี้",
+    "settings.models.noMatch": "ไม่พบโมเดลที่ตรงกับคำค้น",
+    "settings.models.shown": "แสดง",
+    "settings.models.hidden": "ซ่อน",
+    "settings.models.selectedCount": "แสดง {count}/{total} โมเดล",
+    "settings.models.allSelected": "ทั้งหมด {count} โมเดล",
+    "settings.models.saveHint":
+      "กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล",
+    "settings.models.loadFailed": "โหลดรายการโมเดลไม่สำเร็จ",
     "settings.group.memory": "ความจำ",
     "settings.group.memoryDesc":
       "คัดกรองความจำเบื้องหลังตอนเครื่องว่าง แล้วโปรโมตเฉพาะเรื่องที่ผ่านเกณฑ์ลง MEMORY.md",
@@ -1336,6 +1357,27 @@ const I18N = {
     "history.emptyHint": "You can start a new conversation.",
     "nav.memory": "Memory",
     "page.memory": "Memory",
+    "settings.group.models": "Models",
+    "settings.group.modelsDesc":
+      "Choose which models appear in the chat model picker",
+    "settings.models.title": "Models offered while chatting",
+    "settings.models.hint":
+      "Some providers list many models but only a few work with this key. Pick which ones appear in the chat model picker; unchecked models can still be used as a fallback or in other settings.",
+    "settings.models.providerAria": "Choose the provider to manage models for",
+    "settings.models.providerLabel": "Provider",
+    "settings.models.searchLabel": "Find a model",
+    "settings.models.searchPlaceholder": "Type a model name or id",
+    "settings.models.reload": "Reload list",
+    "settings.models.showAll": "Select all",
+    "settings.models.empty": "No models found for this provider",
+    "settings.models.noMatch": "No model matches your search",
+    "settings.models.shown": "Shown",
+    "settings.models.hidden": "Hidden",
+    "settings.models.selectedCount": "{count} of {total} shown",
+    "settings.models.allSelected": "All {count} models",
+    "settings.models.saveHint":
+      "Press Save settings to apply this list to the model picker",
+    "settings.models.loadFailed": "Could not load the model list",
     "settings.group.memory": "Memory",
     "settings.group.memoryDesc":
       "Consolidate memory in the background when the machine is idle, and promote only the topics that pass the threshold into MEMORY.md",
@@ -1557,7 +1599,21 @@ let logsError = "";
 let emptyConversationMode = "ready";
 let modelStatus = { key: "settings.modelNotFetched", vars: {}, title: "" };
 let currentChatModels = [];
+// The last full (unfiltered) model list for the chat picker, so a save can
+// re-apply the shortlist without another network round-trip.
+let currentChatModelsAll = [];
+// id -> friendly name cache. The picker only holds the filtered list, so a
+// hidden model would otherwise lose its readable name in the chat dividers.
+const chatModelNameById = new Map();
 let currentChatSelected = "";
+// Models the user allowed in the chat picker, per provider. A provider without
+// an entry is unrestricted, so a fresh install still lists every model.
+let visibleModels = {};
+let visibleModelsList = [];
+let visibleModelsRenderedProvider = "";
+let visibleModelsRequest = 0;
+let visibleModelsError = "";
+let chatModelsProvider = "";
 let currentScheduleModels = [];
 let currentScheduleSelected = "";
 let currentScheduleEditingId = "";
@@ -2217,6 +2273,10 @@ let lastRenderedModel = null;
 function modelDisplayName(id) {
   const value = String(id || "");
   if (!value) return "";
+  // Prefer the cached name: the picker only holds the shortlisted models, so a
+  // hidden model would otherwise fall back to its raw id here.
+  const cached = chatModelNameById.get(value);
+  if (cached) return cached;
   // The model selector is the one source of readable names, so a divider
   // shows the same label the user picked instead of the provider's raw id.
   const match = currentChatModels.find(
@@ -2660,6 +2720,7 @@ document.querySelectorAll("nav button").forEach((button) =>
 );
 const SETTINGS_SECTIONS = [
   "connection",
+  "models",
   "agent",
   "response",
   "integrations",
@@ -2709,6 +2770,10 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // Opening the panel refreshes the check result the idle watcher recorded.
     if (button.dataset.settingsSection === "update") {
       loadUpdateState({ quiet: true });
+    }
+    // The model panel reads the provider list, so it loads when opened.
+    if (button.dataset.settingsSection === "models") {
+      loadVisibleModels();
     }
   });
 });
@@ -4193,6 +4258,7 @@ function updateModelOptions(provider, selected = "", models = null) {
 let modelsRequestGeneration = 0;
 async function fetchModels(provider, selected = "", apiKey = "") {
   const generation = ++modelsRequestGeneration;
+  chatModelsProvider = provider;
   $("model_status").textContent = t("model.fetching");
   try {
     const r = apiKey
@@ -4213,6 +4279,7 @@ async function fetchModels(provider, selected = "", apiKey = "") {
     if (generation !== modelsRequestGeneration) return;
     if (!r.ok) {
       if (Array.isArray(data.models) && data.models.length) {
+        currentChatModelsAll = data.models;
         updateModelOptions(provider, selected, data.models);
         updateChatModelOptions(data.models, selected);
         updateScheduleModelOptions(data.models, "");
@@ -4221,18 +4288,17 @@ async function fetchModels(provider, selected = "", apiKey = "") {
     }
     // The fallback list is owned by fetchFallbackModels and the provider chosen
     // in fallback_provider_select; a primary lookup must not overwrite it.
+    currentChatModelsAll = data.models;
     updateModelOptions(provider, selected, data.models);
     updateChatModelOptions(data.models, selected);
     updateScheduleModelOptions(data.models, "");
     setModelStatus("model.fetched", { count: data.models.length });
   } catch (e) {
     if (generation !== modelsRequestGeneration) return;
+    currentChatModelsAll = MODEL_OPTIONS[provider]?.models || [];
     updateModelOptions(provider, selected);
-    updateChatModelOptions(
-      MODEL_OPTIONS[provider]?.models || [],
-      selected,
-    );
-    updateScheduleModelOptions(MODEL_OPTIONS[provider]?.models || [], "");
+    updateChatModelOptions(currentChatModelsAll, selected);
+    updateScheduleModelOptions(currentChatModelsAll, "");
     setModelStatus("model.fallback", {}, e.message);
   }
 }
@@ -4405,9 +4471,193 @@ $("schedule-model").addEventListener("change", (event) => {
 $("fallback_model_select").addEventListener("change", (event) => {
   currentFallbackSelected = event.target.value;
 });
+function visibleModelIds(provider) {
+  // An empty array is a real restriction ("hide every model"); only a missing
+  // entry (undefined) means the provider is unrestricted.
+  const ids = visibleModels[provider];
+  return Array.isArray(ids) ? ids : null;
+}
+function filterChatModels(provider, models) {
+  const listed = models || [];
+  const allowedIds = visibleModelIds(provider);
+  if (!allowedIds) return listed;
+  const allowed = new Set(allowedIds.map(String));
+  return listed.filter((model) => allowed.has(String(model.id || model)));
+}
+function visibleModelStateLabel(checked) {
+  return checked ? t("settings.models.shown") : t("settings.models.hidden");
+}
+function visibleModelsStatus(provider, total, chosen) {
+  const badge = $("visible-models-status");
+  const restricted = Boolean(visibleModelIds(provider));
+  badge.textContent = restricted
+    ? t("settings.models.selectedCount", { count: chosen, total })
+    : t("settings.models.allSelected", { count: total });
+  badge.classList.toggle("restricted", restricted);
+}
+function modelRowMarkup(entry, checked) {
+  // The friendly name is only worth a second line when the provider has one
+  // that differs from the id the API expects.
+  const name =
+    entry.name && entry.name !== entry.id
+      ? `<span class="visible-model-name">${escapeHtml(entry.name)}</span>`
+      : "";
+  return (
+    `<label class="visible-model-row${checked ? "" : " hidden-model"}" data-search="${escapeHtml(
+      `${entry.id} ${entry.name}`.toLowerCase(),
+    )}">` +
+    `<input type="checkbox" value="${escapeHtml(entry.id)}"${checked ? " checked" : ""} />` +
+    `<span class="visible-model-text">${name}<span class="visible-model-id">${escapeHtml(entry.id)}</span></span>` +
+    `<span class="visible-model-state">${escapeHtml(visibleModelStateLabel(checked))}</span>` +
+    `</label>`
+  );
+}
+function applyVisibleModelsFilter() {
+  const rows = Array.from(
+    $("visible-models-list").querySelectorAll(".visible-model-row"),
+  );
+  const term = $("visible-models-search").value.trim().toLowerCase();
+  let shown = 0;
+  rows.forEach((row) => {
+    const match = !term || (row.dataset.search || "").includes(term);
+    row.hidden = !match;
+    if (match) shown += 1;
+  });
+  const noMatch = $("visible-models-list").querySelector(".models-no-match");
+  if (noMatch) noMatch.hidden = shown > 0;
+}
+function renderVisibleModels(provider, models) {
+  const list = $("visible-models-list");
+  const entries = (models || [])
+    .map((model) => {
+      const id = String(model.id || model);
+      return { id, name: String(model.name || id) };
+    })
+    .filter((entry) => entry.id);
+  visibleModelsList = entries;
+  visibleModelsRenderedProvider = provider;
+  if (!entries.length) {
+    const message = visibleModelsError || t("settings.models.empty");
+    list.innerHTML = `<p class="hint models-empty">${escapeHtml(message)}</p>`;
+    $("visible-models-status").textContent = "";
+    $("visible-models-status").classList.remove("restricted");
+    return;
+  }
+  const allowedIds = visibleModelIds(provider);
+  // Count only saved ids the provider still lists, so a stale id that the API
+  // no longer returns is not reported as "shown" when no row is actually ticked.
+  const listedIds = new Set(entries.map((entry) => entry.id));
+  const chosen = new Set(
+    allowedIds
+      ? allowedIds.filter((id) => listedIds.has(id))
+      : entries.map((entry) => entry.id),
+  );
+  list.innerHTML =
+    entries.map((entry) => modelRowMarkup(entry, chosen.has(entry.id))).join("") +
+    `<p class="hint models-empty models-no-match" hidden>${escapeHtml(t("settings.models.noMatch"))}</p>`;
+  visibleModelsStatus(provider, entries.length, chosen.size);
+  if ($("visible-models-search").value.trim()) applyVisibleModelsFilter();
+}
+function storeVisibleModels() {
+  const boxes = Array.from(
+    $("visible-models-list").querySelectorAll('input[type="checkbox"]'),
+  );
+  if (!boxes.length) return;
+  // Save against the provider the checkboxes were rendered for: a list that
+  // arrived for another provider must never be stored as this one's shortlist.
+  const provider = visibleModelsRenderedProvider;
+  if (!provider || provider !== $("visible_models_provider").value) return;
+  boxes.forEach((box) => {
+    const row = box.closest(".visible-model-row");
+    if (!row) return;
+    row.classList.toggle("hidden-model", !box.checked);
+    const state = row.querySelector(".visible-model-state");
+    if (state) state.textContent = visibleModelStateLabel(box.checked);
+  });
+  const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
+  // Every model checked is stored as "no restriction" so a model the provider
+  // adds later shows up without editing this list again.
+  if (chosen.length === boxes.length) delete visibleModels[provider];
+  else visibleModels[provider] = chosen;
+  visibleModelsStatus(provider, boxes.length, chosen.length);
+}
+async function loadVisibleModels() {
+  const provider = $("visible_models_provider").value;
+  const generation = ++visibleModelsRequest;
+  $("visible-models-status").textContent = t("model.fetching");
+  try {
+    const response = await fetch(
+      `/api/models?provider=${encodeURIComponent(provider)}`,
+    );
+    const data = await response.json().catch(() => ({}));
+    // Another provider is selected by now (a settings reload or the user), so
+    // this answer is stale: rendering it would save ids under the wrong one.
+    if (generation !== visibleModelsRequest) return;
+    if ($("visible_models_provider").value !== provider) return;
+    if (!response.ok && !Array.isArray(data.models)) {
+      throw new Error(data.error || t("settings.models.loadFailed"));
+    }
+    visibleModelsError = "";
+    renderVisibleModels(provider, data.models || []);
+  } catch (error) {
+    if (generation !== visibleModelsRequest) return;
+    visibleModelsError = error.message || t("settings.models.loadFailed");
+    $("visible-models-list").innerHTML = `<p class="hint models-empty">${escapeHtml(visibleModelsError)}</p>`;
+    $("visible-models-status").textContent = "";
+    $("visible-models-status").classList.remove("restricted");
+    visibleModelsList = [];
+    visibleModelsRenderedProvider = "";
+  }
+}
+// The status badge, row chips and empty/error text are built from t(), so a
+// language switch must rebuild them without discarding ticks the user has not
+// saved.
+function refreshVisibleModelsLanguage() {
+  const list = $("visible-models-list");
+  const boxes = Array.from(list.querySelectorAll('input[type="checkbox"]'));
+  boxes.forEach((box) => {
+    const state = box
+      .closest(".visible-model-row")
+      ?.querySelector(".visible-model-state");
+    if (state) state.textContent = visibleModelStateLabel(box.checked);
+  });
+  if (boxes.length && visibleModelsRenderedProvider) {
+    visibleModelsStatus(
+      visibleModelsRenderedProvider,
+      boxes.length,
+      boxes.filter((box) => box.checked).length,
+    );
+    const noMatch = list.querySelector(".models-no-match");
+    if (noMatch) noMatch.textContent = t("settings.models.noMatch");
+    return;
+  }
+  const hint = list.querySelector("p.hint.models-empty:not(.models-no-match)");
+  if (hint) hint.textContent = visibleModelsError || t("settings.models.empty");
+}
+$("visible_models_provider").addEventListener("change", () => {
+  // The search belongs to the previous provider's list.
+  $("visible-models-search").value = "";
+  loadVisibleModels();
+});
+$("visible-models-reload").addEventListener("click", loadVisibleModels);
+$("visible-models-search").addEventListener("input", applyVisibleModelsFilter);
+$("visible-models-all").addEventListener("click", () => {
+  const provider = visibleModelsRenderedProvider;
+  if (!provider) return;
+  delete visibleModels[provider];
+  renderVisibleModels(provider, visibleModelsList);
+});
+$("visible-models-list").addEventListener("change", storeVisibleModels);
 function updateChatModelOptions(models, selected = "") {
   const select = $("chat-model-select");
-  const choices = models?.length ? models : [];
+  // Remember every id/name we are shown (even ones the shortlist hides) so a
+  // chat divider can still show the friendly name of a hidden model.
+  (models || []).forEach((model) => {
+    const id = model && model.id ? model.id : model;
+    if (id) chatModelNameById.set(String(id), String((model && model.name) || id));
+  });
+  const listed = filterChatModels(chatModelsProvider, models);
+  const choices = listed?.length ? listed : [];
   if (!choices.length) {
     select.innerHTML = `<option value="${escapeHtml(selected)}">${escapeHtml(selected || t("model.none"))}</option>`;
     select.value = selected;
@@ -4511,6 +4761,10 @@ function applyChatMeta(settings) {
   }
   if (settings.provider) {
     connectionState.provider = settings.provider;
+    chatModelsProvider = settings.provider;
+  }
+  if (settings.visible_models && typeof settings.visible_models === "object") {
+    visibleModels = { ...settings.visible_models };
   }
   updateChatModelOptions([], settings.model ?? "");
 }
@@ -4817,6 +5071,25 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
+  visibleModels =
+    s.visible_models && typeof s.visible_models === "object"
+      ? { ...s.visible_models }
+      : {};
+  const modelsPanelProvider = s.provider ?? "openai";
+  const modelsPanelChanged =
+    $("visible_models_provider").value !== modelsPanelProvider;
+  $("visible_models_provider").value = modelsPanelProvider;
+  if (modelsPanelChanged) {
+    // The rendered list belongs to the previous provider, so drop it instead
+    // of showing (or saving) those ids for this one.
+    visibleModelsList = [];
+    visibleModelsRenderedProvider = "";
+    $("visible-models-list").innerHTML = "";
+    $("visible-models-status").textContent = "";
+    if (activeSettingsSection === "models") loadVisibleModels();
+  } else if (visibleModelsList.length) {
+    renderVisibleModels(modelsPanelProvider, visibleModelsList);
+  }
   keyProviders = Array.isArray(s.key_providers) ? s.key_providers : [];
   customApiKeys = Array.isArray(s.custom_api_keys) ? s.custom_api_keys : [];
   renderCustomApiKeys();
@@ -4935,6 +5208,7 @@ function collectSettingsBody() {
     ask_clarifying_questions: $("ask_clarifying_questions").checked,
     provider: $("provider").value,
     model: currentModel(),
+    visible_models: visibleModels,
     base_url: $("base_url").value,
     system_prompt: $("system_prompt").value,
     skills: Array.from($("skills").selectedOptions).map((option) => option.value),
@@ -4990,6 +5264,9 @@ $("custom-key-value").addEventListener("keydown", (event) => {
 $("save").addEventListener("click", async () => {
   const body = collectSettingsBody();
   const apiKey = body.api_key.trim();
+  // Snapshot the shortlist so the chat picker is only refetched (a network
+  // call) when this save actually changed it.
+  const shortlistBefore = JSON.stringify(body.visible_models || {});
   const restoreSaveButton = () => {
     $("save").disabled = false;
     $("save").textContent = t("settings.save");
@@ -5044,6 +5321,14 @@ $("save").addEventListener("click", async () => {
           ? $("model_custom").value.trim()
           : $("model_select").value,
       });
+      // applyChatMeta just cleared the picker, so restore it. Only hit the
+      // network when this save changed the shortlist; otherwise re-render from
+      // the cached full list (the provider-change handler already fetched it).
+      if (shortlistBefore !== JSON.stringify(visibleModels)) {
+        await fetchModels($("provider").value, currentModel());
+      } else {
+        updateChatModelOptions(currentChatModelsAll, currentModel());
+      }
       await refreshConnectionState();
     }
   } catch (error) {
@@ -6816,6 +7101,7 @@ function applyTranslations() {
   );
   updateApiKeyHint($("provider").value);
   updateDiscordTokenHint();
+  refreshVisibleModelsLanguage();
   renderCustomApiKeys();
   renderGeminiCapabilities(geminiCapabilityReport);
   if (liveState.phase === "starting" || liveState.phase === "listening") {
