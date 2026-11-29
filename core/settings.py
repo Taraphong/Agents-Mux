@@ -103,8 +103,9 @@ VISIBLE_MODELS_LIMIT = 300
 def normalize_visible_models(value: Any) -> dict[str, list[str]]:
     """Keep the saved model shortlist: known providers, unique bounded ids.
 
-    An empty list means "every model the provider returns", so a provider with
-    no usable entry is dropped instead of stored as an empty restriction.
+    An empty list is a real choice ("show no models from this provider"), so a
+    provider whose value is a list is kept even when it is empty. Only a
+    missing or non-list value leaves the provider unrestricted.
     """
     raw = value if isinstance(value, dict) else {}
     normalized: dict[str, list[str]] = {}
@@ -119,8 +120,7 @@ def normalize_visible_models(value: Any) -> dict[str, list[str]]:
                 ids.append(name)
             if len(ids) >= VISIBLE_MODELS_LIMIT:
                 break
-        if ids:
-            normalized[provider] = ids
+        normalized[provider] = ids
     return normalized
 
 
