@@ -224,25 +224,32 @@ def migrate_legacy_api_key(settings: dict[str, Any]) -> bool:
 
 
 def load_settings() -> dict[str, Any]:
-    """Load settings from disk, falling back to defaults on error."""
-    settings = DEFAULT_SETTINGS.copy()
-    if SETTINGS_FILE.exists():
-        try:
-            settings.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError):
-            pass
-    migrated = migrate_legacy_api_key(settings)
-    settings.pop("terminal_enabled", None)
-    settings["custom_api_keys"] = stored_custom_api_keys(settings)
-    settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
-    settings["update"] = normalize_update_settings(settings.get("update"))
-    if migrated:
-        # Persist the migrated key only now that the rest is normalized.
-        try:
-            save_settings(settings)
-        except OSError:
-            pass
-    return settings
+    """Load settings from disk, falling back to defaults on error.
+
+    The read and the one-time legacy migration share SETTINGS_LOCK with
+    ``save_settings()``. Without it a migration that read the file before
+    another request replaced it would write its stale snapshot back over that
+    save, losing the user's change.
+    """
+    with SETTINGS_LOCK:
+        settings = DEFAULT_SETTINGS.copy()
+        if SETTINGS_FILE.exists():
+            try:
+                settings.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError):
+                pass
+        migrated = migrate_legacy_api_key(settings)
+        settings.pop("terminal_enabled", None)
+        settings["custom_api_keys"] = stored_custom_api_keys(settings)
+        settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
+        settings["update"] = normalize_update_settings(settings.get("update"))
+        if migrated:
+            # Persist the migrated key only now that the rest is normalized.
+            try:
+                save_settings(settings)
+            except OSError:
+                pass
+        return settings
 
 
 def save_settings(settings: dict[str, Any]) -> None:

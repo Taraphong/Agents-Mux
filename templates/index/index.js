@@ -6673,16 +6673,28 @@ function renderGeminiLiveModels(models = [], defaultModel = "") {
   automatic.value = "";
   automatic.textContent = t("gemini.defaultModel");
   select.appendChild(automatic);
-  const names = (Array.isArray(models) ? models : []).filter(
+  const catalog = (Array.isArray(models) ? models : []).filter(
     isConversationalLiveModel,
   );
+  const names = [...catalog];
   if (
     isConversationalLiveModel(defaultModel) &&
     !names.includes(defaultModel)
   ) {
     names.unshift(defaultModel);
   }
-  if (current && !names.includes(current)) names.unshift(current);
+  // A saved model the verified live catalog no longer lists must not stay
+  // selectable: the browser would open the Live socket with it and the session
+  // would fail. Keep it only while no verified catalog is known (the first
+  // render, or a probe that could not verify the group).
+  if (
+    current &&
+    !names.includes(current) &&
+    catalog.length === 0 &&
+    isConversationalLiveModel(current)
+  ) {
+    names.unshift(current);
+  }
   for (const name of names) {
     if (!name) continue;
     const option = document.createElement("option");
