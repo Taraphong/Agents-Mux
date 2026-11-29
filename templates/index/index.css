@@ -3295,7 +3295,10 @@ body.light-theme {
 body {
   position: relative;
   isolation: isolate;
+  /* 100vh on a phone is the largest viewport (address bar hidden), so it left
+     a dead strip below the 100dvh app and made the whole page scroll. */
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--void);
   color: var(--text);
   font-family:
@@ -4496,6 +4499,15 @@ select:focus-visible {
   outline-offset: 1px;
   border-color: var(--text);
   box-shadow: var(--ring);
+}
+/* The composer textarea has no border and the whole form shows the focus ring,
+   so the generic ring painted a second box inside the composer. */
+.chat-form textarea,
+.chat-form textarea:focus,
+.chat-form textarea:focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 /* Keep the composer selects on their own tighter ring. */
 .chat-tools select.composer-select:focus-visible,
