@@ -586,8 +586,19 @@ def skills_delete(name: str):
 
 @index_bp.get("/api/status")
 def status_get():
-    """Report whether the selected provider/model is actually usable."""
+    """Report whether the selected provider/model is actually usable.
+
+    ``provider`` and ``model`` probe another target without saving it, so the
+    page can say whether the fallback model it would retry on works (the same
+    read-only check the Discord commands make). Nothing from the query string
+    is persisted.
+    """
     settings = load_settings()
+    probe_provider = request.args.get("provider")
+    if probe_provider:
+        settings["provider"] = normalize_provider(probe_provider)
+    if "model" in request.args:
+        settings["model"] = str(request.args.get("model") or "").strip()[:200]
     return jsonify(provider_readiness(settings, normalize_language(request.args.get("lang"))))
 
 

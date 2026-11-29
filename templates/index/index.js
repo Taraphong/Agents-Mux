@@ -159,7 +159,7 @@ const I18N = {
     "slash.helpDesc": "แสดงรายการคำสั่งทั้งหมด",
     "slash.newDesc": "เริ่มบทสนทนาใหม่",
     "slash.clearDesc": "ล้างบริบทการสนทนาปัจจุบัน",
-    "slash.modelDesc": "ดู provider และ model ที่ใช้งาน",
+    "slash.modelDesc": "ดู เปลี่ยน หรือตรวจสอบ model ที่ใช้งาน",
     "slash.modelsDesc": "ดูรายการ model หรือสลับ provider/model",
     "slash.statusDesc": "ตรวจสอบสถานะการเชื่อมต่อ",
     "slash.pingDesc": "วัดเวลาตอบกลับของเซิร์ฟเวอร์",
@@ -179,14 +179,21 @@ const I18N = {
     "slash.modelsEmpty": "ไม่พบรายการ model",
     "slash.modelsMore":
       "มีโมเดลทั้งหมด {count} รายการ — แสดง 25 รายการแรก เลือกโมเดลจากตัวเลือกโมเดล",
+    "slash.modelsCount":
+      "แสดง {shown} จาก {total} รายการ (ตามที่เลือกไว้ใน Settings)",
+    "slash.modelsActive": "✅ {model} · กำลังใช้งาน",
+    "slash.modelsStatus": "สถานะ {model}: {state}",
     "slash.modelSwitched": "สลับไปใช้ {provider} / {model} แล้ว",
+    "slash.modelSwitchedState": "สลับไปใช้ {provider} / {model} แล้ว · {state}",
     "slash.switchFailed": "สลับ model ไม่สำเร็จ: {error}",
     "slash.pingResult": "Pong! เซิร์ฟเวอร์ตอบกลับใน {ms} ms",
     "slash.pingFailed": "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ: {error}",
     "slash.fallbackInfo": "Fallback: {state}\nProvider: {provider}\nModel: {model}",
+    "slash.fallbackState": "{provider} / {model} · {state}",
     "slash.fallbackNone": "ยังไม่ได้ตั้งค่า",
     "slash.fallbackOff": "ปิด fallback แล้ว",
     "slash.fallbackSet": "ตั้ง fallback model เป็น {model} แล้ว",
+    "slash.fallbackSetState": "ตั้ง fallback model เป็น {model} แล้ว · {state}",
     "slash.fallbackFailed": "ตั้ง fallback ไม่สำเร็จ: {error}",
     "slash.skillsTitle": "Skills ที่ใช้ได้",
     "slash.skillsEmpty": "ยังไม่มี Skill ในโฟลเดอร์ skills",
@@ -877,7 +884,7 @@ const I18N = {
     "slash.helpDesc": "Show every command",
     "slash.newDesc": "Start a new conversation",
     "slash.clearDesc": "Clear the current conversation context",
-    "slash.modelDesc": "Show the active provider and model",
+    "slash.modelDesc": "Show, change or check the active model",
     "slash.modelsDesc": "List models or switch provider/model",
     "slash.statusDesc": "Check the connection status",
     "slash.pingDesc": "Measure the server response time",
@@ -897,14 +904,21 @@ const I18N = {
     "slash.modelsEmpty": "No models found",
     "slash.modelsMore":
       "{count} models available — showing the first 25. Choose a model from the model selector.",
+    "slash.modelsCount":
+      "Showing {shown} of {total} models (the Settings shortlist)",
+    "slash.modelsActive": "✅ {model} · in use",
+    "slash.modelsStatus": "Status of {model}: {state}",
     "slash.modelSwitched": "Switched to {provider} / {model}",
+    "slash.modelSwitchedState": "Switched to {provider} / {model} · {state}",
     "slash.switchFailed": "Could not switch model: {error}",
     "slash.pingResult": "Pong! The server responded in {ms} ms",
     "slash.pingFailed": "Could not reach the server: {error}",
     "slash.fallbackInfo": "Fallback: {state}\nProvider: {provider}\nModel: {model}",
+    "slash.fallbackState": "{provider} / {model} · {state}",
     "slash.fallbackNone": "Not configured",
     "slash.fallbackOff": "Fallback disabled",
     "slash.fallbackSet": "Fallback model set to {model}",
+    "slash.fallbackSetState": "Fallback model set to {model} · {state}",
     "slash.fallbackFailed": "Could not set fallback: {error}",
     "slash.skillsTitle": "Available skills",
     "slash.skillsEmpty": "No skills found in the skills folder",
@@ -1509,7 +1523,7 @@ const SLASH_COMMANDS = [
   { name: "help", usage: "/help", descKey: "slash.helpDesc" },
   { name: "new", usage: "/new", descKey: "slash.newDesc" },
   { name: "clear", usage: "/clear", descKey: "slash.clearDesc" },
-  { name: "model", usage: "/model", descKey: "slash.modelDesc" },
+  { name: "model", usage: "/model [model]", descKey: "slash.modelDesc" },
   {
     name: "models",
     usage: "/models [provider] [model]",
@@ -1769,6 +1783,37 @@ function showSlashHelp() {
     `${t("slash.helpTitle")}\n${t("slash.helpHint")}\n\n${lines.join("\n")}`,
   );
 }
+function connectionStateText() {
+  // setConnectionState() stores readiness as `connected`; reading `.ready`
+  // would always report a working model as unavailable.
+  return connectionState.connected
+    ? t("slash.statusOn")
+    : t("slash.statusOff", {
+        reason: connectionState.reason || t("status.notConnectedReason"),
+      });
+}
+async function probeModelAvailability(provider, model) {
+  // /api/status accepts a provider/model to probe without saving it, so a
+  // command can say which model is actually usable (Discord's read-only
+  // availability check).
+  try {
+    const params = new URLSearchParams({
+      provider,
+      model,
+      lang: currentLanguage,
+    });
+    const response = await fetch(`/api/status?${params.toString()}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    return data.ready
+      ? t("slash.statusOn")
+      : t("slash.statusOff", {
+          reason: data.reason || t("status.notConnectedReason"),
+        });
+  } catch (error) {
+    return t("slash.statusOff", { reason: t("status.checkFailed") });
+  }
+}
 async function applySkillCommand(name, prompt) {
   if (!availableSkills.includes(name)) {
     addCommandResult(t("slash.skillMissing", { name }), true);
@@ -1814,6 +1859,37 @@ async function runSlashCommand(raw) {
       return { handled: true };
     case "model":
     case "status": {
+      // "/model <name>" changes only the model, like Discord; "/status" stays
+      // a plain check of what is saved.
+      if (name === "model" && rest) {
+        try {
+          const response = await fetch("/api/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: rest }),
+          });
+          const data = await response.json();
+          if (!response.ok)
+            throw new Error(data.error || `HTTP ${response.status}`);
+          await loadChatMeta();
+          addCommandResult(
+            t("slash.modelSwitchedState", {
+              provider:
+                PROVIDER_LABELS_WEB[connectionState.provider] ||
+                connectionState.provider ||
+                "-",
+              model: rest,
+              state: connectionStateText(),
+            }),
+          );
+        } catch (error) {
+          addCommandResult(
+            t("slash.switchFailed", { error: error.message }),
+            true,
+          );
+        }
+        return { handled: true };
+      }
       const data = await refreshConnectionState();
       if (!data) {
         addCommandResult(
@@ -1869,9 +1945,10 @@ async function runSlashCommand(raw) {
             throw new Error(data.error || `HTTP ${response.status}`);
           await loadChatMeta();
           addCommandResult(
-            t("slash.modelSwitched", {
+            t("slash.modelSwitchedState", {
               provider: PROVIDER_LABELS_WEB[provider] || provider,
               model,
+              state: connectionStateText(),
             }),
           );
         } catch (error) {
@@ -1888,25 +1965,66 @@ async function runSlashCommand(raw) {
         );
         const data = await response.json();
         const models = Array.isArray(data.models) ? data.models : [];
+        const ids = models.map((item) => String(item.id || item));
+        const current =
+          provider === (connectionState.provider || "")
+            ? String(connectionState.model || "")
+            : "";
+        // The chat model picker only offers the Settings shortlist, so the
+        // command lists the same models (Discord's "ticked" rule).
+        const ticked = visibleModelIds(provider);
+        let shown = ids;
+        let countLine = "";
+        if (ticked) {
+          const allowed = new Set(ticked.map(String));
+          shown = ids.filter((id) => allowed.has(id));
+          countLine = t("slash.modelsCount", {
+            shown: shown.length,
+            total: ids.length,
+          });
+        }
+        // Keep the configured model listed even when the shortlist hides it,
+        // exactly like the picker does.
+        if (current && !shown.includes(current)) shown = [current, ...shown];
         const listing =
-          models
+          shown
             .slice(0, 25)
-            .map((item) => `• ${item.id || item}`)
+            .map((id) =>
+              id === current
+                ? t("slash.modelsActive", { model: id })
+                : `• ${id}`,
+            )
             .join("\n") || t("slash.modelsEmpty");
         const moreNotice =
-          models.length > 25
-            ? `\n${t("slash.modelsMore", { count: models.length })}`
+          shown.length > 25
+            ? t("slash.modelsMore", { count: shown.length })
             : "";
-        const isFallback = !response.ok;
-        const fallbackNotice = isFallback
-          ? `\n${t("model.fallback")}: ${
+        const fallbackNotice = response.ok
+          ? ""
+          : `${t("model.fallback")}: ${
               data.error || t("status.notConnectedReason")
-            }`
-          : "";
+            }`;
+        let statusLine = "";
+        if (current) {
+          await refreshConnectionState();
+          statusLine = t("slash.modelsStatus", {
+            model: current,
+            state: connectionStateText(),
+          });
+        }
         addCommandResult(
-          `${t("slash.modelsTitle", {
-            provider: PROVIDER_LABELS_WEB[provider] || provider,
-          })}${fallbackNotice}\n${listing}${moreNotice}`,
+          [
+            t("slash.modelsTitle", {
+              provider: PROVIDER_LABELS_WEB[provider] || provider,
+            }),
+            countLine,
+            fallbackNotice,
+            listing,
+            moreNotice,
+            statusLine,
+          ]
+            .filter(Boolean)
+            .join("\n"),
         );
       } catch (error) {
         addCommandResult(
@@ -1940,20 +2058,30 @@ async function runSlashCommand(raw) {
     case "fallback": {
       try {
         const settings = await fetchSettings();
+        const primaryProvider = settings.provider || "openai";
+        const fallbackModel = String(settings.fallback_model || "").trim();
+        const fallbackProvider = settings.fallback_provider || primaryProvider;
         if (!rest) {
-          const state = settings.fallback_enabled
-            ? `${
-                PROVIDER_LABELS_WEB[settings.fallback_provider] ||
-                settings.fallback_provider ||
-                settings.provider
-              } / ${settings.fallback_model || t("slash.fallbackNone")}`
-            : t("slash.fallbackNone");
+          // A disabled fallback is never used, so it is reported as unset (the
+          // same rule the Discord command applies) instead of showing a model
+          // that would not answer.
+          let state = t("slash.fallbackNone");
+          if (settings.fallback_enabled && fallbackModel) {
+            state = t("slash.fallbackState", {
+              provider:
+                PROVIDER_LABELS_WEB[fallbackProvider] || fallbackProvider,
+              model: fallbackModel,
+              state: await probeModelAvailability(
+                fallbackProvider,
+                fallbackModel,
+              ),
+            });
+          }
           addCommandResult(
             t("slash.fallbackInfo", {
               state,
               provider:
-                PROVIDER_LABELS_WEB[settings.provider] ||
-                settings.provider,
+                PROVIDER_LABELS_WEB[primaryProvider] || primaryProvider,
               model: settings.model || t("model.none"),
             }),
           );
@@ -1981,11 +2109,18 @@ async function runSlashCommand(raw) {
         const data = await response.json();
         if (!response.ok)
           throw new Error(data.error || `HTTP ${response.status}`);
-        addCommandResult(
-          disable
-            ? t("slash.fallbackOff")
-            : t("slash.fallbackSet", { model: rest }),
-        );
+        if (disable) {
+          addCommandResult(t("slash.fallbackOff"));
+        } else {
+          // The command saves the fallback on the primary provider, so the
+          // probe runs against that provider like the retry would.
+          addCommandResult(
+            t("slash.fallbackSetState", {
+              model: rest,
+              state: await probeModelAvailability(primaryProvider, rest),
+            }),
+          );
+        }
       } catch (error) {
         addCommandResult(
           t("slash.fallbackFailed", { error: error.message }),
