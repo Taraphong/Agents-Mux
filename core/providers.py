@@ -14,8 +14,9 @@ import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 import requests
@@ -1112,7 +1113,75 @@ class ProviderEmptyResponse(RuntimeError):
         self.finish_reason = finish_reason
 
 
-def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+@dataclass
+class ProviderReply:
+    """One provider answer and the thinking text that came with it.
+
+    ``reasoning`` is kept apart from ``text`` because the chat page shows the
+    answer and puts the model's thinking in a collapsible block above it. An
+    endpoint without thinking support, or a reasoning model that never returns
+    its thoughts (the native OpenAI API), leaves it empty.
+    """
+
+    text: str
+    usage: dict[str, Any] | None = None
+    reasoning: str = ""
+
+
+def join_reasoning(parts: Iterable[Any]) -> str:
+    """Join reasoning fragments in the order the provider returned them."""
+    fragments = [str(part).strip() for part in parts if str(part or "").strip()]
+    return "\n\n".join(fragments)
+
+
+def openai_reasoning(message: dict[str, Any]) -> str:
+    """Read the reasoning text of an OpenAI-compatible message.
+
+    DeepSeek and Qwen return ``reasoning_content``, OpenRouter returns
+    ``reasoning`` (or a ``reasoning_details`` list), and some local servers use
+    ``thinking``. Native OpenAI reasoning models return none of these: their
+    thoughts are never sent back, so the block simply does not appear.
+    """
+    if not isinstance(message, dict):
+        return ""
+    parts: list[Any] = []
+    for key in ("reasoning_content", "reasoning", "thinking"):
+        value = message.get(key)
+        if isinstance(value, str):
+            parts.append(value)
+    details = message.get("reasoning_details")
+    if isinstance(details, list):
+        for item in details:
+            if isinstance(item, dict):
+                text = item.get("text") or item.get("summary")
+                if isinstance(text, str):
+                    parts.append(text)
+    return join_reasoning(parts)
+
+
+def gemini_thought_text(content_parts: list[Any]) -> str:
+    """Join the thought parts of a Gemini candidate (includeThoughts output)."""
+    return join_reasoning(
+        part.get("text")
+        for part in content_parts
+        if isinstance(part, dict) and part.get("thought") and part.get("text")
+    )
+
+
+def anthropic_reasoning(blocks: list[Any]) -> str:
+    """Join the thinking blocks of an Anthropic response.
+
+    Redacted thinking blocks carry encrypted data instead of text, so they are
+    skipped instead of being shown as garbage.
+    """
+    return join_reasoning(
+        block.get("thinking")
+        for block in blocks
+        if isinstance(block, dict) and block.get("type") == "thinking"
+    )
+
+
+def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
     """Send one chat completion request to an OpenAI-compatible endpoint."""
     key = get_api_key(settings["provider"], settings)
     base_url = get_base_url(settings["provider"], settings)
@@ -1162,7 +1231,8 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tup
     # ProviderEmptyResponse instead of an IndexError/KeyError 500.
     choices = data.get("choices") if isinstance(data, dict) else None
     choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
-    content = choice.get("message", {}).get("content")
+    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+    content = message.get("content")
     finish_reason = str(choice.get("finish_reason") or "")
     if not str(content or "").strip():
         # A reasoning model can spend its whole output budget before it writes
@@ -1171,13 +1241,17 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tup
             f"OpenAI-compatible response contained no text (finishReason={finish_reason or 'none'})",
             finish_reason,
         )
-    return content, usage_with_finish_reason(
-        normalize_usage(data.get("usage"), "prompt_tokens", "completion_tokens", "total_tokens"),
-        finish_reason,
+    return ProviderReply(
+        text=content,
+        usage=usage_with_finish_reason(
+            normalize_usage(data.get("usage"), "prompt_tokens", "completion_tokens", "total_tokens"),
+            finish_reason,
+        ),
+        reasoning=openai_reasoning(message),
     )
 
 
-def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
     """Send one generateContent request to Gemini with thinking options."""
     key = get_api_key("gemini", settings)
     if not key:
@@ -1200,11 +1274,16 @@ def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tup
     if thinking_level in {"low", "medium", "high"}:
         # Gemini 2.5 takes a token budget, Gemini 3 takes a named level, and
         # anything older has no thinking support at all. Sending the wrong
-        # field makes the API reject the whole request.
+        # field makes the API reject the whole request. includeThoughts asks for
+        # the thought summaries back, which the chat page shows in its own
+        # block; without it Gemini omits them and the block never appears.
         if model.startswith("gemini-2.5"):
-            generation_config["thinkingConfig"] = {"thinkingBudget": {"low": 1024, "medium": 4096, "high": 8192}[thinking_level]}
+            generation_config["thinkingConfig"] = {
+                "thinkingBudget": {"low": 1024, "medium": 4096, "high": 8192}[thinking_level],
+                "includeThoughts": True,
+            }
         elif model.startswith("gemini-3"):
-            generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
+            generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level, "includeThoughts": True}
     request_url = f"{get_base_url('gemini', settings)}/models/{model}:generateContent"
     ensure_secure_model_endpoint(request_url)
     request_payload = {"contents": contents, "generationConfig": generation_config}
@@ -1240,9 +1319,13 @@ def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tup
             f"Gemini response contained no text (finishReason={finish_reason})",
             finish_reason,
         )
-    return text, usage_with_finish_reason(
-        normalize_usage(usage, "promptTokenCount", "candidatesTokenCount", "totalTokenCount"),
-        candidate.get("finishReason"),
+    return ProviderReply(
+        text=text,
+        usage=usage_with_finish_reason(
+            normalize_usage(usage, "promptTokenCount", "candidatesTokenCount", "totalTokenCount"),
+            candidate.get("finishReason"),
+        ),
+        reasoning=gemini_thought_text(content_parts),
     )
 
 
@@ -1272,7 +1355,7 @@ def anthropic_thinking_supported(model: str) -> bool:
     return version is not None and (3, 7) <= version < (4, 7)
 
 
-def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
     """Send one messages request to Anthropic with the configured settings."""
     key = get_api_key("anthropic", settings)
     if not key:
@@ -1334,9 +1417,13 @@ def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> 
             f"Anthropic response contained no text block (stop_reason={stop_reason})",
             stop_reason,
         )
-    return text, usage_with_finish_reason(
-        normalize_usage(usage, "input_tokens", "output_tokens", None),
-        data.get("stop_reason"),
+    return ProviderReply(
+        text=text,
+        usage=usage_with_finish_reason(
+            normalize_usage(usage, "input_tokens", "output_tokens", None),
+            data.get("stop_reason"),
+        ),
+        reasoning=anthropic_reasoning(data.get("content", [])),
     )
 # A timeout or a dropped connection means the provider or the network failed,
 # not the app: retry once and let the caller report it as such.
@@ -1347,7 +1434,7 @@ PROVIDER_NETWORK_ERRORS = (
 )
 
 
-def call_provider(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+def call_provider_reply(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
     """Dispatch one chat turn, retrying once when the provider is unreachable."""
     provider = settings["provider"].lower()
     for attempt in range(2):
@@ -1363,3 +1450,14 @@ def call_provider(messages: list[dict[str, Any]], settings: dict[str, Any]) -> t
             # A stalled read or a dropped link usually clears on the next try.
             log_event("provider.retry", "Retrying the provider after a network error", provider=provider, error=str(exc)[:200])
             time.sleep(1)
+
+
+def call_provider(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+    """Return only the answer and usage, for callers that never show thinking.
+
+    Memory consolidation, scheduled jobs, the Discord bot and the title
+    summariser all want the plain text; the chat page calls
+    :func:`call_provider_reply` instead so it can show the reasoning too.
+    """
+    reply = call_provider_reply(messages, settings)
+    return reply.text, reply.usage
