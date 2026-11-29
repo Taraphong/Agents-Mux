@@ -13,6 +13,8 @@ import re
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -59,6 +61,29 @@ GEMINI_DECISION_MODEL = "gemini-decision-1"
 GEMINI_DEFAULT_AGENT = "antigravity-preview-09-2026"
 GEMINI_LIVE_FALLBACK_MODEL = "gemini-2.0-flash-live-001"
 GEMINI_AGENT_PRESETS = (GEMINI_DEFAULT_AGENT, "deep-research")
+# A group is checked with real calls, so each list is bounded: every probe is
+# an API request that the key pays for and that a phone on Termux must wait
+# for. Two workers stay under the per-minute quota a mobile connection hits.
+# Three states, so an inconclusive probe is reported instead of hiding a model:
+# ready = the call answered, unverified = rate limited / timed out / server
+# error, unavailable = the API definitively refused the model.
+GEMINI_PROBE_READY = "ready"
+GEMINI_PROBE_UNVERIFIED = "unverified"
+GEMINI_PROBE_UNAVAILABLE = "unavailable"
+# A Live model only answers over a WebSocket, so its group is verified by the
+# same HTTP call the browser makes first: minting a short-lived session token.
+GEMINI_LIVE_PROBE_MINUTES = 5
+GEMINI_PROBE_LIMITS = {"multimodal": 4, "live": 12, "decisions": 2, "other": 10}
+GEMINI_PROBE_TIMEOUT_SECONDS = 20
+GEMINI_PROBE_WORKERS = 2
+GEMINI_PROBE_RETRY_DELAY = 1.0
+# Media models answer a plain text generateContent with 400 (they need an audio
+# or image response modality), so they are not text-probed here; they stay in
+# the "other" group, where their own endpoint is checked.
+GEMINI_MEDIA_MODEL_TAGS = (
+    "tts", "image", "veo", "imagen", "lyria", "embedding",
+    "live", "transcribe", "translate", "robotics", "genie",
+)
 GEMINI_CAPABILITY_CACHE_TTL = 300
 # Each entry keeps the checked key beside the report, so a result is only reused
 # for the same key without deriving an identifier from the secret itself.
@@ -635,6 +660,146 @@ def gemini_agent_presets(settings: dict[str, Any]) -> tuple[list[str], bool]:
         return names, False
 
 
+def gemini_probe_model(
+    name: str,
+    group: str,
+    methods: set[str],
+    settings: dict[str, Any],
+    key: str,
+) -> bool:
+    """Call one model with its group's own method and report whether it answered.
+
+    ListModels only advertises what a model claims to do, and that claim can be
+    stale: ``aqa`` lists ``generateAnswer`` while that route answers 404. A
+    model therefore counts as available only when this real call succeeds.
+    Media models bill per generation, so they are checked with ``countTokens``
+    instead, which still proves the endpoint resolves for this key.
+    """
+    if group == "decisions":
+        path = "/decisions"
+        payload: dict[str, Any] = {
+            "model": name,
+            "input": "Is one less than two?",
+            "questions": {
+                "probe": {"type": "noul", "instructions": "Is one less than two?"}
+            },
+        }
+    elif group == "multimodal":
+        path = f"/models/{name}:generateContent"
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": "OK"}]}],
+            # Room for a thinking model's first token; a 1-token cap makes a
+            # model reject the request and look unavailable.
+            "generationConfig": {"maxOutputTokens": 32, "temperature": 0},
+        }
+    elif group == "other" and "embedContent" in methods:
+        path = f"/models/{name}:embedContent"
+        payload = {"content": {"parts": [{"text": "OK"}]}}
+    elif group == "other" and "generateAnswer" in methods:
+        path = f"/models/{name}:generateAnswer"
+        payload = {"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}
+    elif group == "other":
+        path = f"/models/{name}:countTokens"
+        payload = {"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}
+    else:
+        return GEMINI_PROBE_UNAVAILABLE
+    return gemini_probe_call(path, settings, key, payload)
+
+
+def gemini_probe_call(
+    path: str, settings: dict[str, Any], key: str, payload: dict[str, Any]
+) -> str:
+    """Send one probe request and classify the answer instead of guessing.
+
+    A rate limit, a server error or a timeout says nothing about the model, so
+    it is reported as unverified rather than dropping the model silently; only
+    a definitive client error such as 404 or 400 makes it unavailable.
+    """
+    for attempt in (0, 1):
+        try:
+            gemini_post(path, settings, key, payload, timeout=GEMINI_PROBE_TIMEOUT_SECONDS)
+            return GEMINI_PROBE_READY
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else 0
+            if status == 429 or status >= 500:
+                if attempt == 0:
+                    time.sleep(GEMINI_PROBE_RETRY_DELAY)
+                    continue
+                return GEMINI_PROBE_UNVERIFIED
+            return GEMINI_PROBE_UNAVAILABLE
+        except (requests.RequestException, RuntimeError):
+            # A timeout already waited the full budget, so a second attempt only
+            # doubles a slow probe; the result stays inconclusive, not negative.
+            return GEMINI_PROBE_UNVERIFIED
+    return GEMINI_PROBE_UNVERIFIED
+
+
+def gemini_live_probe(settings: dict[str, Any], key: str) -> str:
+    """Verify the Live API with a real session bootstrap, not the catalog.
+
+    Live models only answer over a WebSocket, and this is the HTTP call the
+    browser makes right before opening one, so a token proves the key can start
+    a Live session for the group.
+    """
+    now = datetime.now(timezone.utc)
+    payload = {
+        "uses": 1,
+        "expireTime": (now + timedelta(minutes=GEMINI_LIVE_PROBE_MINUTES)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "newSessionExpireTime": (now + timedelta(minutes=1)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+    }
+    return gemini_probe_call("/auth_tokens", settings, key, payload)
+
+
+def gemini_probe_group(
+    group: str,
+    names: list[str],
+    methods_by_name: dict[str, set[str]],
+    settings: dict[str, Any],
+    key: str,
+) -> dict[str, list[str]]:
+    """Split one group into the models a real call confirmed and the rest.
+
+    ``ready`` answered, ``unverified`` could not be decided (rate limit,
+    timeout, network) and is kept apart so the UI can say so; a model the API
+    refused outright is in neither list.
+    """
+    limit = GEMINI_PROBE_LIMITS.get(group, 0)
+    if group == "multimodal":
+        names = [
+            name for name in names
+            if not any(tag in name.lower() for tag in GEMINI_MEDIA_MODEL_TAGS)
+        ]
+    candidates = names[:limit]
+    result: dict[str, list[str]] = {"ready": [], "unverified": []}
+    if not candidates:
+        return result
+    if group == "live":
+        status = gemini_live_probe(settings, key)
+        if status == GEMINI_PROBE_READY:
+            result["ready"] = candidates
+        elif status == GEMINI_PROBE_UNVERIFIED:
+            result["unverified"] = candidates
+        return result
+
+    def check(name: str) -> tuple[str, str]:
+        status = gemini_probe_model(
+            name, group, methods_by_name.get(name, set()), settings, key
+        )
+        return name, status
+
+    with ThreadPoolExecutor(max_workers=GEMINI_PROBE_WORKERS) as pool:
+        pairs = list(pool.map(check, candidates))
+    result["ready"] = [name for name, status in pairs if status == GEMINI_PROBE_READY]
+    result["unverified"] = [
+        name for name, status in pairs if status == GEMINI_PROBE_UNVERIFIED
+    ]
+    return result
+
+
 def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: bool = False) -> dict[str, Any]:
     """Report which Gemini feature groups the configured key can reach."""
     global GEMINI_CAPABILITY_PROBE
@@ -679,15 +844,32 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
                 GEMINI_CAPABILITY_CACHE[cache_key] = (now, key, result)
         return result
     raw_groups = gemini_feature_groups(models)
-    agent_names, agents_verified = gemini_agent_presets(settings)
-    groups = {
-        name: {
-            "ready": bool(raw_groups.get(name)),
-            "models": raw_groups.get(name, [])[:12],
-            "count": len(raw_groups.get(name, [])),
+    methods_by_name = {
+        str(item.get("name") or "").removeprefix("models/"): {
+            str(method) for method in item.get("supportedGenerationMethods") or []
         }
-        for name in ("multimodal", "live", "decisions", "other")
+        for item in models
     }
+    agent_names, agents_verified = gemini_agent_presets(settings)
+    groups: dict[str, dict[str, Any]] = {}
+    for group_name in ("multimodal", "live", "decisions", "other"):
+        catalog = raw_groups.get(group_name, [])
+        probed = gemini_probe_group(
+            group_name, catalog, methods_by_name, settings, key
+        )
+        verified = probed["ready"]
+        groups[group_name] = {
+            "ready": bool(verified),
+            "models": verified[:12],
+            # count is what the key can really use; the catalog may advertise
+            # more models than the API answers for.
+            "count": len(verified),
+            "catalog_count": len(catalog),
+            # Reported separately so a rate limit or timeout is visible instead
+            # of looking like a missing feature.
+            "unverified": probed["unverified"][:12],
+            "unverified_count": len(probed["unverified"]),
+        }
     groups["agents"] = {
         # Managed agents use the same key; the probe only discovers saved agent
         # ids, so an unreachable /agents route does not mean the feature is off.
@@ -713,7 +895,14 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
     if live_models and not conversation_live:
         # Only transcription/translation Live models are reachable, so voice
         # chat is unavailable instead of silently using one of them.
-        groups["live"] = {"ready": False, "models": [], "count": 0}
+        groups["live"] = {
+            "ready": False,
+            "models": [],
+            "count": 0,
+            "catalog_count": len(live_models),
+            "unverified": live_models[:12],
+            "unverified_count": len(live_models),
+        }
     result = {
         "ready": bool(models),
         "groups": groups,
