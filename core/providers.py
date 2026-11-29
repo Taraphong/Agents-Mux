@@ -329,14 +329,61 @@ def same_secret(left: str, right: str) -> bool:
     return secrets.compare_digest(str(left).encode("utf-8"), str(right).encode("utf-8"))
 
 
-def provider_key_check(provider: str, settings: dict[str, Any], language: str = "en") -> dict[str, Any]:
-    """Check credentials and, for Anthropic, the selected model's real usability."""
+def model_list_ids(provider: str, response: Any) -> list[str] | None:
+    """Read the model ids from a ``/models`` answer, or None when unreadable.
+
+    The key check already fetches the provider's list, so a chosen model that
+    is not in it can be reported there. Gemini ids arrive as ``models/<id>``
+    and only generation-capable entries reach the picker, so the same filter
+    applies; an answer that cannot be read returns None and leaves the key
+    result alone.
+    """
+    try:
+        payload = response.json()
+    except (ValueError, AttributeError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    try:
+        if provider == "gemini":
+            items = payload.get("models") or []
+            return [
+                str(item["name"]).removeprefix("models/")
+                for item in items
+                if isinstance(item, dict)
+                and item.get("name")
+                and "generateContent" in (item.get("supportedGenerationMethods") or [])
+            ]
+        items = payload.get("data") or []
+        return [
+            str(item["id"])
+            for item in items
+            if isinstance(item, dict) and item.get("id")
+        ]
+    except (AttributeError, KeyError, TypeError):
+        return None
+
+
+def provider_key_check(
+    provider: str,
+    settings: dict[str, Any],
+    language: str = "en",
+    verify_model: bool = False,
+) -> dict[str, Any]:
+    """Check credentials and, for Anthropic, the selected model's real usability.
+
+    ``verify_model`` also requires the selected model to be in the provider's
+    list. The read-only /api/status probe asks for that; the saved-model status
+    stays lenient so a failing model can still be retried on the fallback.
+    """
     provider = normalize_provider(provider)
     label = PROVIDER_LABELS[provider]
     key = get_api_key(provider, settings)
     base_url = get_base_url(provider, settings)
     model = str(settings.get("model") or "").strip()
-    cache_key = f"{provider}|{base_url}|{model}|{language}"
+    # A verified answer and a lenient one are different results for the same
+    # target, so the cache must not hand one out for the other.
+    cache_key = f"{provider}|{base_url}|{model}|{language}|{int(verify_model)}"
     cached = STATUS_CACHE.get(cache_key)
     if cached and time.time() - cached[0] < STATUS_CACHE_TTL and same_secret(cached[1], key):
         return {**cached[2], "cached": True}
@@ -399,7 +446,18 @@ def provider_key_check(provider: str, settings: dict[str, Any], language: str = 
             else:
                 result = {"ready": False, "reason": status_message(language, "anthropic_model_error", status=probe.status_code), "status": probe.status_code}
         elif response.ok:
-            result = {"ready": True, "reason": "", "status": response.status_code}
+            # HTTP 200 from /models only proves the key works; a typo or a
+            # retired id would otherwise be called ready and fail on the first
+            # chat request.
+            listed = model_list_ids(provider, response) if verify_model else None
+            if listed and model not in listed:
+                result = {
+                    "ready": False,
+                    "reason": status_message(language, "model_not_found", label=label, model=model),
+                    "status": response.status_code,
+                }
+            else:
+                result = {"ready": True, "reason": "", "status": response.status_code}
         else:
             result = {"ready": False, "reason": status_message(language, "http_error", label=label, status=response.status_code), "status": response.status_code}
     except RuntimeError as exc:
@@ -423,8 +481,17 @@ def keyless_loopback_provider(provider: str, settings: dict[str, Any]) -> bool:
     )
 
 
-def provider_readiness(settings: dict[str, Any], language: str = "en") -> dict[str, Any]:
-    """Check locally, then remotely, whether the selected provider and model are usable."""
+def provider_readiness(
+    settings: dict[str, Any],
+    language: str = "en",
+    verify_model: bool = False,
+) -> dict[str, Any]:
+    """Check locally, then remotely, whether the selected provider and model are usable.
+
+    ``verify_model`` asks the remote check to confirm the model is really in
+    the provider's list, which only the read-only probe does; a keyless local
+    endpoint answers from the local rule and has no list to verify.
+    """
     provider = normalize_provider(settings.get("provider"))
     model = str(settings.get("model") or "").strip()
     label = PROVIDER_LABELS[provider]
@@ -441,7 +508,7 @@ def provider_readiness(settings: dict[str, Any], language: str = "en") -> dict[s
         return {**base, "ready": True, "reason": "", "checked": "local"}
     if not key_looks_plausible(key, provider, get_base_url(provider, settings)):
         return {**base, "ready": False, "reason": status_message(language, "invalid_key_shape", label=label), "checked": "local"}
-    check = provider_key_check(provider, settings, language)
+    check = provider_key_check(provider, settings, language, verify_model)
     return {**base, "ready": check["ready"], "reason": check["reason"], "checked": "api", "cached": check.get("cached", False)}
 
 

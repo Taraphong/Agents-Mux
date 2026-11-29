@@ -586,9 +586,30 @@ def skills_delete(name: str):
 
 @index_bp.get("/api/status")
 def status_get():
-    """Report whether the selected provider/model is actually usable."""
+    """Report whether the selected provider/model is actually usable.
+
+    ``provider`` and ``model`` probe another target without saving it, so the
+    page can say whether the fallback model it would retry on works (the same
+    read-only check the Discord commands make). Nothing from the query string
+    is persisted.
+    """
     settings = load_settings()
-    return jsonify(provider_readiness(settings, normalize_language(request.args.get("lang"))))
+    probe_provider = request.args.get("provider")
+    if probe_provider:
+        settings["provider"] = normalize_provider(probe_provider)
+    probing = bool(probe_provider) or "model" in request.args
+    if "model" in request.args:
+        settings["model"] = str(request.args.get("model") or "").strip()[:200]
+    # Only an explicit probe demands that the model exists in the provider's
+    # list; the saved-model answer stays lenient so the chat retry and its
+    # fallback are not blocked by a model that disappeared from a listing.
+    return jsonify(
+        provider_readiness(
+            settings,
+            normalize_language(request.args.get("lang")),
+            verify_model=probing,
+        )
+    )
 
 
 @index_bp.get("/api/history")
