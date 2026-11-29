@@ -29,6 +29,9 @@ DEFAULT_SETTINGS = {
     "ask_clarifying_questions": True,
     "provider": os.getenv("AI_PROVIDER", "openai"),
     "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+    # Per-provider model ids shown in the chat model picker. A provider without
+    # an entry is not restricted, so an existing install keeps every model.
+    "visible_models": {},
     "base_url": os.getenv("AI_BASE_URL", ""),
     "system_prompt": "You are a polite, clear AI assistant who helps the user achieve their goals.",
     "temperature": 0.7,
@@ -92,6 +95,33 @@ def normalize_provider(value: Any) -> str:
     """Clamp an unknown provider name to a supported provider id."""
     provider = str(value or "openai").strip().lower()
     return provider if provider in PROVIDERS else "openai"
+
+
+VISIBLE_MODELS_LIMIT = 300
+
+
+def normalize_visible_models(value: Any) -> dict[str, list[str]]:
+    """Keep the saved model shortlist: known providers, unique bounded ids.
+
+    An empty list is a real choice ("show no models from this provider"), so a
+    provider whose value is a list is kept even when it is empty. Only a
+    missing or non-list value leaves the provider unrestricted.
+    """
+    raw = value if isinstance(value, dict) else {}
+    normalized: dict[str, list[str]] = {}
+    for provider in PROVIDERS:
+        items = raw.get(provider)
+        if not isinstance(items, (list, tuple, set)):
+            continue
+        ids: list[str] = []
+        for item in items:
+            name = str(item or "").strip()[:200]
+            if name and name not in ids:
+                ids.append(name)
+            if len(ids) >= VISIBLE_MODELS_LIMIT:
+                break
+        normalized[provider] = ids
+    return normalized
 
 
 def parse_discord_ids(value: Any, limit: int = 100) -> tuple[list[str], list[str]]:
@@ -204,6 +234,7 @@ def load_settings() -> dict[str, Any]:
     migrated = migrate_legacy_api_key(settings)
     settings.pop("terminal_enabled", None)
     settings["custom_api_keys"] = stored_custom_api_keys(settings)
+    settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
     settings["update"] = normalize_update_settings(settings.get("update"))
     if migrated:
         # Persist the migrated key only now that the rest is normalized.

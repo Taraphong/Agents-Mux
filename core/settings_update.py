@@ -28,6 +28,7 @@ from core.settings import (
     normalize_custom_key_name,
     normalize_provider,
     normalize_update_settings,
+    normalize_visible_models,
     parse_discord_ids,
     save_settings,
     stored_api_keys,
@@ -48,6 +49,7 @@ ALLOWED_SETTING_KEYS = {
     "ask_clarifying_questions",
     "provider",
     "model",
+    "visible_models",
     "base_url",
     "system_prompt",
     "skills",
@@ -211,6 +213,7 @@ def apply_settings_payload(
     current["fallback_enabled"] = bool(current.get("fallback_enabled"))
     current["fallback_provider"] = normalize_provider(current.get("fallback_provider"))
     current["fallback_model"] = str(current.get("fallback_model") or "")[:200]
+    current["visible_models"] = normalize_visible_models(current.get("visible_models"))
     current["gemini_live_model"] = str(current.get("gemini_live_model") or "").strip()[:120]
     current["gemini_agent"] = str(current.get("gemini_agent") or "").strip()[:100]
     current["gemini_decision_model"] = str(current.get("gemini_decision_model") or "").strip()[:100]
