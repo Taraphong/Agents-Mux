@@ -24,6 +24,9 @@ body {
 }
 .app {
   min-height: 100vh;
+  /* Matches .layout, which is 100dvh; 100vh is the largest viewport and left
+     a strip of body background under the app on tablets and wide phones. */
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 240px 1fr;
 }
@@ -2738,13 +2741,17 @@ body.light-theme .composer-divider {
   .chat-tools-right {
     flex: 0 0 auto;
     width: auto;
+    min-width: 0;
     align-items: center;
   }
   .chat-tools-left {
     margin-left: 0;
     margin-right: 6px;
   }
+  /* Let the model/thinking group give up width first; pinned at flex 0 0 auto
+     it pushed the send button outside the composer on a 360px-wide phone. */
   .chat-tools-right {
+    flex: 0 1 auto;
     margin-left: 0;
     justify-content: flex-start;
   }
@@ -2771,17 +2778,21 @@ body.light-theme .composer-divider {
     height: 10px;
     background: var(--line-soft, rgba(255, 255, 255, 0.2));
   }
-  #chat-model-select {
-    flex: 1 1 auto;
-    min-width: 64px;
+  /* These need .chat-tools to beat the earlier .chat-tools #... rules; as bare
+     ids they lost, so the model select collapsed to just its arrow. */
+  .chat-tools #chat-model-select {
+    flex: 1 1 72px;
+    min-width: 72px;
     max-width: 110px;
     height: 26px;
     padding: 0 4px;
     font-size: 0.65rem;
   }
-  #chat-thinking-level {
+  .chat-tools #chat-thinking-level {
     flex: 0 0 auto;
     width: 48px;
+    min-width: 48px;
+    max-width: 48px;
     height: 26px;
     padding: 0 3px;
     font-size: 0.65rem;
@@ -3295,7 +3306,10 @@ body.light-theme {
 body {
   position: relative;
   isolation: isolate;
+  /* 100vh on a phone is the largest viewport (address bar hidden), so it left
+     a dead strip below the 100dvh app and made the whole page scroll. */
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--void);
   color: var(--text);
   font-family:
@@ -4497,6 +4511,15 @@ select:focus-visible {
   border-color: var(--text);
   box-shadow: var(--ring);
 }
+/* The composer textarea has no border and the whole form shows the focus ring,
+   so the generic ring painted a second box inside the composer. */
+.chat-form textarea,
+.chat-form textarea:focus,
+.chat-form textarea:focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
 /* Keep the composer selects on their own tighter ring. */
 .chat-tools select.composer-select:focus-visible,
 .composer-pill select:focus-visible {
@@ -5067,6 +5090,8 @@ body.light-theme .slash-menu {
 .gemini-modal {
   width: min(760px, 100%);
   max-height: 88vh;
+  /* 88vh can be taller than the visible area while the soft keyboard is up. */
+  max-height: 88dvh;
   overflow-y: auto;
 }
 .gemini-tool {
