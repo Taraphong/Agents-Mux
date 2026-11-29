@@ -70,6 +70,9 @@ body {
   isolation: isolate;
   margin: 0;
   min-height: 100vh;
+  /* 100vh is the largest viewport on a phone, which centred the card in a box
+     taller than the screen and added a page scroll. */
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px 16px;
