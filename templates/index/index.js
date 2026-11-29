@@ -1599,6 +1599,12 @@ let logsError = "";
 let emptyConversationMode = "ready";
 let modelStatus = { key: "settings.modelNotFetched", vars: {}, title: "" };
 let currentChatModels = [];
+// The last full (unfiltered) model list for the chat picker, so a save can
+// re-apply the shortlist without another network round-trip.
+let currentChatModelsAll = [];
+// id -> friendly name cache. The picker only holds the filtered list, so a
+// hidden model would otherwise lose its readable name in the chat dividers.
+const chatModelNameById = new Map();
 let currentChatSelected = "";
 // Models the user allowed in the chat picker, per provider. A provider without
 // an entry is unrestricted, so a fresh install still lists every model.
@@ -2267,6 +2273,10 @@ let lastRenderedModel = null;
 function modelDisplayName(id) {
   const value = String(id || "");
   if (!value) return "";
+  // Prefer the cached name: the picker only holds the shortlisted models, so a
+  // hidden model would otherwise fall back to its raw id here.
+  const cached = chatModelNameById.get(value);
+  if (cached) return cached;
   // The model selector is the one source of readable names, so a divider
   // shows the same label the user picked instead of the provider's raw id.
   const match = currentChatModels.find(
@@ -4269,6 +4279,7 @@ async function fetchModels(provider, selected = "", apiKey = "") {
     if (generation !== modelsRequestGeneration) return;
     if (!r.ok) {
       if (Array.isArray(data.models) && data.models.length) {
+        currentChatModelsAll = data.models;
         updateModelOptions(provider, selected, data.models);
         updateChatModelOptions(data.models, selected);
         updateScheduleModelOptions(data.models, "");
@@ -4277,18 +4288,17 @@ async function fetchModels(provider, selected = "", apiKey = "") {
     }
     // The fallback list is owned by fetchFallbackModels and the provider chosen
     // in fallback_provider_select; a primary lookup must not overwrite it.
+    currentChatModelsAll = data.models;
     updateModelOptions(provider, selected, data.models);
     updateChatModelOptions(data.models, selected);
     updateScheduleModelOptions(data.models, "");
     setModelStatus("model.fetched", { count: data.models.length });
   } catch (e) {
     if (generation !== modelsRequestGeneration) return;
+    currentChatModelsAll = MODEL_OPTIONS[provider]?.models || [];
     updateModelOptions(provider, selected);
-    updateChatModelOptions(
-      MODEL_OPTIONS[provider]?.models || [],
-      selected,
-    );
-    updateScheduleModelOptions(MODEL_OPTIONS[provider]?.models || [], "");
+    updateChatModelOptions(currentChatModelsAll, selected);
+    updateScheduleModelOptions(currentChatModelsAll, "");
     setModelStatus("model.fallback", {}, e.message);
   }
 }
@@ -4462,8 +4472,10 @@ $("fallback_model_select").addEventListener("change", (event) => {
   currentFallbackSelected = event.target.value;
 });
 function visibleModelIds(provider) {
+  // An empty array is a real restriction ("hide every model"); only a missing
+  // entry (undefined) means the provider is unrestricted.
   const ids = visibleModels[provider];
-  return Array.isArray(ids) && ids.length ? ids : null;
+  return Array.isArray(ids) ? ids : null;
 }
 function filterChatModels(provider, models) {
   const listed = models || [];
@@ -4532,7 +4544,14 @@ function renderVisibleModels(provider, models) {
     return;
   }
   const allowedIds = visibleModelIds(provider);
-  const chosen = new Set(allowedIds || entries.map((entry) => entry.id));
+  // Count only saved ids the provider still lists, so a stale id that the API
+  // no longer returns is not reported as "shown" when no row is actually ticked.
+  const listedIds = new Set(entries.map((entry) => entry.id));
+  const chosen = new Set(
+    allowedIds
+      ? allowedIds.filter((id) => listedIds.has(id))
+      : entries.map((entry) => entry.id),
+  );
   list.innerHTML =
     entries.map((entry) => modelRowMarkup(entry, chosen.has(entry.id))).join("") +
     `<p class="hint models-empty models-no-match" hidden>${escapeHtml(t("settings.models.noMatch"))}</p>`;
@@ -4631,6 +4650,12 @@ $("visible-models-all").addEventListener("click", () => {
 $("visible-models-list").addEventListener("change", storeVisibleModels);
 function updateChatModelOptions(models, selected = "") {
   const select = $("chat-model-select");
+  // Remember every id/name we are shown (even ones the shortlist hides) so a
+  // chat divider can still show the friendly name of a hidden model.
+  (models || []).forEach((model) => {
+    const id = model && model.id ? model.id : model;
+    if (id) chatModelNameById.set(String(id), String((model && model.name) || id));
+  });
   const listed = filterChatModels(chatModelsProvider, models);
   const choices = listed?.length ? listed : [];
   if (!choices.length) {
@@ -5239,6 +5264,9 @@ $("custom-key-value").addEventListener("keydown", (event) => {
 $("save").addEventListener("click", async () => {
   const body = collectSettingsBody();
   const apiKey = body.api_key.trim();
+  // Snapshot the shortlist so the chat picker is only refetched (a network
+  // call) when this save actually changed it.
+  const shortlistBefore = JSON.stringify(body.visible_models || {});
   const restoreSaveButton = () => {
     $("save").disabled = false;
     $("save").textContent = t("settings.save");
@@ -5293,8 +5321,14 @@ $("save").addEventListener("click", async () => {
           ? $("model_custom").value.trim()
           : $("model_select").value,
       });
-      // The saved shortlist changes what the chat picker offers, so refill it.
-      await fetchModels($("provider").value, currentModel());
+      // applyChatMeta just cleared the picker, so restore it. Only hit the
+      // network when this save changed the shortlist; otherwise re-render from
+      // the cached full list (the provider-change handler already fetched it).
+      if (shortlistBefore !== JSON.stringify(visibleModels)) {
+        await fetchModels($("provider").value, currentModel());
+      } else {
+        updateChatModelOptions(currentChatModelsAll, currentModel());
+      }
       await refreshConnectionState();
     }
   } catch (error) {
