@@ -8,6 +8,8 @@ working for settings saved by an older checkout.
 
 import pytest
 
+from core.providers import ProviderReply
+
 TOOL_ANSWER = '<tool_call>{"name":"run_command","arguments":{"command":"pwd"}}</tool_call>'
 FINAL_ANSWER = "The working directory is /home/user."
 
@@ -33,7 +35,7 @@ def run_chat(monkeypatch, command_mode=None):
     tool_calls = []
 
     def fake_provider(messages, _settings):
-        return answers.pop(0), {}
+        return ProviderReply(text=answers.pop(0), usage={})
 
     def fake_tool(name, arguments, approved=False):
         tool_calls.append({"name": name, "arguments": arguments, "approved": approved})
@@ -42,7 +44,7 @@ def run_chat(monkeypatch, command_mode=None):
     monkeypatch.setattr(index_routes, "rate_limit_response", lambda *_a, **_k: None)
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
     monkeypatch.setattr(index_routes, "build_system_prompt", lambda *_a, **_k: "system")
-    monkeypatch.setattr(index_routes, "call_provider", fake_provider)
+    monkeypatch.setattr(index_routes, "call_provider_reply", fake_provider)
     monkeypatch.setattr(index_routes, "run_local_tool", fake_tool)
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)
@@ -103,7 +105,7 @@ def test_a_saved_fast_mode_never_asks(engine, monkeypatch):
     monkeypatch.setattr(index_routes, "rate_limit_response", lambda *_a, **_k: None)
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
     monkeypatch.setattr(index_routes, "build_system_prompt", lambda *_a, **_k: "system")
-    monkeypatch.setattr(index_routes, "call_provider", lambda *_a, **_k: (answers.pop(0), {}))
+    monkeypatch.setattr(index_routes, "call_provider_reply", lambda *_a, **_k: ProviderReply(text=answers.pop(0), usage={}))
     monkeypatch.setattr(
         index_routes,
         "run_local_tool",

@@ -51,6 +51,7 @@ from core.providers import (
     ProviderEmptyResponse,
     STATUS_CACHE,
     call_provider,
+    call_provider_reply,
     clean_messages,
     gemini_capabilities,
     gemini_post,
@@ -1484,8 +1485,18 @@ def chat():
             }), 400
         started_at = time.perf_counter()
         fallback_used = None
+        # Every provider call in this turn contributes its thinking text, so a
+        # tool round-trip shows the whole reasoning instead of only the last one.
+        reasoning_parts: list[str] = []
+
+        def ask_provider(active_settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+            reply = call_provider_reply(messages, active_settings)
+            if reply.reasoning:
+                reasoning_parts.append(reply.reasoning)
+            return reply.text, reply.usage
+
         try:
-            answer, usage = call_provider(messages, settings)
+            answer, usage = ask_provider(settings)
         except requests.HTTPError as primary_error:
             fallback_provider = normalize_provider(settings.get("fallback_provider"))
             fallback_model = str(settings.get("fallback_model") or "").strip()
@@ -1504,7 +1515,7 @@ def chat():
                 settings["base_url"] = ""
             settings["provider"] = fallback_provider
             settings["model"] = fallback_model
-            answer, usage = call_provider(messages, settings)
+            answer, usage = ask_provider(settings)
             fallback_used = fallback_model
         repaired = False
         for _ in range(6):
@@ -1525,7 +1536,7 @@ def chat():
                         {"role": "assistant", "content": answer},
                         {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
                     ])
-                    answer, usage = call_provider(messages, settings)
+                    answer, usage = ask_provider(settings)
                     continue
                 break
             # Refresh required-tool set using both policy observations
@@ -1554,6 +1565,7 @@ def chat():
                     "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
                     "duration_ms": round((time.perf_counter() - started_at) * 1000),
                     "usage": usage,
+                    "reasoning": redact_secrets("\n\n".join(reasoning_parts)),
                     "model": settings["model"],
                 })
             results = []
@@ -1568,7 +1580,7 @@ def chat():
                 {"role": "assistant", "content": answer},
                 {"role": "user", "content": f"Tool results:\n{json.dumps(results, ensure_ascii=False)}\n\nAnswer the user in plain text, describing the name and purpose of each detected Skill. Never show a tool_call or JSON."},
             ])
-            answer, usage = call_provider(messages, settings)
+            answer, usage = ask_provider(settings)
         if has_tool_marker(answer):
             # Nothing usable came out of the tool protocol in this turn: never
             # show the raw block (it carries a command and can carry a key).
@@ -1590,7 +1602,15 @@ def chat():
         # The model can echo a key it was given (a skill that embeds one, for
         # example), so what reaches the page - and the saved history - is
         # redacted here as well as in tool output.
-        return jsonify({"answer": redact_secrets(answer), "provider": provider, "model": settings["model"], "fallback_used": fallback_used, "duration_ms": duration_ms, "usage": usage})
+        return jsonify({
+            "answer": redact_secrets(answer),
+            "reasoning": redact_secrets("\n\n".join(reasoning_parts)),
+            "provider": provider,
+            "model": settings["model"],
+            "fallback_used": fallback_used,
+            "duration_ms": duration_ms,
+            "usage": usage,
+        })
     except requests.HTTPError as exc:
         log_event("provider.error", "The provider answered with an HTTP error", status=exc.response.status_code if exc.response is not None else "unknown")
         api_key = safe_stored_api_key(provider, settings)

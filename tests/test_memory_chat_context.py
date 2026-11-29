@@ -7,6 +7,7 @@ the tool rules, and a broken memory store never breaks the prompt.
 
 import uuid
 
+from core.providers import ProviderReply
 from core.config import TOOL_INSTRUCTIONS
 from core.prompts import build_system_prompt, memory_context_block
 
@@ -97,13 +98,13 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
 
     def fake_provider(messages, settings):
         sent["messages"] = messages
-        return "hello", {}
+        return ProviderReply(text="hello", usage={})
 
     settings = chat_settings()
     settings.update({"provider": "openai", "model": "test-model", "base_url": ""})
     monkeypatch.setattr(index_routes, "rate_limit_response", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
-    monkeypatch.setattr(index_routes, "call_provider", fake_provider)
+    monkeypatch.setattr(index_routes, "call_provider_reply", fake_provider)
     monkeypatch.setattr(index_routes, "log_event", lambda *_args, **_kwargs: None)
 
     with app_module.app.test_request_context(
