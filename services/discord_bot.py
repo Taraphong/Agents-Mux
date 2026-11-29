@@ -90,6 +90,47 @@ def split_discord_message(text: str, limit: int = 2000) -> list[str]:
     return [text[index:index + limit] for index in range(0, len(text), limit)] or ["(No response text)"]
 
 
+def ticked_models(provider: str, settings: dict[str, Any]) -> list[str] | None:
+    """Return the ids ticked for a provider in Settings, or None when unrestricted.
+
+    ``load_settings`` normalizes ``visible_models``, so a missing entry means
+    every model is offered — the rule the web chat picker applies too.
+    """
+    return settings.get("visible_models", {}).get(provider)
+
+
+async def model_listing(provider: str) -> str:
+    """List the models ticked in Settings, marking the one in use."""
+    settings = load_settings()
+    active = normalize_provider(settings.get("provider"))
+    current_model = str(settings.get("model") or "") if active == provider else ""
+    ticked = ticked_models(provider, settings)
+    try:
+        names = [str(item["id"]) for item in await asyncio.to_thread(list_models, provider, settings)]
+        remember_model_names(provider, names)
+        note = ""
+    except Exception as exc:
+        # The fallback list keeps the reply useful while the API is down.
+        names = list(FALLBACK_MODELS.get(provider, []))
+        note = f"API unavailable — using the fallback list: {str(exc)[:200]}"
+    total = len(names)
+    title = f"Models for {PROVIDER_LABELS[provider]}"
+    if ticked is not None:
+        allowed = set(ticked)
+        names = [name for name in names if name in allowed]
+        title += f" ({len(names)} of {total} ticked)"
+    # The web picker keeps the configured model selectable even when the
+    # shortlist hides it, so it is never silently dropped here either.
+    if current_model and current_model not in names:
+        names.insert(0, current_model)
+    rows = [("✅ " if name == current_model else "• ") + f"`{name}`" for name in names[:25]]
+    if len(names) > 25:
+        rows.append(f"… +{len(names) - 25} more")
+    if not rows:
+        rows = ["No models ticked in Settings." if ticked is not None else "No models available."]
+    return "\n".join(([title] if not note else [title, note]) + rows)
+
+
 def stop_discord_bot() -> None:
     """Ask the running Discord client to close, if it is connected."""
     if DISCORD_BOT is not None and DISCORD_LOOP is not None and not DISCORD_LOOP.is_closed():
@@ -415,33 +456,18 @@ def start_discord_bot() -> None:
         except Exception as exc:
             log_event("discord.models", "Model autocomplete failed", error=str(exc)[:200])
             names = list(FALLBACK_MODELS.get(selected_provider, []))
+        # The web page only offers models ticked in Settings, so the Discord
+        # choices come from the same shortlist.
+        ticked = ticked_models(selected_provider, settings)
+        if ticked is not None:
+            allowed = set(ticked)
+            names = [name for name in names if name in allowed]
         query = str(current_text or "").strip().lower()
         return [
             discord.app_commands.Choice(name=name[:100], value=name[:100])
             for name in names
             if not query or query in name.lower()
         ][:25]
-
-    async def model_listing(provider: str) -> str:
-        """List a provider's models, checked against the API with a fallback list."""
-        settings = load_settings()
-        current_model = settings.get("model") if normalize_provider(settings.get("provider")) == provider else ""
-        try:
-            # Answers from the API list (cached by the provider layer) so the
-            # reply matches what /models shows for the same provider.
-            available = await asyncio.to_thread(list_models, provider, settings)
-            remember_model_names(provider, [item["id"] for item in available])
-            listing = "\n".join(
-                f"• `{name}`{' ← in use' if name == current_model else ''} · ready"
-                for name in [item["id"] for item in available[:25]]
-            ) or "No models found"
-            return f"{PROVIDER_LABELS[provider]} models (checked against the API):\n{listing}"
-        except Exception as exc:
-            listing = "\n".join(
-                f"• `{name}`{' ← in use' if name == current_model else ''} · unverified"
-                for name in FALLBACK_MODELS.get(provider, [])
-            ) or "No fallback list"
-            return f"The {PROVIDER_LABELS[provider]} API is unavailable: {str(exc)[:220]}\nFallback list:\n{listing}"
 
     @command_tree.command(name="models", description="Change the AI agent's provider and model")
     @discord.app_commands.autocomplete(model=model_autocomplete)
@@ -498,13 +524,25 @@ def start_discord_bot() -> None:
             channel_fallbacks = {}
         if not model or not model.strip():
             await interaction.response.defer()
-            selected = channel_fallbacks.get(channel_key) or current.get("fallback_model") or "not set"
-            if selected == "not set":
-                await interaction.followup.send("Fallback model for this channel: not set")
-                return
-            availability = await check_model_availability(current.get("provider", "openai"), selected, current)
-            state = "ready" if availability.get("ready") else f"unavailable: {availability.get('reason', 'check failed')}"
-            await interaction.followup.send(f"Fallback model for this channel: `{selected}` · {state}")
+            # The channel override wins over the global fallback, so only the
+            # model that would actually be used is shown and checked.
+            provider = normalize_provider(current.get("provider", "openai"))
+            channel_model = channel_fallbacks.get(channel_key)
+            global_model = str(current.get("fallback_model") or "").strip() if current.get("fallback_enabled") else ""
+            fallback_model = channel_model or global_model
+            if not fallback_model:
+                fallback_line = "Fallback: not configured"
+            else:
+                fallback_provider = provider if channel_model else normalize_provider(current.get("fallback_provider"))
+                availability = await check_model_availability(fallback_provider, fallback_model, current)
+                state = "ready" if availability.get("ready") else availability.get("reason", "check failed")
+                scope = " · channel" if channel_model else ""
+                fallback_line = f"Fallback: {PROVIDER_LABELS[fallback_provider]} / `{fallback_model}`{scope} · {state}"
+            await interaction.followup.send(
+                f"{fallback_line}\n"
+                f"Provider: {PROVIDER_LABELS[provider]}\n"
+                f"Model: `{current.get('model') or 'not selected'}`"
+            )
             return
         if not await require_server_admin(interaction):
             return
@@ -571,11 +609,14 @@ def start_discord_bot() -> None:
         current = load_settings()
         provider = normalize_provider(current.get("provider", "openai"))
         if not model or not model.strip():
-            # No model picked: show the current one with the recommended list,
-            # like /models but for the provider already in use.
+            # The same three lines the web page prints for /model; the ticked
+            # list belongs to /models.
+            availability = await check_model_availability(provider, str(current.get("model") or ""), current)
+            state = "ready" if availability.get("ready") else f"not ready: {availability.get('reason', 'check failed')}"
             await interaction.followup.send(
-                f"Current: `{provider}` / `{current.get('model') or 'not selected'}`\n"
-                + await model_listing(provider)
+                f"Provider: {PROVIDER_LABELS[provider]}\n"
+                f"Model: `{current.get('model') or 'not selected'}`\n"
+                f"Status: {state}"
             )
             return
         # Only the model changes: the provider and its base URL stay as they are.
@@ -621,7 +662,7 @@ def start_discord_bot() -> None:
             "`/fallback model` sets a per-channel fallback\n"
             "`/invite` creates an invite link with Administrator permission (admins only)\n"
             "`/status` checks the bot status\n"
-            "`/model` shows the current model plus recommended ones, or with a model changes only the model (admins only)\n"
+            "`/model` shows the current model, or with a model changes only the model (admins only)\n"
             "`/help` shows this list\n\n"
             f"You can also mention the bot or type `{prefix} message`."
         )
