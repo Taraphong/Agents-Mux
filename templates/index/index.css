@@ -5928,11 +5928,26 @@ body.lg-reduced .lg-bg-blobs {
   box-shadow: none;
   transform: none;
 }
-.model-menu-item:hover,
-.model-menu-item:focus-visible,
-.model-menu-thinking:hover,
-.model-menu-thinking:focus-visible {
-  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
+/* The app-wide `button:hover` paints a white background, which left these rows
+   white-on-white once the text inherits the light message colour. These
+   selectors outrank it and keep both background and text readable. */
+.model-menu .model-menu-item:hover:not(:disabled),
+.model-menu .model-menu-item:focus-visible,
+.model-menu .model-menu-thinking:hover:not(:disabled),
+.model-menu .model-menu-thinking:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text, #f8fafc);
+  box-shadow: none;
+  transform: none;
+}
+body.light-theme .model-menu .model-menu-item:hover:not(:disabled),
+body.light-theme .model-menu .model-menu-item:focus-visible,
+body.light-theme .model-menu .model-menu-thinking:hover:not(:disabled),
+body.light-theme .model-menu .model-menu-thinking:focus-visible {
+  background: rgba(15, 23, 42, 0.08);
+  color: #1f2a3d;
+  box-shadow: none;
+  transform: none;
 }
 .model-menu-check {
   flex: 0 0 14px;
