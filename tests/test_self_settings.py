@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from core.providers import ProviderReply
 import core.settings_update as settings_update
 from core.config import APPROVAL_REQUIRED_TOOLS, MACHINE_TOOL_NAMES
 from core.settings import DEFAULT_SETTINGS
@@ -183,7 +184,7 @@ def test_a_chat_approval_lets_the_ai_change_its_name(stored, monkeypatch):
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)
     monkeypatch.setattr(index_routes, "build_system_prompt", lambda *_a, **_k: "system")
-    monkeypatch.setattr(index_routes, "call_provider", lambda *_a, **_k: (answers.pop(0), {}))
+    monkeypatch.setattr(index_routes, "call_provider_reply", lambda *_a, **_k: ProviderReply(text=answers.pop(0), usage={}))
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "log_event", lambda *_a, **_k: None)
 

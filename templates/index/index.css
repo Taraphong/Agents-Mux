@@ -458,6 +458,32 @@ header h1 {
   font-size: 0.78rem;
   white-space: normal;
 }
+.message-reasoning {
+  margin: 0 0 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line, #4f5f8a);
+  color: var(--dim, #9aa8bf);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.message-reasoning summary {
+  cursor: pointer;
+  color: var(--indigo, #a5b4fc);
+  font-size: 0.76rem;
+  list-style-position: inside;
+  user-select: none;
+}
+.message-reasoning summary:hover {
+  color: var(--text, #c7d2fe);
+}
+.message-reasoning-text {
+  margin-top: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .tool-approval {
   display: block;
   margin-top: 10px;
@@ -1606,6 +1632,14 @@ body.light-theme .assistant-shell .assistant {
 body.light-theme .message-meta,
 body.light-theme .message-attachment {
   color: #607089;
+}
+body.light-theme .assistant .message-reasoning,
+body.light-theme .assistant .message-reasoning-text {
+  color: var(--dim);
+  border-color: var(--line);
+}
+body.light-theme .assistant .message-reasoning summary {
+  color: var(--indigo);
 }
 body.light-theme .history-title,
 body.light-theme .history-day {
