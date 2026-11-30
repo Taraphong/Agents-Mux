@@ -5541,7 +5541,8 @@ body.light-theme .user {
 }
 
 /* ---- Inputs ------------------------------------------------------------ */
-:is(body, body.light-theme) :is(input, select, textarea) {
+:is(body, body.light-theme)
+  :is(input, select, textarea):not([type="checkbox"], [type="radio"]) {
   background: var(--lg-tint-raised);
   border: 1px solid var(--lg-border);
   box-shadow: inset 0 1px 0 var(--lg-highlight);
@@ -5549,13 +5550,22 @@ body.light-theme .user {
     border-color var(--lg-duration) var(--lg-spring),
     box-shadow var(--lg-duration) var(--lg-spring);
 }
+/* Checkboxes and radios keep the native control: the translucent field tint
+   and its top highlight covered the top edge of the box in the light theme. */
+:is(body, body.light-theme) :is(input[type="checkbox"], input[type="radio"]) {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 /* The composer keeps its borderless, blended textarea. */
 :is(body, body.light-theme) .chat-form textarea {
   background: transparent;
   border: 0;
   box-shadow: none;
 }
-:is(body, body.light-theme) :is(input, select, textarea):focus {
+:is(body, body.light-theme)
+  :is(input, select, textarea):not([type="checkbox"], [type="radio"]):focus {
   border-color: var(--lg-ring);
   box-shadow:
     0 0 0 3px var(--lg-highlight),
