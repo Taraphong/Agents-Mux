@@ -2684,6 +2684,17 @@ function openAttachmentPreview(src, name) {
   viewer.append(image, close);
   document.body.appendChild(viewer);
 }
+function attachmentFallbackCard(attachment, name, sizeBytes) {
+  // A format the browser cannot decode (HEIC is the common one) still needs a
+  // readable card: type badge, file name and size instead of a broken image.
+  const card = document.createElement("div");
+  card.className = "message-attachment-card message-attachment-file";
+  const head = document.createElement("div");
+  head.className = "message-attachment-head";
+  head.append(...attachmentMetaParts(attachment, name, sizeBytes));
+  card.appendChild(head);
+  return card;
+}
 function renderMessageAttachment(attachment) {
   const kind = attachmentKind(attachment);
   const name = String(attachment.name || t("attachment.kindFile"));
@@ -2694,19 +2705,23 @@ function renderMessageAttachment(attachment) {
     : "";
   if (kind === "image") {
     // The picture is the message, so it carries no file name or size line.
+    const preview = attachment.thumbnail || dataUrl;
+    if (!preview) return attachmentFallbackCard(attachment, name, sizeBytes);
     const figure = document.createElement("figure");
     figure.className = "message-attachment-card message-attachment-image";
-    const preview = attachment.thumbnail || dataUrl;
-    if (preview) {
-      const image = document.createElement("img");
-      image.src = preview;
-      image.alt = name;
-      image.loading = "lazy";
-      image.addEventListener("click", () =>
-        openAttachmentPreview(dataUrl || preview, name),
-      );
-      figure.appendChild(image);
-    }
+    const image = document.createElement("img");
+    image.src = preview;
+    image.alt = name;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      // The browser cannot render this format, so fall back to a file card
+      // with the name visible in both the composer and the sent message.
+      figure.replaceWith(attachmentFallbackCard(attachment, name, sizeBytes));
+    });
+    image.addEventListener("click", () =>
+      openAttachmentPreview(dataUrl || preview, name),
+    );
+    figure.appendChild(image);
     return figure;
   }
   if (kind === "audio" || kind === "video") {
@@ -3605,16 +3620,13 @@ function updateAttachmentChip() {
   const kind = $("attachment-kind");
   const isImage =
     Boolean(pendingAttachment) && attachmentKind(pendingAttachment) === "image";
-  // An image is shown only as a large preview, like a chat app's composer;
-  // every other file keeps its type badge and name.
-  chip.classList.toggle("is-image", isImage);
-  const preview = pendingAttachment
-    ? pendingAttachment.thumbnail ||
-      (isImage && pendingAttachment.data
-        ? `data:${pendingAttachment.mime_type};base64,${pendingAttachment.data}`
-        : "")
-    : "";
-  if (preview) {
+  // A thumbnail that could not be generated (HEIC and other formats the
+  // browser cannot decode) has no preview; keep the type badge and file name
+  // so the chip never becomes an empty box.
+  const preview = pendingAttachment?.thumbnail || "";
+  const showImagePreview = isImage && Boolean(preview);
+  chip.classList.toggle("is-image", showImagePreview);
+  if (showImagePreview) {
     thumb.src = preview;
     thumb.alt = pendingAttachment.name || "";
     thumb.hidden = false;
@@ -3625,8 +3637,10 @@ function updateAttachmentChip() {
   }
   if (pendingAttachment) {
     kind.textContent = attachmentKindLabel(attachmentKind(pendingAttachment));
-    kind.hidden = isImage;
-    $("attachment-name").textContent = isImage ? "" : pendingAttachment.name;
+    kind.hidden = showImagePreview;
+    $("attachment-name").textContent = showImagePreview
+      ? ""
+      : pendingAttachment.name;
     chip.hidden = false;
     return;
   }
