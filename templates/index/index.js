@@ -5051,6 +5051,130 @@ $("chat-model-select").addEventListener("change", (event) => {
     ? `${t("chat.modelTitle")}: ${event.target.value}`
     : t("chat.modelTitle");
 });
+// The composer shows one button that opens a menu holding the model list and
+// the thinking level, instead of two side-by-side selects. The native selects
+// stay in the page (hidden) as the source of truth the rest of the app reads.
+function chatModelDisplayName() {
+  const select = $("chat-model-select");
+  const option = select.options[select.selectedIndex];
+  return (option?.textContent || select.value || t("model.none")).trim();
+}
+function chatThinkingDisplayName() {
+  const select = $("chat-thinking-level");
+  const option = select.options[select.selectedIndex];
+  return option ? option.textContent.trim() : "";
+}
+function updateChatModelButton() {
+  const button = $("chat-model-button");
+  if (!button) return;
+  const name = chatModelDisplayName();
+  button.disabled = $("chat-model-select").disabled;
+  button.title = `${t("chat.modelTitle")}: ${name}`;
+  $("chat-model-button-label").textContent = name;
+  $("chat-thinking-current").textContent = chatThinkingDisplayName();
+}
+function modelMenuItem(label, checked, onSelect, extraClass = "") {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = `model-menu-item${extraClass ? ` ${extraClass}` : ""}`;
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", String(checked));
+  const check = document.createElement("span");
+  check.className = "model-menu-check";
+  check.setAttribute("aria-hidden", "true");
+  check.textContent = checked ? "✓" : "";
+  const text = document.createElement("span");
+  text.className = "model-menu-item-label";
+  text.textContent = label;
+  item.append(check, text);
+  item.addEventListener("click", onSelect);
+  return item;
+}
+function rebuildChatModelMenu() {
+  const list = $("chat-model-menu-list");
+  const select = $("chat-model-select");
+  list.textContent = "";
+  Array.from(select.options).forEach((option) => {
+    list.appendChild(
+      modelMenuItem(option.textContent.trim(), option.value === select.value, () =>
+        chooseChatModel(option.value),
+      ),
+    );
+  });
+  const thinking = $("chat-thinking-menu");
+  const thinkingSelect = $("chat-thinking-level");
+  thinking.textContent = "";
+  Array.from(thinkingSelect.options).forEach((option) => {
+    thinking.appendChild(
+      modelMenuItem(
+        option.textContent.trim(),
+        option.value === thinkingSelect.value,
+        () => chooseChatThinking(option.value),
+        "thinking-option",
+      ),
+    );
+  });
+  updateChatModelButton();
+}
+function chooseChatModel(value) {
+  const select = $("chat-model-select");
+  if (select.value !== value) {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  updateChatModelButton();
+  closeChatModelMenu();
+}
+function chooseChatThinking(value) {
+  const select = $("chat-thinking-level");
+  if (select.value !== value) {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  updateChatModelButton();
+  closeChatModelMenu();
+}
+function closeChatModelMenu() {
+  const menu = $("chat-model-menu");
+  if (menu.hidden) return;
+  menu.hidden = true;
+  $("chat-thinking-menu").hidden = true;
+  $("chat-model-button").setAttribute("aria-expanded", "false");
+  $("chat-thinking-button").setAttribute("aria-expanded", "false");
+}
+function openChatModelMenu() {
+  rebuildChatModelMenu();
+  $("chat-thinking-menu").hidden = true;
+  $("chat-thinking-button").setAttribute("aria-expanded", "false");
+  $("chat-model-menu").hidden = false;
+  $("chat-model-button").setAttribute("aria-expanded", "true");
+  const selected = $("chat-model-menu-list").querySelector(
+    '[aria-checked="true"]',
+  );
+  if (selected) selected.focus({ preventScroll: true });
+}
+$("chat-model-button").addEventListener("click", (event) => {
+  event.stopPropagation();
+  if ($("chat-model-menu").hidden) openChatModelMenu();
+  else closeChatModelMenu();
+});
+$("chat-thinking-button").addEventListener("click", (event) => {
+  event.stopPropagation();
+  const list = $("chat-thinking-menu");
+  list.hidden = !list.hidden;
+  $("chat-thinking-button").setAttribute("aria-expanded", String(!list.hidden));
+});
+document.addEventListener("click", (event) => {
+  if ($("chat-model-menu").hidden) return;
+  if (event.target.closest(".model-pill")) return;
+  closeChatModelMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("chat-model-menu").hidden) return;
+  closeChatModelMenu();
+  $("chat-model-button").focus();
+});
+updateChatModelButton();
 $("schedule-model").addEventListener("change", (event) => {
   currentScheduleSelected = event.target.value;
 });
@@ -5250,6 +5374,8 @@ function updateChatModelOptions(models, selected = "") {
     currentChatModels = [];
     currentChatSelected = selected;
     refreshModelDividers();
+    updateChatModelButton();
+    if (!$("chat-model-menu").hidden) rebuildChatModelMenu();
     return;
   }
   select.innerHTML = choices
@@ -5272,6 +5398,8 @@ function updateChatModelOptions(models, selected = "") {
   currentChatModels = choices;
   currentChatSelected = select.value;
   refreshModelDividers();
+  updateChatModelButton();
+  if (!$("chat-model-menu").hidden) rebuildChatModelMenu();
 }
 function updateSendState() {
   const isCommand = $("input").value.trim().startsWith("/");
@@ -5313,6 +5441,7 @@ function updateConnectionUi() {
     : connectionState.reason || t("status.inputDisabled");
   updateSendState();
   $("chat-model-select").disabled = !connectionState.connected;
+  updateChatModelButton();
   updateGeminiToolsVisibility();
 }
 function setConnectionState(
@@ -5351,6 +5480,7 @@ async function refreshConnectionState() {
 function applyChatMeta(settings) {
   if ("thinking_level" in settings) {
     $("chat-thinking-level").value = settings.thinking_level ?? "off";
+    updateChatModelButton();
   }
   if (Array.isArray(settings.available_skills)) {
     availableSkills = settings.available_skills.map((item) => item.name);

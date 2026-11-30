@@ -5846,3 +5846,170 @@ body.lg-reduced .lg-bg-blobs {
     animation: none;
   }
 }
+
+/* ---- Composer model + thinking menu ----------------------------------- */
+/* One button replaces the two selects: the model list and the thinking level
+   now live together in a single popover that opens above the composer. */
+.model-native {
+  display: none;
+}
+.model-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-width: 0;
+  max-width: 200px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.model-button:hover:not(:disabled) {
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
+}
+.model-button-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-button-caret {
+  flex: 0 0 auto;
+  color: var(--muted, #94a3b8);
+  font-size: 0.72rem;
+}
+.model-menu {
+  /* Anchored to the composer, not the pill, so it opens above the whole input
+     instead of covering the text being typed. */
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  z-index: 70;
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line, #34415f);
+  border-radius: 14px;
+  background: #0f1626;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
+}
+/* Only the model list scrolls, so the thinking row and its options stay in
+   view instead of being pushed below the fold by a long model list. */
+.model-menu-list {
+  max-height: 250px;
+  overflow-y: auto;
+}
+.model-menu[hidden],
+.thinking-menu[hidden] {
+  display: none;
+}
+.model-menu-item,
+.model-menu-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text, #f8fafc);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  /* The global button shadow would turn every row into a floating card. */
+  box-shadow: none;
+  transform: none;
+}
+.model-menu-item:hover,
+.model-menu-item:focus-visible,
+.model-menu-thinking:hover,
+.model-menu-thinking:focus-visible {
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
+}
+.model-menu-check {
+  flex: 0 0 14px;
+  color: var(--indigo, #818cf8);
+  font-weight: 800;
+}
+.model-menu-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--line-soft, rgba(255, 255, 255, 0.08));
+}
+.model-menu-thinking-label {
+  flex: 1 1 auto;
+}
+.model-menu-value {
+  color: var(--muted, #94a3b8);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.model-menu-caret {
+  color: var(--muted, #94a3b8);
+}
+/* The thinking options expand inside the same panel instead of a flyout, so
+   they stay reachable on a narrow screen. */
+.thinking-menu {
+  position: static;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 2px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.thinking-menu .model-menu-item {
+  padding-left: 32px;
+  font-weight: 500;
+}
+body.light-theme .model-button {
+  color: #26344d;
+}
+body.light-theme .model-menu {
+  background: #ffffff;
+  border-color: #d6dfec;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+}
+body.light-theme .model-menu-item,
+body.light-theme .model-menu-thinking {
+  color: #1f2a3d;
+}
+@media (max-width: 720px) {
+  .model-button {
+    max-width: 130px;
+    padding: 0 5px;
+    font-size: 0.7rem;
+  }
+  .model-menu {
+    width: min(280px, calc(100vw - 24px));
+    max-height: min(78vh, 560px);
+  }
+  .model-menu-list {
+    max-height: 200px;
+  }
+}
+@media (max-width: 560px) {
+  .model-button {
+    height: 26px;
+    max-width: 104px;
+    font-size: 0.65rem;
+  }
+}

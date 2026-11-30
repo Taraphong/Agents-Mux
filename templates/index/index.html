@@ -348,23 +348,26 @@
                     ></span>
                   </div>
                   <div class="chat-tools-right">
-                    <span class="composer-pill">
+                    <span class="composer-pill model-pill">
                       <select
                         id="chat-model-select"
-                        class="composer-select"
+                        class="composer-select model-native"
                         title="เลือกโมเดล"
                         data-i18n-title="chat.modelTitle"
+                        aria-hidden="true"
+                        tabindex="-1"
                       >
                         <option value="" data-i18n="chat.modelLoading">
                           กำลังโหลดโมเดล...
                         </option>
                       </select>
-                      <span class="composer-divider" aria-hidden="true"></span>
                       <select
                         id="chat-thinking-level"
-                        class="composer-select"
+                        class="composer-select model-native"
                         title="ระดับการคิด"
                         data-i18n-title="chat.thinkingTitle"
+                        aria-hidden="true"
+                        tabindex="-1"
                       >
                         <option value="off" data-i18n="chat.thinkingOff">
                           ปิด
@@ -379,6 +382,65 @@
                           สูง
                         </option>
                       </select>
+                      <button
+                        class="model-button"
+                        id="chat-model-button"
+                        type="button"
+                        title="เลือกโมเดล"
+                        data-i18n-title="chat.modelTitle"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        aria-controls="chat-model-menu"
+                      >
+                        <span
+                          id="chat-model-button-label"
+                          class="model-button-label"
+                        ></span>
+                        <span class="model-button-caret" aria-hidden="true"
+                          >⌄</span
+                        >
+                      </button>
+                      <div
+                        id="chat-model-menu"
+                        class="model-menu"
+                        role="menu"
+                        hidden
+                      >
+                        <div
+                          id="chat-model-menu-list"
+                          class="model-menu-list"
+                          role="group"
+                        ></div>
+                        <div class="model-menu-sep" aria-hidden="true"></div>
+                        <button
+                          class="model-menu-thinking"
+                          id="chat-thinking-button"
+                          type="button"
+                          role="menuitem"
+                          aria-haspopup="menu"
+                          aria-expanded="false"
+                          aria-controls="chat-thinking-menu"
+                        >
+                          <span
+                            class="model-menu-thinking-label"
+                            data-i18n="chat.thinkingTitle"
+                            >ระดับการคิด</span
+                          >
+                          <span
+                            id="chat-thinking-current"
+                            class="model-menu-value"
+                          ></span>
+                          <span class="model-menu-caret" aria-hidden="true"
+                            >›</span
+                          >
+                        </button>
+                        <div
+                          id="chat-thinking-menu"
+                          class="model-menu thinking-menu"
+                          role="menu"
+                          hidden
+                        ></div>
+                      </div>
                     </span>
                     <button
                       class="send-round"
