@@ -5224,6 +5224,58 @@ body.light-theme .network-option small {
   transform: none;
   opacity: 1;
 }
+/* An image attachment previews as a large thumbnail with no file name, and a
+   round remove button overlapping its corner. */
+.attachment-chip.is-image {
+  position: relative;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  overflow: visible;
+}
+.attachment-chip.is-image .attachment-thumb {
+  width: 96px;
+  height: 96px;
+  border-radius: 14px;
+  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  object-fit: cover;
+}
+.attachment-chip.is-image .attachment-kind,
+.attachment-chip.is-image .attachment-name {
+  display: none;
+}
+.attachment-chip.is-image .chip-cancel {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  font-size: 1rem;
+  opacity: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+body.light-theme .attachment-chip.is-image .chip-cancel {
+  background: rgba(15, 23, 42, 0.82);
+  color: #fff;
+}
+/* Highlight the composer while a file is dragged over the chat. */
+.chat-form.drop-active,
+body.light-theme .chat-form.drop-active {
+  border-color: var(--indigo, #818cf8);
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.28);
+}
+@media (max-width: 720px) {
+  .attachment-chip.is-image .attachment-thumb {
+    width: 84px;
+    height: 84px;
+  }
+}
 
 /* Message actions render as icon-only buttons with tooltips. */
 .message-action {
