@@ -4676,6 +4676,7 @@ $("provider").addEventListener("change", () => {
   activeProvider = provider;
   $("api_key").value = "";
   updateApiKeyHint(provider);
+  updateGeminiToolsVisibility();
   fetchModels(provider);
 });
 let apiKeyFetchTimer = null;
@@ -4940,11 +4941,17 @@ function updateSendState() {
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
   // provider, so their entry points follow the active provider.
-  const show = connectionState.provider === "gemini";
+  const composerShow = connectionState.provider === "gemini";
   const composerButton = $("gemini-tools-button");
-  if (composerButton) composerButton.hidden = !show;
+  if (composerButton) composerButton.hidden = !composerShow;
+  // The Settings button reflects the currently selected (possibly unsaved)
+  // provider, so it updates as the selection changes; the composer stays tied
+  // to the active connection until the selection is saved.
+  const selectedProvider =
+    ($("provider") && $("provider").value) || connectionState.provider;
+  const settingsShow = selectedProvider === "gemini";
   const settingsButton = $("gemini-open-tools");
-  if (settingsButton) settingsButton.hidden = !show;
+  if (settingsButton) settingsButton.hidden = !settingsShow;
 }
 function updateConnectionUi() {
   const status = document.querySelector(".status");
