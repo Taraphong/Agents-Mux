@@ -98,6 +98,7 @@ python app.py
 | `AI_WEB_MAX_CONTENT_BYTES` | ขนาดสูงสุดของ request body (ค่าเริ่มต้น 8 MB) |
 | `AI_WEB_LOG_MAX_ENTRIES` | จำนวนรายการ log ในหน่วยความจำ (ค่าเริ่มต้น `1000`) |
 | `AI_WEB_LOG_RETENTION_DAYS` | ลบ log ที่เก็บถาวรเมื่อเก่ากว่าจำนวนวันนี้ (ค่าเริ่มต้น `30`, `0` คือเก็บไว้ตลอด) |
+| `AI_WEB_LOG_MAX_BYTES`, `AI_WEB_LOG_BACKUPS` | หมุน log เอาต์พุตของเซิร์ฟเวอร์ `logs/ai-web.log` ตอนเริ่มเมื่อถึงขนาดนี้ (ค่าเริ่มต้น 5 MB) และเก็บไฟล์เก่าไว้ตามจำนวนนี้ (ค่าเริ่มต้น `3`, `0` คือปิดการหมุน) |
 | `AI_WEB_LOG_FILE`, `AI_WEB_SETTINGS_FILE`, `AI_WEB_HISTORY_DIR`, `AI_WEB_SKILLS_DIR`, `AI_WEB_SCHEDULE_FILE`, `AI_WEB_WORKSPACE_DIR` | เปลี่ยนที่เก็บข้อมูล |
 | `AI_WEB_MEMORY_DIR`, `AI_WEB_MEMORY_FILE`, `AI_WEB_DREAMS_FILE`, `AI_WEB_MEMORY_DB`, `AI_WEB_MEMORY_VEC_EXT` | ที่เก็บ vault ความจำ ไฟล์ Markdown ดัชนี SQLite และไลบรารี `sqlite-vec` (ไม่บังคับ) |
 
@@ -216,6 +217,7 @@ llm-wiki/
 
 - หน่วยความจำเก็บรายการล่าสุด 1000 รายการ และไฟล์ `logs/app-log.jsonl` เก็บ log แบบถาวร
 - รายการที่เก่ากว่า `AI_WEB_LOG_RETENTION_DAYS` (ค่าเริ่มต้น 30 วัน, `0` คือเก็บไว้ตลอด) จะถูกลบอัตโนมัติตอนเริ่มเซิร์ฟเวอร์ และอย่างมากชั่วโมงละครั้งขณะเซิร์ฟเวอร์ทำงาน
+- log เอาต์พุตของเซิร์ฟเวอร์ `logs/ai-web.log` ลบตามอายุไม่ได้ (ถูกต่อท้ายตลอดเวลาที่เซิร์ฟเวอร์รัน) `start_web.sh` จึงหมุนไฟล์ตามขนาดตอนเริ่ม: เมื่อถึง `AI_WEB_LOG_MAX_BYTES` (ค่าเริ่มต้น 5 MB) ไฟล์จะเป็น `logs/ai-web.log.1` และเก็บไฟล์เก่าไว้เพียง `AI_WEB_LOG_BACKUPS` ไฟล์ (ค่าเริ่มต้น 3)
 - ดาวน์โหลดเป็นไฟล์หรือลบรายการได้จากหน้าเว็บ
 
 ## การอัปเดตและการควบคุมเซิร์ฟเวอร์

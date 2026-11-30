@@ -240,6 +240,34 @@ port_is_busy() {
   (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null
 }
 
+# The server log is the one file that is appended for as long as the server
+# runs, so nothing can delete it by age the way the app's own event log is
+# trimmed. Cap its size instead: on start, a log that has reached
+# AI_WEB_LOG_MAX_BYTES is moved to <log>.1 and the oldest copy beyond
+# AI_WEB_LOG_BACKUPS is removed. The running server never rotates the log under
+# itself, because the shell keeps the original redirect open.
+rotate_log() {
+  local max_bytes backups bytes i
+  max_bytes="${AI_WEB_LOG_MAX_BYTES:-$(dotenv_value AI_WEB_LOG_MAX_BYTES)}"
+  backups="${AI_WEB_LOG_BACKUPS:-$(dotenv_value AI_WEB_LOG_BACKUPS)}"
+  case "$max_bytes" in ''|*[!0-9]*) max_bytes=5242880 ;; esac
+  case "$backups" in ''|*[!0-9]*) backups=3 ;; esac
+  [ "$backups" -gt 0 ] || return 0
+  [ -f "$LOG_FILE" ] || return 0
+  bytes="$(wc -c <"$LOG_FILE" 2>/dev/null | tr -d ' ')"
+  case "$bytes" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$bytes" -ge "$max_bytes" ] || return 0
+  rm -f "$LOG_FILE.$backups"
+  i=$((backups - 1))
+  while [ "$i" -ge 1 ]; do
+    mv -f "$LOG_FILE.$i" "$LOG_FILE.$((i + 1))" 2>/dev/null || true
+    i=$((i - 1))
+  done
+  if mv -f "$LOG_FILE" "$LOG_FILE.1"; then
+    echo "📦 Rotated $LOG_FILE ($bytes bytes) — keeping $backups backup(s)"
+  fi
+}
+
 start_server() {
   local i misses=0 serving=0 scheme log_offset=0
   if is_running; then
@@ -269,6 +297,7 @@ start_server() {
   fi
   cd "$APP_DIR" || return 1
   mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
+  rotate_log
   # Only the output of this attempt is useful when it fails; older tracebacks
   # in the log would hide the real cause.
   if [ -f "$LOG_FILE" ]; then
