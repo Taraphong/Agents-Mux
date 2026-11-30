@@ -604,6 +604,12 @@ select:focus {
   background: #202b49;
   color: white;
 }
+/* The Gemini tools entry points are only shown for the Gemini provider; the
+   id selectors outrank the .attach-button display rule. */
+#gemini-tools-button[hidden],
+#gemini-open-tools[hidden] {
+  display: none;
+}
 .attachment-chip {
   max-width: 150px;
   overflow: hidden;
