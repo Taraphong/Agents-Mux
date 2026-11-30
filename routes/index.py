@@ -61,7 +61,8 @@ from core.providers import (
     safe_stored_api_key,
 )
 from core.ratelimit import rate_limit_response
-from core.redaction import mask_url_credentials, redact_secrets
+from core.redaction import mask_url_credentials, redact_secrets, redact_command_output
+from core.settings import secret_values
 from core.runtime import APP_STARTED_AT, SERVER_JOB, SERVER_JOB_LOCK
 from core.schedule_store import SCHEDULE_LOCK, load_schedules, save_schedules, validate_cron
 from core.settings import (
@@ -1485,6 +1486,9 @@ def chat():
             }), 400
         started_at = time.perf_counter()
         fallback_used = None
+        # Capture secret values once before any provider call so the same
+        # snapshot redacts reasoning, tool output, and the final answer.
+        request_secrets = secret_values()
         # Every provider call in this turn contributes its thinking text, so a
         # tool round-trip shows the whole reasoning instead of only the last one.
         reasoning_parts: list[str] = []
@@ -1565,7 +1569,7 @@ def chat():
                     "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
                     "duration_ms": round((time.perf_counter() - started_at) * 1000),
                     "usage": usage,
-                    "reasoning": redact_secrets("\n\n".join(reasoning_parts)),
+                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
                     "model": settings["model"],
                 })
             results = []
@@ -1603,8 +1607,8 @@ def chat():
         # example), so what reaches the page - and the saved history - is
         # redacted here as well as in tool output.
         return jsonify({
-            "answer": redact_secrets(answer),
-            "reasoning": redact_secrets("\n\n".join(reasoning_parts)),
+            "answer": redact_command_output(answer, request_secrets),
+            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
             "provider": provider,
             "model": settings["model"],
             "fallback_used": fallback_used,
