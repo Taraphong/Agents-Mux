@@ -461,6 +461,146 @@ header h1 {
   font-size: 0.78rem;
   white-space: normal;
 }
+/* A sent file is shown as a preview card, not only as its name: an image gets
+   a thumbnail, text and code get a folded preview, media gets a player, and
+   everything carries its type badge and size. */
+.message-attachment-card {
+  display: block;
+  margin-top: 10px;
+  max-width: 100%;
+  white-space: normal;
+}
+.message-attachment-image {
+  margin: 0;
+}
+.message-attachment-image img {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 240px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #263555);
+  object-fit: cover;
+  cursor: zoom-in;
+}
+.message-attachment-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--dim, #9aa8bf);
+  font-size: 0.75rem;
+}
+.message-attachment-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--chip-bg, rgba(56, 189, 248, 0.14));
+  color: var(--text, #c7d2fe);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.message-attachment-name {
+  overflow-wrap: anywhere;
+}
+.message-attachment-size,
+.message-attachment-lines {
+  color: var(--dim, #9aa8bf);
+  font-size: 0.72rem;
+}
+.message-attachment-file {
+  margin-top: 10px;
+  border: 1px solid var(--line, #263555);
+  border-radius: 12px;
+  background: var(--glass-2, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+}
+.message-attachment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--dim, #9aa8bf);
+  font-size: 0.75rem;
+}
+details.message-attachment-file > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--dim, #9aa8bf);
+  font-size: 0.75rem;
+  user-select: none;
+}
+details.message-attachment-file > summary::-webkit-details-marker {
+  display: none;
+}
+details.message-attachment-file > summary::after {
+  content: "▾";
+  margin-left: auto;
+  color: var(--dim, #9aa8bf);
+}
+details.message-attachment-file[open] > summary::after {
+  content: "▴";
+}
+.message-attachment-code {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow: auto;
+  border-top: 1px solid var(--line, #263555);
+  background: rgba(0, 0, 0, 0.18);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--text, #c7d2fe);
+}
+.message-attachment-note {
+  display: block;
+  padding: 6px 12px 8px;
+  color: var(--dim, #9aa8bf);
+  font-size: 0.7rem;
+}
+.message-attachment-file audio,
+.message-attachment-file video {
+  display: block;
+  width: calc(100% - 24px);
+  max-width: 320px;
+  margin: 0 12px 10px;
+}
+.attachment-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 23, 0.82);
+}
+.attachment-viewer img {
+  max-width: 92vw;
+  max-height: 88vh;
+  border-radius: 12px;
+}
+.attachment-viewer-close {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 1.2rem;
+}
 .message-reasoning {
   margin: 0 0 10px;
   padding-left: 10px;
@@ -2621,6 +2761,34 @@ form.chat-form {
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
 }
+.attachment-chip:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.attachment-thumb {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.attachment-kind {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chat-tools select.composer-select {
   width: auto;
   height: 32px;
@@ -2848,12 +3016,21 @@ body.light-theme .composer-divider {
     font-size: 0.65rem;
   }
   .attach-button,
-  .skill-chip,
-  .attachment-chip {
+  .skill-chip {
     flex: 0 0 auto;
     width: 24px;
     height: 24px;
     font-size: 0.75rem;
+  }
+  .attachment-chip:not([hidden]) {
+    flex: 0 0 auto;
+    height: 24px;
+    padding: 0 6px;
+    font-size: 0.7rem;
+  }
+  .attachment-thumb {
+    width: 18px;
+    height: 18px;
   }
   .skill-chip {
     margin: 0 1px 0 0 !important;
