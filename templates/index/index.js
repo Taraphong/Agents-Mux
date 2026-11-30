@@ -2655,6 +2655,7 @@ function attachmentMetaParts(attachment, name, sizeBytes) {
   return parts;
 }
 function openAttachmentPreview(src, name) {
+  const opener = document.activeElement;
   const viewer = document.createElement("div");
   viewer.className = "attachment-viewer";
   viewer.setAttribute("role", "dialog");
@@ -2672,9 +2673,19 @@ function openAttachmentPreview(src, name) {
   const dismiss = () => {
     viewer.remove();
     document.removeEventListener("keydown", onKey);
+    if (opener?.focus) opener.focus();
   };
   const onKey = (event) => {
-    if (event.key === "Escape") dismiss();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dismiss();
+    }
+    if (event.key === "Tab") {
+      // Keep Tab navigation inside the viewer: the close button is the only
+      // focusable element, so cycle focus back to it.
+      event.preventDefault();
+      close.focus();
+    }
   };
   close.addEventListener("click", dismiss);
   viewer.addEventListener("click", (event) => {
@@ -2683,6 +2694,7 @@ function openAttachmentPreview(src, name) {
   document.addEventListener("keydown", onKey);
   viewer.append(image, close);
   document.body.appendChild(viewer);
+  close.focus();
 }
 function attachmentFallbackCard(attachment, name, sizeBytes) {
   // A format the browser cannot decode (HEIC is the common one) still needs a
@@ -2718,10 +2730,14 @@ function renderMessageAttachment(attachment) {
       // with the name visible in both the composer and the sent message.
       figure.replaceWith(attachmentFallbackCard(attachment, name, sizeBytes));
     });
-    image.addEventListener("click", () =>
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", name);
+    button.addEventListener("click", () =>
       openAttachmentPreview(dataUrl || preview, name),
     );
-    figure.appendChild(image);
+    button.appendChild(image);
+    figure.appendChild(button);
     return figure;
   }
   if (kind === "audio" || kind === "video") {
@@ -3423,7 +3439,7 @@ $("delete-logs").addEventListener("click", async () => {
 $("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const content = $("input").value.trim();
-  if ((!content && !pendingAttachment) || chatBusy) return;
+  if ((!content && !pendingAttachment) || chatBusy || attachmentPreparing) return;
   hideSlashMenu();
   if (content.startsWith("/") && !pendingAttachment) {
     const submittedInput = $("input").value;
@@ -3613,6 +3629,7 @@ $("slash-menu").addEventListener("mousedown", (event) => {
   applySlashSuggestion(Number(item.dataset.slashIndex));
 });
 let attachmentRequestToken = 0;
+let attachmentPreparing = false;
 let attachmentNoticeKey = "";
 function updateAttachmentChip() {
   const chip = $("attachment-chip");
@@ -3654,6 +3671,7 @@ function clearAttachment() {
   // Invalidate any file read still in flight so its result cannot restore a
   // cleared attachment.
   attachmentRequestToken += 1;
+  attachmentPreparing = false;
   pendingAttachment = null;
   attachmentNoticeKey = "";
   $("file-input").value = "";
@@ -3758,6 +3776,7 @@ async function attachFile(file) {
   if (!file) return;
   attachmentRequestToken += 1;
   const requestToken = attachmentRequestToken;
+  attachmentPreparing = true;
   const type = fileMimeType(file);
   // Images, audio, video and PDFs travel inline as multimodal parts; text
   // files keep the older plain-text attachment path.
@@ -3798,10 +3817,12 @@ async function attachFile(file) {
       pendingAttachment = { name: file.name, content, size: file.size };
     }
     attachmentNoticeKey = "";
+    attachmentPreparing = false;
     updateAttachmentChip();
   } catch (error) {
     if (requestToken !== attachmentRequestToken) return;
     attachmentNotice("attachment.readFailed");
+    attachmentPreparing = false;
   }
 }
 $("file-input").addEventListener("change", (event) => {
