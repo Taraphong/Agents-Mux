@@ -4937,6 +4937,15 @@ function updateSendState() {
   $("send").disabled =
     chatBusy || (!connectionState.connected && !isCommand);
 }
+function updateGeminiToolsVisibility() {
+  // Gemini Live, Decisions and managed agents only work with the Gemini
+  // provider, so their entry points follow the active provider.
+  const show = connectionState.provider === "gemini";
+  const composerButton = $("gemini-tools-button");
+  if (composerButton) composerButton.hidden = !show;
+  const settingsButton = $("gemini-open-tools");
+  if (settingsButton) settingsButton.hidden = !show;
+}
 function updateConnectionUi() {
   const status = document.querySelector(".status");
   const label = $("header-model-name");
@@ -4957,6 +4966,7 @@ function updateConnectionUi() {
     : connectionState.reason || t("status.inputDisabled");
   updateSendState();
   $("chat-model-select").disabled = !connectionState.connected;
+  updateGeminiToolsVisibility();
 }
 function setConnectionState(
   connected,
@@ -5008,6 +5018,7 @@ function applyChatMeta(settings) {
     connectionState.provider = settings.provider;
     chatModelsProvider = settings.provider;
   }
+  updateGeminiToolsVisibility();
   if (settings.visible_models && typeof settings.visible_models === "object") {
     visibleModels = { ...settings.visible_models };
   }
@@ -5307,6 +5318,7 @@ async function loadSettings() {
   availableSkills = (s.available_skills || []).map((skill) => skill.name);
   defaultSkills = Array.isArray(s.skills) ? s.skills.map(String) : [];
   connectionState.provider = s.provider ?? connectionState.provider;
+  updateGeminiToolsVisibility();
   if (pendingSkill && !availableSkills.includes(pendingSkill)) {
     clearPendingSkill();
   }
