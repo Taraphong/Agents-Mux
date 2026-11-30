@@ -141,6 +141,7 @@ const I18N = {
     "network.adhocOn": "ใช้ใบรับรองชั่วคราว",
     "page.network": "HTTPS / HTTP",
     "chat.typingThinking": "AI กำลังคิด",
+    "chat.reasoningTitle": "🧠 การคิดของโมเดล",
     "chat.typingWorking": "AI กำลังเรียบเรียงคำตอบ",
     "chat.typingStillWorking": "AI ยังทำงานอยู่ กรุณารออีกนิด",
     "chat.typingElapsed": "· {seconds} วิ",
@@ -866,6 +867,7 @@ const I18N = {
     "network.adhocOn": "Ad-hoc certificate",
     "page.network": "HTTPS / HTTP",
     "chat.typingThinking": "AI is thinking",
+    "chat.reasoningTitle": "🧠 Model thinking",
     "chat.typingWorking": "AI is composing a reply",
     "chat.typingStillWorking": "AI is still working — one moment",
     "chat.typingElapsed": "· {seconds}s",
@@ -2561,6 +2563,19 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     });
   }
   el.appendChild(text);
+  if (role === "assistant" && String(meta?.reasoning || "").trim()) {
+    // A thinking model can return its reasoning. Keep it above the answer in a
+    // collapsed block, so the reply is still the first thing the eye finds.
+    const thinking = document.createElement("details");
+    thinking.className = "message-reasoning";
+    const summary = document.createElement("summary");
+    summary.textContent = t("chat.reasoningTitle");
+    const reasoning = document.createElement("div");
+    reasoning.className = "message-reasoning-text";
+    reasoning.textContent = String(meta.reasoning).trim();
+    thinking.append(summary, reasoning);
+    el.insertBefore(thinking, text);
+  }
   if (role === "user" && meta?.tool_result) {
     const details = document.createElement("details");
     details.className = "message-tool-detail";
@@ -3879,6 +3894,7 @@ async function sendChatMessage(
       message_id: newMessageId(),
       duration_ms: data.duration_ms,
       usage: data.usage,
+      reasoning: data.reasoning,
       model: data.model,
       tool_request: data.tool_request,
       approval_id: data.approval_id,
