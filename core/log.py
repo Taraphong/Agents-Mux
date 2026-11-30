@@ -6,9 +6,11 @@ redacted before it is stored.
 
 import json
 import logging
+import os
 import threading
+import time
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from core.config import LOG_FILE
@@ -20,10 +22,64 @@ from core.redaction import redact_secrets
 APP_LOGS: deque[dict[str, Any]] = deque(maxlen=env_int("AI_WEB_LOG_MAX_ENTRIES", 1000, 50))
 APP_LOG_LOCK = threading.Lock()
 LOGGER = logging.getLogger("ai-web")
+# The persistent file is trimmed by age so a long-running server does not grow
+# it forever. 0 keeps every record, matching the old behaviour.
+LOG_RETENTION_DAYS = env_int("AI_WEB_LOG_RETENTION_DAYS", 30, 0)
+# Trimming rewrites the whole file, so a busy server checks at most once an hour
+# instead of on every event.
+LOG_PRUNE_INTERVAL_SECONDS = 3600
+_last_prune_at = 0.0
+
+
+def _record_time(line: str) -> datetime | None:
+    """Read one stored record's ISO timestamp, or None when it has none."""
+    try:
+        record = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(record, dict) or not isinstance(record.get("time"), str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(record["time"])
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo is not None else stamp.astimezone()
+
+
+def prune_old_logs(now: datetime | None = None) -> int:
+    """Drop persisted records older than the retention window and report how many."""
+    global _last_prune_at
+    _last_prune_at = time.monotonic()
+    if LOG_RETENTION_DAYS <= 0 or not LOG_FILE.exists():
+        return 0
+    cutoff = (now or datetime.now().astimezone()) - timedelta(days=LOG_RETENTION_DAYS)
+    kept: list[str] = []
+    removed = 0
+    try:
+        with APP_LOG_LOCK:
+            with LOG_FILE.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    # A line that cannot be dated is kept: deleting it would lose
+                    # the only copy to save nothing in return.
+                    stamp = _record_time(line)
+                    if stamp is not None and stamp < cutoff:
+                        removed += 1
+                        continue
+                    kept.append(line if line.endswith("\n") else line + "\n")
+            if removed:
+                # Replace atomically so a crash mid-write cannot truncate the log.
+                temp = LOG_FILE.with_name(LOG_FILE.name + ".tmp")
+                temp.write_text("".join(kept), encoding="utf-8")
+                os.replace(temp, LOG_FILE)
+    except OSError as exc:
+        LOGGER.warning("Could not prune the persisted log file: %s", exc)
+        return 0
+    return removed
 
 
 def load_persisted_logs() -> None:
     """Restore the append-only diagnostic trail after a server restart."""
+    prune_old_logs()
     if not LOG_FILE.exists():
         return
     try:
@@ -41,6 +97,8 @@ def load_persisted_logs() -> None:
 
 def log_event(event: str, message: str, **details: Any) -> None:
     """Append a UI-readable diagnostic record without storing secrets."""
+    if LOG_RETENTION_DAYS > 0 and time.monotonic() - _last_prune_at >= LOG_PRUNE_INTERVAL_SECONDS:
+        prune_old_logs()
     safe_details = {}
     for key, value in details.items():
         if key.lower() in {"api_key", "authorization", "token", "content"}:
