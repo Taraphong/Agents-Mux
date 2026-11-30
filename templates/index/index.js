@@ -547,6 +547,19 @@ const I18N = {
     "attachment.providerUnsupported":
       "ไฟล์ {name} ({mime}) ส่งให้ผู้ให้บริการนี้ไม่ได้ — ไฟล์เสียงและวิดีโอใช้ได้กับ Gemini ส่วน PDF ใช้ได้กับ Gemini หรือ Anthropic",
     "attachment.clear": "ยกเลิกไฟล์แนบ",
+    "attachment.kindImage": "รูปภาพ",
+    "attachment.kindAudio": "เสียง",
+    "attachment.kindVideo": "วิดีโอ",
+    "attachment.kindPdf": "PDF",
+    "attachment.kindCode": "โค้ด",
+    "attachment.kindText": "ข้อความ",
+    "attachment.kindFile": "ไฟล์",
+    "attachment.lines": "{count} บรรทัด",
+    "attachment.bytes": "{size} ไบต์",
+    "attachment.kb": "{size} KB",
+    "attachment.mb": "{size} MB",
+    "attachment.previewTruncated":
+      "แสดงเนื้อหาบางส่วน — ไฟล์เต็มถูกส่งให้ AI แล้ว",
     "common.close": "ปิด",
     "gemini.title": "ความสามารถของคีย์ Gemini",
     "gemini.hint": "คีย์ Gemini เดียวใช้ได้กับหลายกลุ่มความสามารถ ระบบจะตรวจจากคีย์ที่บันทึกไว้",
@@ -1274,6 +1287,19 @@ const I18N = {
     "attachment.providerUnsupported":
       "{name} ({mime}) cannot be sent to this provider — audio and video files work with Gemini, and PDF files work with Gemini or Anthropic",
     "attachment.clear": "Remove attachment",
+    "attachment.kindImage": "Image",
+    "attachment.kindAudio": "Audio",
+    "attachment.kindVideo": "Video",
+    "attachment.kindPdf": "PDF",
+    "attachment.kindCode": "Code",
+    "attachment.kindText": "Text",
+    "attachment.kindFile": "File",
+    "attachment.lines": "{count} lines",
+    "attachment.bytes": "{size} B",
+    "attachment.kb": "{size} KB",
+    "attachment.mb": "{size} MB",
+    "attachment.previewTruncated":
+      "Showing part of the file — the full file was sent to the AI",
     "common.close": "Close",
     "gemini.title": "Gemini key capabilities",
     "gemini.hint": "One Gemini API key can cover several feature groups; the app checks the saved key",
@@ -2541,6 +2567,206 @@ function refreshModelDividers() {
       });
     });
 }
+const CODE_ATTACHMENT_EXTENSIONS = new Set([
+  "c",
+  "cc",
+  "cpp",
+  "cs",
+  "css",
+  "go",
+  "h",
+  "html",
+  "java",
+  "js",
+  "jsx",
+  "json",
+  "kt",
+  "lua",
+  "php",
+  "pl",
+  "py",
+  "rb",
+  "rs",
+  "sh",
+  "sql",
+  "swift",
+  "toml",
+  "ts",
+  "tsx",
+  "xml",
+  "yaml",
+  "yml",
+]);
+function attachmentKind(attachment) {
+  const mime = String(attachment?.mime_type || "").toLowerCase();
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+  if (mime === "application/pdf") return "pdf";
+  if (typeof attachment?.content === "string")
+    return CODE_ATTACHMENT_EXTENSIONS.has(attachmentExtension(attachment.name))
+      ? "code"
+      : "text";
+  return "file";
+}
+function attachmentExtension(name) {
+  const base = String(name || "")
+    .split(/[\\/]/)
+    .pop();
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase().slice(0, 12) : "";
+}
+function attachmentKindLabel(kind) {
+  return t(`attachment.kind${kind.charAt(0).toUpperCase()}${kind.slice(1)}`);
+}
+function attachmentSize(attachment) {
+  const size = Number(attachment?.size);
+  if (Number.isFinite(size) && size > 0) return size;
+  if (typeof attachment?.content === "string")
+    return new TextEncoder().encode(attachment.content).length;
+  if (typeof attachment?.data === "string")
+    return Math.floor((attachment.data.length * 3) / 4);
+  return 0;
+}
+function formatAttachmentSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024) return t("attachment.bytes", { size: Math.round(bytes) });
+  if (bytes < 1024 * 1024)
+    return t("attachment.kb", {
+      size: (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0),
+    });
+  return t("attachment.mb", { size: (bytes / (1024 * 1024)).toFixed(1) });
+}
+function attachmentMetaParts(attachment, name, sizeBytes) {
+  const badge = document.createElement("span");
+  badge.className = "message-attachment-badge";
+  badge.textContent = attachmentKindLabel(attachmentKind(attachment));
+  const label = document.createElement("span");
+  label.className = "message-attachment-name";
+  label.textContent = name;
+  const parts = [badge, label];
+  const size = formatAttachmentSize(sizeBytes);
+  if (size) {
+    const sizeEl = document.createElement("span");
+    sizeEl.className = "message-attachment-size";
+    sizeEl.textContent = size;
+    parts.push(sizeEl);
+  }
+  return parts;
+}
+function openAttachmentPreview(src, name) {
+  const viewer = document.createElement("div");
+  viewer.className = "attachment-viewer";
+  viewer.setAttribute("role", "dialog");
+  viewer.setAttribute("aria-modal", "true");
+  viewer.setAttribute("aria-label", name);
+  const image = document.createElement("img");
+  image.src = src;
+  image.alt = name;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "attachment-viewer-close";
+  close.textContent = "×";
+  close.setAttribute("aria-label", t("common.close"));
+  close.title = t("common.close");
+  const dismiss = () => {
+    viewer.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (event) => {
+    if (event.key === "Escape") dismiss();
+  };
+  close.addEventListener("click", dismiss);
+  viewer.addEventListener("click", (event) => {
+    if (event.target === viewer) dismiss();
+  });
+  document.addEventListener("keydown", onKey);
+  viewer.append(image, close);
+  document.body.appendChild(viewer);
+}
+function renderMessageAttachment(attachment) {
+  const kind = attachmentKind(attachment);
+  const name = String(attachment.name || t("attachment.kindFile"));
+  const sizeBytes = attachmentSize(attachment);
+  const mime = String(attachment.mime_type || "");
+  const dataUrl = attachment.data
+    ? `data:${mime};base64,${attachment.data}`
+    : "";
+  if (kind === "image") {
+    const figure = document.createElement("figure");
+    figure.className = "message-attachment-card message-attachment-image";
+    const preview = attachment.thumbnail || dataUrl;
+    if (preview) {
+      const image = document.createElement("img");
+      image.src = preview;
+      image.alt = name;
+      image.loading = "lazy";
+      image.addEventListener("click", () =>
+        openAttachmentPreview(dataUrl || preview, name),
+      );
+      figure.appendChild(image);
+    }
+    const caption = document.createElement("figcaption");
+    caption.className = "message-attachment-caption";
+    caption.append(...attachmentMetaParts(attachment, name, sizeBytes));
+    figure.appendChild(caption);
+    return figure;
+  }
+  if (kind === "audio" || kind === "video") {
+    const card = document.createElement("div");
+    card.className = "message-attachment-card message-attachment-file";
+    const head = document.createElement("div");
+    head.className = "message-attachment-head";
+    head.append(...attachmentMetaParts(attachment, name, sizeBytes));
+    card.appendChild(head);
+    if (dataUrl) {
+      const media = document.createElement(kind);
+      media.controls = true;
+      media.preload = "metadata";
+      media.src = dataUrl;
+      if (kind === "video") media.playsInline = true;
+      card.appendChild(media);
+    }
+    return card;
+  }
+  if (kind === "code" || kind === "text") {
+    const details = document.createElement("details");
+    details.className = "message-attachment-card message-attachment-file";
+    const summary = document.createElement("summary");
+    summary.append(...attachmentMetaParts(attachment, name, sizeBytes));
+    const content = String(attachment.content ?? "");
+    const lines = content ? content.split(/\r?\n/).length : 0;
+    if (lines) {
+      const linesEl = document.createElement("span");
+      linesEl.className = "message-attachment-lines";
+      linesEl.textContent = t("attachment.lines", { count: lines });
+      summary.appendChild(linesEl);
+    }
+    details.appendChild(summary);
+    if (content) {
+      const code = document.createElement("pre");
+      code.className = "message-attachment-code";
+      const limit = 8000;
+      code.textContent =
+        content.length > limit ? content.slice(0, limit) : content;
+      details.appendChild(code);
+      if (content.length > limit) {
+        const note = document.createElement("span");
+        note.className = "message-attachment-note";
+        note.textContent = t("attachment.previewTruncated");
+        details.appendChild(note);
+      }
+    }
+    return details;
+  }
+  const card = document.createElement("div");
+  card.className = "message-attachment-card message-attachment-file";
+  const head = document.createElement("div");
+  head.className = "message-attachment-head";
+  head.append(...attachmentMetaParts(attachment, name, sizeBytes));
+  card.appendChild(head);
+  return card;
+}
 function addMessage(role, content, meta = null, messageIndex = null) {
   // A reply from another model is a boundary in the conversation: mark it once
   // so a new model is never mistaken for the previous one. An approval prompt
@@ -2589,10 +2815,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     el.appendChild(details);
   }
   if (role === "user" && meta?.attachment?.name) {
-    const attachment = document.createElement("small");
-    attachment.className = "message-attachment";
-    attachment.textContent = `📎 ${meta.attachment.name}`;
-    el.appendChild(attachment);
+    el.appendChild(renderMessageAttachment(meta.attachment));
   }
   if (role === "user" && meta?.skill) {
     const skill = document.createElement("small");
@@ -3378,14 +3601,75 @@ $("slash-menu").addEventListener("mousedown", (event) => {
   applySlashSuggestion(Number(item.dataset.slashIndex));
 });
 let attachmentRequestToken = 0;
+let attachmentNoticeKey = "";
+function updateAttachmentChip() {
+  const chip = $("attachment-chip");
+  const thumb = $("attachment-thumb");
+  const kind = $("attachment-kind");
+  const preview = pendingAttachment
+    ? pendingAttachment.thumbnail ||
+      (attachmentKind(pendingAttachment) === "image" && pendingAttachment.data
+        ? `data:${pendingAttachment.mime_type};base64,${pendingAttachment.data}`
+        : "")
+    : "";
+  if (preview) {
+    thumb.src = preview;
+    thumb.hidden = false;
+  } else {
+    thumb.removeAttribute("src");
+    thumb.hidden = true;
+  }
+  if (pendingAttachment) {
+    kind.textContent = attachmentKindLabel(attachmentKind(pendingAttachment));
+    kind.hidden = false;
+    $("attachment-name").textContent = pendingAttachment.name;
+    chip.hidden = false;
+    return;
+  }
+  kind.hidden = true;
+  $("attachment-name").textContent = attachmentNoticeKey
+    ? t(attachmentNoticeKey)
+    : "";
+  chip.hidden = !attachmentNoticeKey;
+}
 function clearAttachment() {
   // Invalidate any file read still in flight so its result cannot restore a
   // cleared attachment.
   attachmentRequestToken += 1;
   pendingAttachment = null;
+  attachmentNoticeKey = "";
   $("file-input").value = "";
-  $("attachment-name").textContent = "";
-  $("attachment-chip").hidden = true;
+  updateAttachmentChip();
+}
+function attachmentNotice(key) {
+  pendingAttachment = null;
+  attachmentNoticeKey = key;
+  updateAttachmentChip();
+}
+function imageThumbnail(dataUrl, maxSide = 320) {
+  // A small JPEG keeps the chat light and fits in the conversation history,
+  // unlike the full base64 image which is never written to disk.
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const width = image.naturalWidth || 1;
+        const height = image.naturalHeight || 1;
+        const scale = Math.min(1, maxSide / Math.max(width, height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) return resolve("");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      } catch (error) {
+        resolve("");
+      }
+    };
+    image.onerror = () => resolve("");
+    image.src = dataUrl;
+  });
 }
 $("attachment-cancel").addEventListener("click", clearAttachment);
 $("skill-chip").addEventListener("click", () => clearPendingSkill());
@@ -3466,43 +3750,43 @@ $("file-input").addEventListener("change", async (event) => {
     type.startsWith("video/") ||
     type === "application/pdf";
   if (!isBinary && !isTextMimeType(type)) {
-    pendingAttachment = null;
-    $("attachment-name").textContent = t("attachment.unsupported");
-    $("attachment-chip").hidden = false;
+    attachmentNotice("attachment.unsupported");
     event.target.value = "";
     return;
   }
   const maxBytes = isBinary ? 6 * 1024 * 1024 : 1024 * 1024;
   if (file.size > maxBytes) {
-    $("attachment-name").textContent = t(
+    attachmentNotice(
       isBinary ? "attachment.binaryTooLarge" : "attachment.tooLarge",
     );
-    $("attachment-chip").hidden = false;
     event.target.value = "";
-    pendingAttachment = null;
     return;
   }
   try {
     if (isBinary) {
       const dataUrl = await readFileAsDataUrl(file);
       if (requestToken !== attachmentRequestToken) return;
+      const thumbnail = type.startsWith("image/")
+        ? await imageThumbnail(dataUrl)
+        : "";
+      if (requestToken !== attachmentRequestToken) return;
       pendingAttachment = {
         name: file.name,
         mime_type: type,
         data: dataUrl.split(",")[1] || "",
+        size: file.size,
       };
+      if (thumbnail) pendingAttachment.thumbnail = thumbnail;
     } else {
       const content = await file.text();
       if (requestToken !== attachmentRequestToken) return;
-      pendingAttachment = { name: file.name, content };
+      pendingAttachment = { name: file.name, content, size: file.size };
     }
-    $("attachment-name").textContent = `📎 ${file.name}`;
-    $("attachment-chip").hidden = false;
+    attachmentNoticeKey = "";
+    updateAttachmentChip();
   } catch (error) {
     if (requestToken !== attachmentRequestToken) return;
-    pendingAttachment = null;
-    $("attachment-name").textContent = t("attachment.readFailed");
-    $("attachment-chip").hidden = false;
+    attachmentNotice("attachment.readFailed");
   }
 });
 function newMessageId() {
@@ -7399,6 +7683,7 @@ function applyTranslations() {
     liveSetPhase(liveState.phase);
   }
   if (connectionState.known) updateConnectionUi();
+  updateAttachmentChip();
   renderMessages(true);
   renderHistoryList(currentHistoryItems);
   renderSchedules(currentSchedules);
