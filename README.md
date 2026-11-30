@@ -99,6 +99,7 @@ python app.py
 | `AI_WEB_MAX_CONTENT_BYTES` | Request body cap (default 8 MB) |
 | `AI_WEB_LOG_MAX_ENTRIES` | In-memory log window (default `1000`) |
 | `AI_WEB_LOG_RETENTION_DAYS` | Delete persisted log records older than this many days (default `30`, `0` keeps them) |
+| `AI_WEB_LOG_MAX_BYTES`, `AI_WEB_LOG_BACKUPS` | Rotate the server output log `logs/ai-web.log` on start at this size (default 5 MB), keeping this many backups (default `3`, `0` turns rotation off) |
 | `AI_WEB_LOG_FILE`, `AI_WEB_SETTINGS_FILE`, `AI_WEB_HISTORY_DIR`, `AI_WEB_SKILLS_DIR`, `AI_WEB_SCHEDULE_FILE`, `AI_WEB_WORKSPACE_DIR` | Storage path overrides |
 | `AI_WEB_MEMORY_DIR`, `AI_WEB_MEMORY_FILE`, `AI_WEB_DREAMS_FILE`, `AI_WEB_MEMORY_DB`, `AI_WEB_MEMORY_VEC_EXT` | Memory vault, Markdown files, SQLite index and optional `sqlite-vec` library |
 
@@ -217,6 +218,7 @@ The **Logs** page shows recent system events and agent/tool activity: provider c
 
 - The in-memory window keeps the newest 1000 entries; `logs/app-log.jsonl` keeps the persistent log.
 - Records older than `AI_WEB_LOG_RETENTION_DAYS` (default 30 days; `0` keeps them) are removed automatically on start and at most once an hour while the server runs.
+- The server's own output log `logs/ai-web.log` cannot be trimmed by age (it is appended for as long as the server runs), so `start_web.sh` rotates it by size on start: at `AI_WEB_LOG_MAX_BYTES` (default 5 MB) it becomes `logs/ai-web.log.1`, and only `AI_WEB_LOG_BACKUPS` older copies (default 3) are kept.
 - Entries can be downloaded as a file or deleted from the page.
 
 ## Update and server control
