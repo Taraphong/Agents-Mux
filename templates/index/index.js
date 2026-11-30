@@ -2693,6 +2693,7 @@ function renderMessageAttachment(attachment) {
     ? `data:${mime};base64,${attachment.data}`
     : "";
   if (kind === "image") {
+    // The picture is the message, so it carries no file name or size line.
     const figure = document.createElement("figure");
     figure.className = "message-attachment-card message-attachment-image";
     const preview = attachment.thumbnail || dataUrl;
@@ -2706,10 +2707,6 @@ function renderMessageAttachment(attachment) {
       );
       figure.appendChild(image);
     }
-    const caption = document.createElement("figcaption");
-    caption.className = "message-attachment-caption";
-    caption.append(...attachmentMetaParts(attachment, name, sizeBytes));
-    figure.appendChild(caption);
     return figure;
   }
   if (kind === "audio" || kind === "video") {
@@ -3606,23 +3603,30 @@ function updateAttachmentChip() {
   const chip = $("attachment-chip");
   const thumb = $("attachment-thumb");
   const kind = $("attachment-kind");
+  const isImage =
+    Boolean(pendingAttachment) && attachmentKind(pendingAttachment) === "image";
+  // An image is shown only as a large preview, like a chat app's composer;
+  // every other file keeps its type badge and name.
+  chip.classList.toggle("is-image", isImage);
   const preview = pendingAttachment
     ? pendingAttachment.thumbnail ||
-      (attachmentKind(pendingAttachment) === "image" && pendingAttachment.data
+      (isImage && pendingAttachment.data
         ? `data:${pendingAttachment.mime_type};base64,${pendingAttachment.data}`
         : "")
     : "";
   if (preview) {
     thumb.src = preview;
+    thumb.alt = pendingAttachment.name || "";
     thumb.hidden = false;
   } else {
     thumb.removeAttribute("src");
+    thumb.alt = "";
     thumb.hidden = true;
   }
   if (pendingAttachment) {
     kind.textContent = attachmentKindLabel(attachmentKind(pendingAttachment));
-    kind.hidden = false;
-    $("attachment-name").textContent = pendingAttachment.name;
+    kind.hidden = isImage;
+    $("attachment-name").textContent = isImage ? "" : pendingAttachment.name;
     chip.hidden = false;
     return;
   }
@@ -3736,8 +3740,7 @@ function fileMimeType(file) {
   const extension = name.slice(dot);
   return BINARY_EXTENSION_TYPES[extension] || TEXT_EXTENSION_TYPES[extension] || "";
 }
-$("file-input").addEventListener("change", async (event) => {
-  const file = event.target.files?.[0];
+async function attachFile(file) {
   if (!file) return;
   attachmentRequestToken += 1;
   const requestToken = attachmentRequestToken;
@@ -3751,7 +3754,6 @@ $("file-input").addEventListener("change", async (event) => {
     type === "application/pdf";
   if (!isBinary && !isTextMimeType(type)) {
     attachmentNotice("attachment.unsupported");
-    event.target.value = "";
     return;
   }
   const maxBytes = isBinary ? 6 * 1024 * 1024 : 1024 * 1024;
@@ -3759,7 +3761,6 @@ $("file-input").addEventListener("change", async (event) => {
     attachmentNotice(
       isBinary ? "attachment.binaryTooLarge" : "attachment.tooLarge",
     );
-    event.target.value = "";
     return;
   }
   try {
@@ -3788,6 +3789,59 @@ $("file-input").addEventListener("change", async (event) => {
     if (requestToken !== attachmentRequestToken) return;
     attachmentNotice("attachment.readFailed");
   }
+}
+$("file-input").addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  // Clear the input so picking the same file again fires a new change event.
+  event.target.value = "";
+  attachFile(file);
+});
+// Files can also arrive by dragging them anywhere onto the chat or by pasting
+// an image, so both feed the same attachFile path as the picker.
+const chatView = $("chat-view");
+function setDropActive(active) {
+  $("chat-form").classList.toggle("drop-active", active);
+}
+function droppedFiles(event) {
+  return Array.from(event.dataTransfer?.files || []);
+}
+function isChatViewActive() {
+  return chatView.classList.contains("active");
+}
+["dragenter", "dragover"].forEach((type) => {
+  chatView.addEventListener(type, (event) => {
+    if (!isChatViewActive()) return;
+    const types = Array.from(event.dataTransfer?.types || []);
+    if (!types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDropActive(true);
+  });
+});
+chatView.addEventListener("dragleave", (event) => {
+  if (!chatView.contains(event.relatedTarget)) setDropActive(false);
+});
+document.addEventListener("drop", (event) => {
+  const files = droppedFiles(event);
+  setDropActive(false);
+  if (!files.length) return;
+  // Never let a dropped file navigate the page away from the app; outside the
+  // chat it is simply ignored.
+  event.preventDefault();
+  if (!isChatViewActive()) return;
+  attachFile(files[0]);
+});
+document.addEventListener("paste", (event) => {
+  if (!isChatViewActive()) return;
+  const items = Array.from(event.clipboardData?.items || []);
+  const imageItem = items.find(
+    (item) => item.kind === "file" && item.type.startsWith("image/"),
+  );
+  const file = imageItem?.getAsFile();
+  if (!file) return;
+  // Do not paste the same picture again as text or a file name.
+  event.preventDefault();
+  attachFile(file);
 });
 function newMessageId() {
   try {
