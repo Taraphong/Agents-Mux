@@ -98,6 +98,7 @@ python app.py
 | `AI_WEB_ENABLE_SCHEDULER` | Set to `1` to enable the scheduler under WSGI, or `0` to turn it off when running `python app.py` |
 | `AI_WEB_MAX_CONTENT_BYTES` | Request body cap (default 8 MB) |
 | `AI_WEB_LOG_MAX_ENTRIES` | In-memory log window (default `1000`) |
+| `AI_WEB_LOG_RETENTION_DAYS` | Delete persisted log records older than this many days (default `30`, `0` keeps them) |
 | `AI_WEB_LOG_FILE`, `AI_WEB_SETTINGS_FILE`, `AI_WEB_HISTORY_DIR`, `AI_WEB_SKILLS_DIR`, `AI_WEB_SCHEDULE_FILE`, `AI_WEB_WORKSPACE_DIR` | Storage path overrides |
 | `AI_WEB_MEMORY_DIR`, `AI_WEB_MEMORY_FILE`, `AI_WEB_DREAMS_FILE`, `AI_WEB_MEMORY_DB`, `AI_WEB_MEMORY_VEC_EXT` | Memory vault, Markdown files, SQLite index and optional `sqlite-vec` library |
 
@@ -215,6 +216,7 @@ The **Memory** page runs a background filter that turns conversations into long-
 The **Logs** page shows recent system events and agent/tool activity: provider calls, tool approvals, schedules, and server actions. It never shows API keys or file content.
 
 - The in-memory window keeps the newest 1000 entries; `logs/app-log.jsonl` keeps the persistent log.
+- Records older than `AI_WEB_LOG_RETENTION_DAYS` (default 30 days; `0` keeps them) are removed automatically on start and at most once an hour while the server runs.
 - Entries can be downloaded as a file or deleted from the page.
 
 ## Update and server control

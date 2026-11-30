@@ -97,6 +97,7 @@ python app.py
 | `AI_WEB_ENABLE_SCHEDULER` | ตั้งเป็น `1` เพื่อเปิด Scheduler เมื่อรันใต้ WSGI หรือ `0` เพื่อปิดเมื่อรันด้วย `python app.py` |
 | `AI_WEB_MAX_CONTENT_BYTES` | ขนาดสูงสุดของ request body (ค่าเริ่มต้น 8 MB) |
 | `AI_WEB_LOG_MAX_ENTRIES` | จำนวนรายการ log ในหน่วยความจำ (ค่าเริ่มต้น `1000`) |
+| `AI_WEB_LOG_RETENTION_DAYS` | ลบ log ที่เก็บถาวรเมื่อเก่ากว่าจำนวนวันนี้ (ค่าเริ่มต้น `30`, `0` คือเก็บไว้ตลอด) |
 | `AI_WEB_LOG_FILE`, `AI_WEB_SETTINGS_FILE`, `AI_WEB_HISTORY_DIR`, `AI_WEB_SKILLS_DIR`, `AI_WEB_SCHEDULE_FILE`, `AI_WEB_WORKSPACE_DIR` | เปลี่ยนที่เก็บข้อมูล |
 | `AI_WEB_MEMORY_DIR`, `AI_WEB_MEMORY_FILE`, `AI_WEB_DREAMS_FILE`, `AI_WEB_MEMORY_DB`, `AI_WEB_MEMORY_VEC_EXT` | ที่เก็บ vault ความจำ ไฟล์ Markdown ดัชนี SQLite และไลบรารี `sqlite-vec` (ไม่บังคับ) |
 
@@ -214,6 +215,7 @@ llm-wiki/
 หน้า **Logs** แสดงเหตุการณ์ของระบบและกิจกรรมของ agent/เครื่องมือล่าสุด: การเรียกผู้ให้บริการ, การอนุมัติเครื่องมือ, งานตามเวลา และการสั่งเซิร์ฟเวอร์ โดยไม่แสดง API key หรือเนื้อหาไฟล์
 
 - หน่วยความจำเก็บรายการล่าสุด 1000 รายการ และไฟล์ `logs/app-log.jsonl` เก็บ log แบบถาวร
+- รายการที่เก่ากว่า `AI_WEB_LOG_RETENTION_DAYS` (ค่าเริ่มต้น 30 วัน, `0` คือเก็บไว้ตลอด) จะถูกลบอัตโนมัติตอนเริ่มเซิร์ฟเวอร์ และอย่างมากชั่วโมงละครั้งขณะเซิร์ฟเวอร์ทำงาน
 - ดาวน์โหลดเป็นไฟล์หรือลบรายการได้จากหน้าเว็บ
 
 ## การอัปเดตและการควบคุมเซิร์ฟเวอร์
