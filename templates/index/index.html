@@ -268,6 +268,34 @@
                   placeholder="ส่งข้อความถึง AI..."
                   data-i18n-placeholder="chat.placeholder"
                 ></textarea>
+                <span id="attachment-chip" class="attachment-chip" hidden>
+                  <img
+                    id="attachment-thumb"
+                    class="attachment-thumb"
+                    alt=""
+                    hidden
+                  />
+                  <span
+                    id="attachment-kind"
+                    class="attachment-kind"
+                    hidden
+                  ></span>
+                  <span
+                    id="attachment-name"
+                    class="attachment-name"
+                  ></span>
+                  <button
+                    id="attachment-cancel"
+                    class="chip-cancel"
+                    type="button"
+                    title="ยกเลิกไฟล์แนบ"
+                    aria-label="ยกเลิกไฟล์แนบ"
+                    data-i18n-title="attachment.clear"
+                    data-i18n-aria-label="attachment.clear"
+                  >
+                    ×
+                  </button>
+                </span>
                 <div class="chat-tools">
                   <div class="chat-tools-left">
                     <button
@@ -311,34 +339,6 @@
                         อัตโนมัติ
                       </option>
                     </select>
-                    <span id="attachment-chip" class="attachment-chip" hidden>
-                      <img
-                        id="attachment-thumb"
-                        class="attachment-thumb"
-                        alt=""
-                        hidden
-                      />
-                      <span
-                        id="attachment-kind"
-                        class="attachment-kind"
-                        hidden
-                      ></span>
-                      <span
-                        id="attachment-name"
-                        class="attachment-name"
-                      ></span>
-                      <button
-                        id="attachment-cancel"
-                        class="chip-cancel"
-                        type="button"
-                        title="ยกเลิกไฟล์แนบ"
-                        aria-label="ยกเลิกไฟล์แนบ"
-                        data-i18n-title="attachment.clear"
-                        data-i18n-aria-label="attachment.clear"
-                      >
-                        ×
-                      </button>
-                    </span>
                     <span
                       id="skill-chip"
                       class="skill-chip"

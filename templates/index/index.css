@@ -488,15 +488,15 @@ header h1 {
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-  color: var(--dim, #9aa8bf);
+  color: inherit;
   font-size: 0.75rem;
 }
 .message-attachment-badge {
   flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 6px;
-  background: var(--chip-bg, rgba(56, 189, 248, 0.14));
-  color: var(--text, #c7d2fe);
+  background: rgba(127, 127, 127, 0.24);
+  color: inherit;
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -504,11 +504,13 @@ header h1 {
 }
 .message-attachment-name {
   overflow-wrap: anywhere;
+  color: inherit;
 }
 .message-attachment-size,
 .message-attachment-lines {
-  color: var(--dim, #9aa8bf);
+  color: inherit;
   font-size: 0.72rem;
+  opacity: 0.72;
 }
 .message-attachment-file {
   margin-top: 10px;
@@ -523,7 +525,7 @@ header h1 {
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
-  color: var(--dim, #9aa8bf);
+  color: inherit;
   font-size: 0.75rem;
 }
 details.message-attachment-file > summary {
@@ -534,7 +536,7 @@ details.message-attachment-file > summary {
   padding: 8px 12px;
   cursor: pointer;
   list-style: none;
-  color: var(--dim, #9aa8bf);
+  color: inherit;
   font-size: 0.75rem;
   user-select: none;
 }
@@ -567,6 +569,9 @@ details.message-attachment-file[open] > summary::after {
   padding: 6px 12px 8px;
   color: var(--dim, #9aa8bf);
   font-size: 0.7rem;
+}
+body.light-theme .message-attachment-code {
+  background: rgba(15, 23, 42, 0.06);
 }
 .message-attachment-file audio,
 .message-attachment-file video {
@@ -1381,8 +1386,8 @@ textarea::placeholder {
     flex: 1;
     overflow: hidden;
   }
-  .attachment-chip {
-    max-width: 92px;
+  .attachment-chip:not([hidden]) {
+    max-width: 100%;
   }
   .chat-tools select {
     width: auto;
@@ -2777,7 +2782,8 @@ form.chat-form {
   flex: 0 0 auto;
   padding: 0 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(127, 127, 127, 0.24);
+  color: inherit;
   font-size: 0.6rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2921,7 +2927,6 @@ body.light-theme .composer-divider {
     flex: 1 1 auto;
     overflow: hidden;
   }
-  .attachment-chip,
   .skill-chip {
     max-width: 80px;
     flex: 0 0 auto;
@@ -5180,6 +5185,12 @@ body.light-theme .network-option small {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* The chip sits on its own row under the textarea, so it can use the
+     composer width instead of competing with the toolbar controls for it. */
+  max-width: 100%;
+  margin: 0 0 8px;
+  vertical-align: middle;
+  align-self: flex-start;
 }
 .attachment-chip[hidden] {
   display: none;
