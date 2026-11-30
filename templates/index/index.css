@@ -5995,6 +5995,19 @@ body.light-theme .model-menu .model-menu-thinking:focus-visible {
   padding-left: 32px;
   font-weight: 500;
 }
+/* The checked row is marked with a soft background and the checkmark. It only
+   gets a ring when the keyboard moved focus into the menu. */
+.model-menu .model-menu-item[aria-checked="true"] {
+  background: rgba(255, 255, 255, 0.06);
+}
+body.light-theme .model-menu .model-menu-item[aria-checked="true"] {
+  background: rgba(15, 23, 42, 0.05);
+}
+.model-menu .model-menu-item:focus-visible,
+.model-menu .model-menu-thinking:focus-visible {
+  outline: 2px solid var(--lg-ring, #818cf8);
+  outline-offset: -2px;
+}
 body.light-theme .model-button {
   color: #26344d;
 }

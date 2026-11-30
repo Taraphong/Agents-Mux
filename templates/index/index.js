@@ -5156,21 +5156,54 @@ function closeChatModelMenu() {
   $("chat-model-button").setAttribute("aria-expanded", "false");
   $("chat-thinking-button").setAttribute("aria-expanded", "false");
 }
-function openChatModelMenu() {
+function menuNavigableItems() {
+  return [
+    ...$("chat-model-menu").querySelectorAll(
+      ".model-menu-item, .model-menu-thinking",
+    ),
+  ].filter((item) => item.offsetParent !== null);
+}
+function moveMenuFocus(direction) {
+  const items = menuNavigableItems();
+  if (!items.length) return;
+  const current = items.indexOf(document.activeElement);
+  const next =
+    current === -1
+      ? 0
+      : (current + direction + items.length) % items.length;
+  items[next].focus({ preventScroll: true });
+}
+function openChatModelMenu(focusFirst = false) {
   rebuildChatModelMenu();
   $("chat-thinking-menu").hidden = true;
   $("chat-thinking-button").setAttribute("aria-expanded", "false");
   $("chat-model-menu").hidden = false;
   $("chat-model-button").setAttribute("aria-expanded", "true");
+  // A mouse opener keeps the focus on the button, so the selected row is not
+  // painted with a focus ring that looks like a stuck white highlight.
+  if (!focusFirst) return;
   const selected = $("chat-model-menu-list").querySelector(
     '[aria-checked="true"]',
   );
-  if (selected) selected.focus({ preventScroll: true });
+  const target =
+    selected || $("chat-model-menu-list").querySelector(".model-menu-item");
+  if (target) target.focus({ preventScroll: true });
 }
 $("chat-model-button").addEventListener("click", (event) => {
   event.stopPropagation();
   if ($("chat-model-menu").hidden) openChatModelMenu();
   else closeChatModelMenu();
+});
+$("chat-model-button").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  if ($("chat-model-menu").hidden) openChatModelMenu(true);
+  else moveMenuFocus(event.key === "ArrowDown" ? 1 : -1);
+});
+$("chat-model-menu").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  moveMenuFocus(event.key === "ArrowDown" ? 1 : -1);
 });
 $("chat-thinking-button").addEventListener("click", (event) => {
   event.stopPropagation();
