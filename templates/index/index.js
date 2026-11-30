@@ -2408,7 +2408,9 @@ if (railTooltip) {
   railTooltip.addEventListener("pointerenter", cancelRailTooltipHide);
   railTooltip.addEventListener("pointerleave", scheduleRailTooltipHide);
 }
-$("history-list").addEventListener("scroll", hideRailTooltip);
+// The whole sidebar is the scroll container (the history list grows with it),
+// so a tooltip has to be dismissed when the bar scrolls, not just the list.
+document.querySelector("aside").addEventListener("scroll", hideRailTooltip);
 window.addEventListener("resize", hideRailTooltip);
 $("sidebar-toggle").addEventListener("click", hideRailTooltip);
 // Escape dismisses the tooltip without moving focus or the pointer.

@@ -66,10 +66,13 @@ aside {
   letter-spacing: 0.04em;
 }
 #history-list {
-  flex: 1 1 auto;
+  /* The sidebar scrolls as one bar: the list grows with its content and the
+     <aside> does the scrolling, so the brand and navigation move with it
+     instead of staying pinned over an inner scrolling list. */
+  flex: 0 0 auto;
   min-height: 0;
   max-height: none;
-  overflow-y: auto;
+  overflow-y: visible;
 }
 .history-day {
   color: #64748b;
@@ -3454,7 +3457,8 @@ aside {
   backdrop-filter: var(--glass-blur);
   /* Keep the sidebar inside the viewport so a long conversation list cannot
      stretch the page taller than the window and drag the whole layout down.
-     The brand and navigation stay in place; only the history list scrolls. */
+     The whole bar scrolls together: brand, navigation and history move as one
+     column when the list is longer than the window. */
   height: 100dvh;
   display: flex;
   flex-direction: column;
