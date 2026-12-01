@@ -26,6 +26,8 @@ const I18N = {
     "sidebar.newChat": "แชตใหม่",
     "sidebar.temporaryChat": "แชตชั่วคราว",
     "chat.temporaryBadge": "ชั่วคราว",
+    "chat.tempStart": "เริ่มแชทชั่วคราว",
+    "chat.tempStop": "ปิดแชทชั่วคราว",
     "chat.temporaryStarted": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "nav.chat": "แชต",
     "nav.settings": "ตั้งค่า",
@@ -774,6 +776,8 @@ const I18N = {
     "sidebar.newChat": "New chat",
     "sidebar.temporaryChat": "Temporary chat",
     "chat.temporaryBadge": "Temporary",
+    "chat.tempStart": "Start temporary chat",
+    "chat.tempStop": "Turn off temporary chat",
     "chat.temporaryStarted": "Temporary chat — messages are not saved to history",
     "nav.chat": "Chat",
     "nav.settings": "Settings",
@@ -1807,6 +1811,11 @@ function setConversationTitle(title) {
   updatePageTitle();
 }
 function updateTemporaryIndicator() {
+  const button = $("temporary-chat");
+  const label = t(temporaryChat ? "chat.tempStop" : "chat.tempStart");
+  button.setAttribute("aria-pressed", String(temporaryChat));
+  button.title = label;
+  button.setAttribute("aria-label", label);
   // The badge belongs to the chat page, like the button that starts the mode.
   $("temporary-badge").hidden = !temporaryChat || activeView() !== "chat";
 }
@@ -6913,7 +6922,8 @@ $("history-list").addEventListener("click", async (event) => {
 });
 $("new-chat").addEventListener("click", () => startNewChat("new"));
 $("temporary-chat").addEventListener("click", () =>
-  startNewChat("new", true),
+  // Clicking the active icon leaves the mode and starts a saved chat.
+  startNewChat("new", !temporaryChat),
 );
 window.addEventListener("online", () => {
   if (pendingHistoryAppends.size) flushPendingAppends();
@@ -7972,6 +7982,7 @@ $("gemini-live-model").addEventListener("change", () => {
 });
 function applyTranslations() {
   applyStaticTranslations();
+  updateTemporaryIndicator();
   // Refresh a visible rail tooltip so it shows the new language right away.
   if (railTooltipSource) showRailTooltip(railTooltipSource);
   updatePageTitle();
