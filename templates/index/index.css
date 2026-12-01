@@ -1360,12 +1360,13 @@ textarea::placeholder {
     padding: 0 14px;
     position: relative;
   }
-  header h1 {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    max-width: calc(100% - 150px);
+  /* The title band takes the space between the menu button and the header
+     tools and centers its content, so a long title ellipsizes instead of
+     sliding under the icons. */
+  .header-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
   }
   .status {
     font-size: 0.76rem;
@@ -1668,40 +1669,6 @@ button:hover:not(:disabled) {
   align-items: center;
   gap: 10px;
 }
-.header-model {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 240px;
-  padding: 5px 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  color: #dbeafe;
-  font-size: 0.74rem;
-}
-.header-model > i {
-  flex: 0 0 auto;
-}
-#header-model-name {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.header-model i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--cyan);
-  box-shadow: 0 0 8px var(--cyan);
-}
-.header-model b {
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 400;
-}
 .header-icon {
   padding: 3px 6px;
   background: transparent;
@@ -1820,11 +1787,6 @@ body.light-theme input::placeholder,
 body.light-theme textarea::placeholder {
   color: #687991;
 }
-body.light-theme .header-model {
-  color: #27327f;
-  background: #eef0ff;
-  border-color: #c2c9f5;
-}
 body.light-theme .quick-actions span {
   color: #40516a;
   background: #f8fafc;
@@ -1847,15 +1809,6 @@ body.light-theme .status {
 }
 body.light-theme .status.offline {
   color: #64748b;
-}
-body.light-theme .header-model {
-  color: #176b9a;
-  background: #e9f8ff;
-  border-color: #9ed8ee;
-}
-body.light-theme .header-model i {
-  background: #16a085;
-  box-shadow: 0 0 7px rgba(22, 160, 133, 0.35);
 }
 body.light-theme .send-round {
   background: #7c6af2;
@@ -2245,9 +2198,6 @@ body.light-theme .typing-avatar {
   }
   .header-tools {
     gap: 4px;
-  }
-  .header-model {
-    display: none;
   }
   .header-icon:not(.theme-toggle) {
     display: none;
@@ -3236,19 +3186,6 @@ body.light-theme .settings-rail button.active {
   }
 }
 
-/* Header model chip: shrink it before it pushes the header icons off screen. */
-@media (max-width: 1024px) {
-  .header-model {
-    max-width: 180px;
-  }
-}
-@media (max-width: 860px) {
-  .header-model {
-    max-width: 120px;
-    padding: 4px 8px;
-    font-size: 0.7rem;
-  }
-}
 @media (max-width: 700px) {
   .auth-key-row button {
     flex: 1 1 100%;
@@ -3806,21 +3743,6 @@ body.light-theme .history-action:hover,
 body:not(.light-theme) .history-actions .history-action:hover {
   color: var(--text);
   background: transparent;
-}
-.header-model,
-body.light-theme .header-model {
-  background: var(--glass-4);
-  border: 1px solid var(--glass-border);
-  color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-.header-model i {
-  background: #ffffff;
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
-}
-body.light-theme .header-model i {
-  background: #000000;
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.35);
 }
 .header-icon,
 body.light-theme .header-icon {
@@ -4651,30 +4573,6 @@ form.chat-form::after,
 .brand-mark {
   animation: none;
 }
-.header-model i {
-  animation: dot-pulse 3.4s ease-in-out infinite;
-}
-@keyframes dot-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 14px rgba(255, 255, 255, 0.85);
-  }
-}
-body.light-theme .header-model i {
-  animation-name: dot-pulse-dark;
-}
-@keyframes dot-pulse-dark {
-  0%,
-  100% {
-    box-shadow: 0 0 4px rgba(0, 0, 0, 0.2);
-  }
-  50% {
-    box-shadow: 0 0 10px rgba(0, 0, 0, 0.45);
-  }
-}
 nav button,
 .history-row,
 .history-item,
@@ -4693,9 +4591,8 @@ nav button,
 @media (prefers-reduced-motion: reduce) {
   body::before,
   body::after,
-  .brand-mark,
-  .header-model i,
-  .view.active,
+      .brand-mark,
+    .view.active,
   .card::after,
   form.chat-form::after,
   .modal::after,
@@ -5740,7 +5637,6 @@ body:not(.light-theme) .lg-bg-blobs .lg-blob {
     .log-row,
     .new-chat,
     .slash-menu,
-    .header-model,
     .assistant
   ) {
   background: var(--lg-tint);
@@ -5817,6 +5713,38 @@ body.light-theme .user {
 }
 
 /* ---- Motion and micro-interactions ------------------------------------ */
+/* The page title and the temporary badge share one header slot, so the badge
+   stays beside the title when the header centers that slot on narrow screens.
+   Without the wrapper the badge is its own flex item and floats away from an
+   absolutely centered title. */
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* Temporary chat: a header icon with a dashed outline, shown only on the chat
+   page, plus a badge while it is the active conversation. The id is needed to
+   beat `body.light-theme .header-icon`'s radius. */
+#temporary-chat {
+  border: 1px dashed currentColor;
+  border-radius: 999px;
+}
+#temporary-chat[hidden] {
+  display: none;
+}
+.temporary-badge {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px dashed currentColor;
+  border-radius: 999px;
+  color: var(--muted, #94a3b8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
 body.lg-capable :is(.card, .schedule-item, .log-row, .new-chat):hover {
   transform: translateY(-2px);
   box-shadow: var(--lg-shadow-lift), inset 0 1px 0 var(--lg-highlight);

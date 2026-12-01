@@ -24,6 +24,9 @@ const I18N = {
   th: {
     "app.title": "AI Control Center",
     "sidebar.newChat": "แชตใหม่",
+    "sidebar.temporaryChat": "แชตชั่วคราว",
+    "chat.temporaryBadge": "ชั่วคราว",
+    "chat.temporaryStarted": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "nav.chat": "แชต",
     "nav.settings": "ตั้งค่า",
     "nav.schedule": "งานตามเวลา",
@@ -42,7 +45,6 @@ const I18N = {
     "header.themeTitle": "สลับธีม",
     "header.tagline": "พื้นที่ทำงาน AI ส่วนตัว",
     "language.title": "ภาษา",
-    "status.checkingModel": "กำลังตรวจสอบ...",
     "chat.title": "แชตกับ AI",
     "chat.placeholder": "ส่งข้อความถึง AI...",
     "chat.attach": "แนบไฟล์",
@@ -768,6 +770,9 @@ const I18N = {
   en: {
     "app.title": "AI Control Center",
     "sidebar.newChat": "New chat",
+    "sidebar.temporaryChat": "Temporary chat",
+    "chat.temporaryBadge": "Temporary",
+    "chat.temporaryStarted": "Temporary chat — messages are not saved to history",
     "nav.chat": "Chat",
     "nav.settings": "Settings",
     "nav.schedule": "Scheduled jobs",
@@ -786,7 +791,6 @@ const I18N = {
     "header.themeTitle": "Toggle theme",
     "header.tagline": "Self-hosted AI workspace",
     "language.title": "Language",
-    "status.checkingModel": "Checking...",
     "chat.title": "Chat with AI",
     "chat.placeholder": "Message the AI...",
     "chat.attach": "Attach file",
@@ -1697,6 +1701,8 @@ let conversationGeneration = null;
 const pendingHistoryAppends = new Map();
 let pendingAppendFlush = null;
 let failedSend = null; // { message, skills }
+// A temporary chat answers normally but never writes a history record.
+let temporaryChat = false;
 let pendingAttachment = null;
 // Gemini feature state: the capability report drives the Settings card, and the
 // live session state drives the Live API panel.
@@ -1794,6 +1800,9 @@ function normalizeConversationTitle(title) {
 function setConversationTitle(title) {
   conversationTitle = normalizeConversationTitle(title);
   updatePageTitle();
+}
+function updateTemporaryIndicator() {
+  $("temporary-badge").hidden = !temporaryChat;
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -2304,16 +2313,18 @@ function invalidateChatSession() {
   $("send").textContent = "↑";
   updateSendState();
 }
-function startNewChat(mode = "new") {
+function startNewChat(mode = "new", temporary = false) {
   invalidateChatSession();
   conversationId = null;
   conversationCreatedAt = null;
   conversationTitle = null;
   persistedMessageCount = 0;
   failedSend = null;
+  temporaryChat = temporary;
   messages.splice(0, messages.length);
   emptyConversationMode = mode;
   clearPendingSkill();
+  updateTemporaryIndicator();
   renderMessages();
   updatePageTitle();
   document.querySelector('[data-view="chat"]').click();
@@ -3210,10 +3221,10 @@ async function approveToolRequest(event) {
 }
 document.querySelectorAll("nav button").forEach((button) =>
   button.addEventListener("click", () => {
-    document
-      .querySelectorAll("nav button")
-      .forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
+    // Starting a temporary chat only applies to the chat page.
+    $("temporary-chat").hidden = button.dataset.view !== "chat";
     document
       .querySelectorAll(".view")
       .forEach((v) => v.classList.remove("active"));
@@ -4122,6 +4133,11 @@ function refreshTitleAfterPromptEdit(
 }
 async function saveConversation(sessionToken = null) {
   if (!messages.length) return null;
+  if (temporaryChat) {
+    // No record to write: a truthy stand-in lets the turn continue, and its
+    // missing id makes the append paths skip the API.
+    return {};
+  }
   const targetConversationId = conversationId;
   const isCurrent = () =>
     sessionToken === null || sessionToken === chatSessionToken;
@@ -4253,7 +4269,7 @@ async function sendChatMessage(
       return;
     }
     chatBusy = false;
-    if (retried?.id) {
+    if (retried) {
       // Clear the flag only once the message is really persisted.
       failedSend = null;
       const staleWarning = document.querySelector(
@@ -4294,7 +4310,7 @@ async function sendChatMessage(
   try {
     const savedConversation = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) return;
-    if (!savedConversation?.id) {
+    if (!savedConversation) {
       // Initial save failed: keep the user message in messages but
       // do NOT send the AI request. Record the failure so a retry
       // can reuse the exact same message (same message_id).
@@ -5145,8 +5161,6 @@ $("model_select").addEventListener("change", () => {
 });
 $("chat-model-select").addEventListener("change", (event) => {
   currentChatSelected = event.target.value;
-  $("header-model-name").textContent =
-    event.target.value || t("model.none");
   event.target.title = event.target.value
     ? `${t("chat.modelTitle")}: ${event.target.value}`
     : t("chat.modelTitle");
@@ -5524,9 +5538,7 @@ function updateGeminiToolsVisibility() {
 }
 function updateConnectionUi() {
   const status = document.querySelector(".status");
-  const label = $("header-model-name");
   const modelName = connectionState.model || t("model.none");
-  label.textContent = modelName;
   if (status) {
     status.textContent = connectionState.connected
       ? t("status.ready")
@@ -6698,6 +6710,8 @@ async function openConversation(id) {
   const record = await response.json();
   if (loadToken !== historyLoadToken) return;
   invalidateChatSession();
+  temporaryChat = false;
+  updateTemporaryIndicator();
   conversationId = record.id;
   conversationCreatedAt = record.created_at;
   conversationGeneration = record.generation || record.created_at;
@@ -6886,6 +6900,9 @@ $("history-list").addEventListener("click", async (event) => {
   if (item) openConversation(item.dataset.historyId);
 });
 $("new-chat").addEventListener("click", () => startNewChat("new"));
+$("temporary-chat").addEventListener("click", () =>
+  startNewChat("new", true),
+);
 window.addEventListener("online", () => {
   if (pendingHistoryAppends.size) flushPendingAppends();
 });
@@ -7226,7 +7243,9 @@ function renderMessages(keepTyping = false) {
       const divider = document.createElement("div");
       divider.className = "session-divider";
       const span = document.createElement("span");
-      span.textContent = t("history.startedNew");
+      span.textContent = t(
+        temporaryChat ? "chat.temporaryStarted" : "history.startedNew",
+      );
       divider.appendChild(span);
       container.appendChild(divider);
     }
@@ -7997,13 +8016,7 @@ function setLanguage(language) {
     : "en";
   localStorage.setItem(LANGUAGE_STORAGE_KEY, currentLanguage);
   applyTranslations();
-  if (connectionState.known) {
-    const selectedChatModel = $("chat-model-select").value;
-    refreshConnectionState().then(() => {
-      if (selectedChatModel)
-        $("header-model-name").textContent = selectedChatModel;
-    });
-  }
+  if (connectionState.known) refreshConnectionState();
 }
 $("language-toggle").addEventListener("click", () => {
   setLanguage(currentLanguage === "th" ? "en" : "th");
