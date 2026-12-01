@@ -60,6 +60,10 @@ DEFAULT_SETTINGS = {
     # how long a single tool call may block before the turn reports it.
     "agent_max_rounds": 6,
     "agent_tool_timeout": 30,
+    # Per-tool approval policies: tool name -> "always" | "never" | "default".
+    # "always" requires user approval even in auto mode; "never" skips approval
+    # even in manual mode; "default" (or missing) follows command_mode.
+    "tool_approval_policies": {},
 }
 PROVIDERS = ("openai", "gemini", "anthropic", "hf", "or", "groq")
 PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic", "hf": "Hugging Face", "or": "OpenRouter", "groq": "Groq"}

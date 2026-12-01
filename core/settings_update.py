@@ -71,6 +71,7 @@ ALLOWED_SETTING_KEYS = {
     "machine_access",
     "agent_max_rounds",
     "agent_tool_timeout",
+    "tool_approval_policies",
 }
 # Settings that hold a credential. The page writes them; the agent only reads a
 # masked report.

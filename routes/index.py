@@ -1866,14 +1866,16 @@ def chat():
             # so machine access enabled during call_provider includes
             # read_file and list_files in the approval decision.
             _machine_access = machine_access_enabled(settings) or machine_access_enabled(load_settings())
-            required_tools = approval_required_tools({"machine_access": _machine_access})
+            required_tools = approval_required_tools(settings)
             approval_request = next(
                 (item for item in tool_requests if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools),
                 None,
             )
             # Manual mode stops for an approval; auto mode runs the tool in
-            # this turn, whatever the machine-access setting says.
-            if approval_request and command_mode == "manual":
+            # this turn unless the tool has an "always" approval policy.
+            policies = settings.get("tool_approval_policies", {}) or {}
+            always_required = policies.get(approval_request["name"]) == "always" if approval_request else False
+            if approval_request and (command_mode == "manual" or always_required):
                 approval_id, approval_expires_at = request_tool_approval(approval_request["name"], approval_request["arguments"])
                 return jsonify({
                     "answer": APPROVAL_PLACEHOLDER,

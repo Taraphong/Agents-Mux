@@ -163,16 +163,27 @@ def approval_required_tools(settings: dict[str, Any] | None = None) -> set[str]:
 
     Derived from :data:`TOOL_REGISTRY`: when machine access is on, every
     tool except read-only listing and settings reading needs approval;
-    otherwise only the tools flagged ``approval_required`` do.
+    otherwise only the tools flagged ``approval_required`` do. Per-tool
+    policies from settings override the base decision: ``"always"``
+    requires approval even in auto mode, ``"never"`` skips approval even
+    in manual mode, and ``"default"`` (or missing) follows command_mode.
     """
     settings = settings if settings is not None else load_settings()
     if machine_access_enabled(settings):
-        return {
+        required = {
             spec.name
             for spec in TOOL_REGISTRY.all()
             if spec.name not in {"get_settings", "ask_user"}
         }
-    return TOOL_REGISTRY.approval_required_names()
+    else:
+        required = set(TOOL_REGISTRY.approval_required_names())
+    policies = settings.get("tool_approval_policies", {}) or {}
+    for tool_name, policy in policies.items():
+        if policy == "always":
+            required.add(tool_name)
+        elif policy == "never":
+            required.discard(tool_name)
+    return required
 
 
 def resolve_tool_path(raw_path: str, must_exist: bool = False) -> Path:
