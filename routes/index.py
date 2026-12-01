@@ -88,6 +88,7 @@ from core.tools import (
     consume_tool_approval,
     has_tool_marker,
     machine_access_enabled,
+    normalize_question_request,
     parse_tool_requests,
     request_tool_approval,
     run_local_tool,
@@ -174,6 +175,8 @@ def tools_get():
             {"name": "update_schedule", "approval_required": "update_schedule" in required},
             {"name": "get_settings", "approval_required": "get_settings" in required},
             {"name": "update_settings", "approval_required": "update_settings" in required},
+            # ask_user only shows choices in the chat, so it never needs an approval.
+            {"name": "ask_user", "approval_required": False},
             {"name": "execute_command", "alias_for": "run_command", "approval_required": "run_command" in required},
         ],
     })
@@ -687,7 +690,9 @@ def history_clear_approval(conversation_id: str):
         for message in stored:
             if not isinstance(message, dict) or message.get("message_id") != message_id:
                 continue
-            for key in ("tool_request", "approval_id", "approval_expires_at", "approval_deadline"):
+            # question_request is cleared the same way once the user picks an
+            # answer, so reopening the chat never offers stale choices.
+            for key in ("tool_request", "approval_id", "approval_expires_at", "approval_deadline", "question_request"):
                 if message.pop(key, None) is not None:
                     cleared = True
         if cleared:
@@ -1406,6 +1411,13 @@ TOOL_RESULT_CONTINUATION = (
 )
 
 
+QUESTION_ANSWER_CONTINUATION = (
+    "The user picked an answer to your ask_user question: {answer}\n\n"
+    "Continue the task from it without asking the same thing again, and never show a "
+    "tool_call or raw JSON unless it is the answer."
+)
+
+
 def prepare_tool_result_turns(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Wrap an approved tool result so the model continues instead of restarting.
 
@@ -1423,6 +1435,17 @@ def prepare_tool_result_turns(messages: list[dict[str, Any]]) -> list[dict[str, 
         if not isinstance(item, dict):
             continue
         if item.get("role") == "assistant" and is_approval_placeholder(item.get("content")):
+            continue
+        if item.get("question_answer"):
+            # The picked choice is a user turn for the page and the history, but
+            # the provider must read it as the answer to its own question.
+            # Encode as a JSON string literal so the answer is quoted, delimited
+            # data: injected control text cannot read as a new instruction.
+            answer_text = json.dumps(str(item.get("content") or ""), ensure_ascii=False)
+            prepared.append({
+                "role": item.get("role", "user"),
+                "content": QUESTION_ANSWER_CONTINUATION.format(answer=answer_text),
+            })
             continue
         if item.get("tool_result"):
             name = str(item.get("tool_name") or "a tool")[:60]
@@ -1555,6 +1578,42 @@ def chat():
                     answer, usage = ask_provider(settings)
                     continue
                 break
+            # ask_user is not a tool that runs on the server: it pauses the
+            # turn and hands the question to the page, which shows the choices.
+            # The user's pick comes back as a question_answer turn and the model
+            # continues from it, in auto mode as well.
+            question_request = next(
+                (
+                    item
+                    for item in tool_requests
+                    if TOOL_ALIASES.get(item["name"], item["name"]) == "ask_user"
+                ),
+                None,
+            )
+            if question_request is not None:
+                try:
+                    question = normalize_question_request(question_request.get("arguments"))
+                except ValueError as exc:
+                    log_event(
+                        "tool.question_invalid",
+                        "Skipped an unreadable ask_user call",
+                        error=str(exc),
+                    )
+                    question = None
+                tool_requests = [item for item in tool_requests if item is not question_request]
+                if question is not None:
+                    # The bubble is the question itself; the choices render under it.
+                    return jsonify({
+                        "answer": redact_command_output(question["question"], request_secrets),
+                        "provider": provider,
+                        "question_request": question,
+                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                        "usage": usage,
+                        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                        "model": settings["model"],
+                    })
+                if not tool_requests:
+                    break
             # Refresh required-tool set using both policy observations
             # so machine access enabled during call_provider includes
             # read_file and list_files in the approval decision.
