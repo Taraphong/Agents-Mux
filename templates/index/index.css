@@ -6005,3 +6005,108 @@ body.light-theme .model-menu-thinking {
     font-size: 0.65rem;
   }
 }
+
+/* Context-window meter in the composer and the compaction marker in the chat */
+.context-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted, #94a3b8);
+  font: inherit;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+}
+.context-meter[hidden] {
+  display: none;
+}
+.context-meter:hover {
+  background: var(--hover-bg, rgba(148, 163, 184, 0.12));
+  color: var(--text, #f8fafc);
+}
+.context-meter:focus-visible {
+  outline: 2px solid var(--text, #f8fafc);
+  outline-offset: 1px;
+}
+.context-meter-bar {
+  display: block;
+  width: 34px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-soft, rgba(148, 163, 184, 0.25));
+  overflow: hidden;
+}
+.context-meter-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: #38bdf8;
+  transition: width 0.25s ease;
+}
+.context-meter.warn .context-meter-fill {
+  background: #fbbf24;
+}
+.context-meter.danger .context-meter-fill {
+  background: #f87171;
+}
+.context-meter-windows {
+  color: var(--dim, #64748b);
+}
+.context-meter.warn .context-meter-windows,
+.context-meter.danger .context-meter-windows {
+  color: inherit;
+}
+.context-compaction {
+  margin: 16px 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--line, rgba(148, 163, 184, 0.35));
+  border-radius: 12px;
+  background: var(--glass-bg, rgba(30, 41, 59, 0.55));
+  font-size: 0.82rem;
+}
+.context-compaction summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--muted, #94a3b8);
+  font-weight: 600;
+}
+.context-compaction-hint {
+  color: var(--dim, #64748b);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+.context-compaction-text {
+  margin-top: 10px;
+  max-height: 260px;
+  overflow: auto;
+  color: var(--text, #f8fafc);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+@media (max-width: 560px) {
+  .context-meter {
+    height: 26px;
+    padding: 0 4px;
+    gap: 4px;
+    font-size: 0.65rem;
+  }
+  .context-meter-bar {
+    width: 22px;
+    height: 5px;
+  }
+  .context-meter-windows {
+    display: none;
+  }
+}
