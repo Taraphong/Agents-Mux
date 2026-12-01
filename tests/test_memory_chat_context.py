@@ -96,7 +96,7 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
     remember(engine, "the deploy key lives in the safe")
     sent = {}
 
-    def fake_provider(messages, settings):
+    def fake_provider(messages, settings, tools=None):
         sent["messages"] = messages
         return ProviderReply(text="hello", usage={})
 

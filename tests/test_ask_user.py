@@ -36,7 +36,7 @@ def run_chat(monkeypatch, command_mode=None):
     settings = chat_settings()
     tool_calls = []
 
-    def fake_provider(messages, _settings):
+    def fake_provider(messages, _settings, tools=None):
         return ProviderReply(text=QUESTION_ANSWER, usage={})
 
     def fake_tool(name, arguments, approved=False):
