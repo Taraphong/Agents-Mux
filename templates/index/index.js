@@ -1807,7 +1807,8 @@ function setConversationTitle(title) {
   updatePageTitle();
 }
 function updateTemporaryIndicator() {
-  $("temporary-badge").hidden = !temporaryChat;
+  // The badge belongs to the chat page, like the button that starts the mode.
+  $("temporary-badge").hidden = !temporaryChat || activeView() !== "chat";
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -3235,6 +3236,7 @@ document.querySelectorAll("nav button").forEach((button) =>
     button.classList.add("active");
     // Starting a temporary chat only applies to the chat page.
     $("temporary-chat").hidden = button.dataset.view !== "chat";
+    updateTemporaryIndicator();
     document
       .querySelectorAll(".view")
       .forEach((v) => v.classList.remove("active"));
