@@ -35,22 +35,6 @@
           ></span>
           <span class="nav-label" data-i18n="sidebar.newChat">แชตใหม่</span>
         </button>
-        <button
-          class="new-chat temporary-chat"
-          id="temporary-chat"
-          title="แชตชั่วคราว"
-          aria-label="แชตชั่วคราว"
-          data-i18n-title="sidebar.temporaryChat"
-          data-i18n-aria-label="sidebar.temporaryChat"
-        >
-          <span class="new-chat-icon" aria-hidden="true"
-            ><svg viewBox="0 0 24 24">
-              <path
-                d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"
-              />
-              <path d="m3 3 18 18" /></svg
-          ></span>
-        </button>
         <nav>
           <button
             class="active"
@@ -229,12 +213,23 @@
             aria-label="เครื่องมือแชต"
             data-i18n-aria-label="header.toolsAria"
           >
-            <span class="header-model"
-              ><i></i
-              ><span id="header-model-name" data-i18n="status.checkingModel"
-                >กำลังตรวจสอบ...</span
-              ></span
+            <button
+              type="button"
+              id="temporary-chat"
+              class="header-icon theme-toggle temporary-chat"
+              title="แชตชั่วคราว"
+              aria-label="แชตชั่วคราว"
+              data-i18n-title="sidebar.temporaryChat"
+              data-i18n-aria-label="sidebar.temporaryChat"
             >
+              <span class="new-chat-icon" aria-hidden="true"
+                ><svg viewBox="0 0 24 24">
+                  <path
+                    d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"
+                  />
+                  <path d="m3 3 18 18" /></svg
+              ></span>
+            </button>
             <button
               type="button"
               id="language-toggle"
