@@ -97,29 +97,40 @@ def _entry_time(value: Any) -> datetime | None:
     return parsed
 
 
-def read_usage_entries() -> list[dict[str, Any]]:
-    """Read every valid ledger entry, skipping blank or damaged lines."""
+def read_usage_entries(cutoff: datetime | None = None) -> list[dict[str, Any]]:
+    """Read valid ledger entries, skipping blank or damaged lines.
+
+    If *cutoff* is provided, entries with a timestamp before the cutoff are
+    skipped. This avoids parsing and retaining entries outside the requested
+    window when the ledger grows large.
+    """
     path = usage_file_path()
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            lines = handle.readlines()
+            # Iterate line by line instead of reading all into memory
+            entries: list[dict[str, Any]] = []
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(item, dict):
+                    continue
+                timestamp = _entry_time(item.get("ts"))
+                if timestamp is None:
+                    continue
+                if cutoff is not None and timestamp < cutoff:
+                    continue
+                entries.append(item)
+            return entries
     except FileNotFoundError:
         return []
     except OSError as exc:
         log_event("usage.read_failed", "Could not read the usage ledger", error=str(exc)[:200])
         return []
-    entries: list[dict[str, Any]] = []
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            item = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(item, dict) and _entry_time(item.get("ts")) is not None:
-            entries.append(item)
-    return entries
 
 
 def _empty_totals() -> dict[str, int]:
@@ -169,7 +180,7 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
     by_provider: dict[str, dict[str, Any]] = {}
     by_day: dict[str, dict[str, Any]] = {}
 
-    for entry in read_usage_entries():
+    for entry in read_usage_entries(cutoff=cutoff):
         timestamp = _entry_time(entry.get("ts"))
         if timestamp is None or timestamp < cutoff:
             continue

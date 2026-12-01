@@ -725,7 +725,7 @@ const I18N = {
     "usage.model": "โมเดล",
     "usage.totalColumn": "รวม",
     "usage.hint":
-      "ตัวเลขมาจาก usage ที่ค่ายส่งกลับมาทุกครั้งที่โมเดลตอบ และเริ่มนับตั้งแต่เปิดใช้หน้านี้",
+      "ตัวเลขมาจาก usage ที่ค่ายส่งกลับมาทุกครั้งที่โมเดลตอบ และเริ่มนับตั้งแต่คำตอบแรกที่บันทึกไว้",
     "usage.rangeAria": "เลือกช่วงเวลาของสถิติ",
     "usage.range1": "1 วัน",
     "usage.range7": "7 วัน",
@@ -1532,7 +1532,7 @@ const I18N = {
     "usage.model": "Model",
     "usage.totalColumn": "Total",
     "usage.hint":
-      "Numbers come from the usage each provider sends back with every answer; counting starts when this page is first used.",
+      "Numbers come from the usage each provider sends back with every answer; counting starts from the first recorded answer.",
     "usage.rangeAria": "Choose the reporting period",
     "usage.range1": "1 day",
     "usage.range7": "7 days",
