@@ -30,6 +30,7 @@ const I18N = {
     "chat.tempStop": "ปิดแชทชั่วคราว",
     "chat.temporaryStarted": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "nav.chat": "แชต",
+    "nav.usage": "แดชบอร์ด",
     "nav.settings": "ตั้งค่า",
     "nav.schedule": "งานตามเวลา",
     "nav.logs": "Log",
@@ -544,6 +545,7 @@ const I18N = {
       "เว็บแชต AI ที่รันบน Termux พร้อมหน้า settings สำหรับควบคุม provider, model, endpoint, prompt และพารามิเตอร์ต่าง ๆ",
     "about.text2":
       "API key จะเก็บฝั่งเซิร์ฟเวอร์ในไฟล์ตั้งค่าที่ไม่ถูก commit เข้า Git",
+    "page.usage": "แดชบอร์ด",
     "page.settings": "ตั้งค่าระบบ",
     "page.schedule": "งานตามเวลา",
     "page.logs": "Log",
@@ -713,6 +715,36 @@ const I18N = {
     "settings.models.saveHint":
       "กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล",
     "settings.models.loadFailed": "โหลดรายการโมเดลไม่สำเร็จ",
+    "settings.group.usage": "สถิติการใช้งาน",
+    "settings.group.usageDesc":
+      "สรุป token ที่ใช้จริงจากทุกคำตอบของโมเดล แยกตามช่วงเวลา ค่าย และโมเดล",
+    "usage.title": "การใช้ Token",
+    "usage.byProvider": "แยกตามค่าย",
+    "usage.byModel": "แยกตามโมเดล",
+    "usage.provider": "ค่าย",
+    "usage.model": "โมเดล",
+    "usage.totalColumn": "รวม",
+    "usage.hint":
+      "ตัวเลขมาจาก usage ที่ค่ายส่งกลับมาทุกครั้งที่โมเดลตอบ และเริ่มนับตั้งแต่คำตอบแรกที่บันทึกไว้",
+    "usage.rangeAria": "เลือกช่วงเวลาของสถิติ",
+    "usage.range1": "1 วัน",
+    "usage.range7": "7 วัน",
+    "usage.range14": "14 วัน",
+    "usage.range30": "30 วัน",
+    "usage.chartAria": "กราฟการใช้ token รายวัน",
+    "usage.total": "รวมทั้งหมด",
+    "usage.input": "Input",
+    "usage.output": "Output",
+    "usage.reasoning": "Reasoning",
+    "usage.requests": "จำนวนครั้ง",
+    "usage.requestSummary": "{count} ครั้ง",
+    "usage.empty": "ยังไม่มีข้อมูลในช่วงเวลานี้",
+    "usage.note":
+      "Reasoning คือ token ที่โมเดลใช้คิด และบางค่ายนับรวมอยู่ใน Output แล้ว",
+    "usage.loadFailed": "โหลดสถิติการใช้งานไม่สำเร็จ: {error}",
+    "usage.unknownModel": "ไม่ทราบโมเดล",
+    "usage.unknownProvider": "ไม่ทราบค่าย",
+    "usage.dayLabel": "{date}: {tokens} tokens",
     "settings.group.memory": "ความจำ",
     "settings.group.memoryDesc":
       "คัดกรองความจำเบื้องหลังตอนเครื่องว่าง แล้วโปรโมตเฉพาะเรื่องที่ผ่านเกณฑ์ลง MEMORY.md",
@@ -802,6 +834,7 @@ const I18N = {
     "chat.tempStop": "Turn off temporary chat",
     "chat.temporaryStarted": "Temporary chat — messages are not saved to history",
     "nav.chat": "Chat",
+    "nav.usage": "Dashboard",
     "nav.settings": "Settings",
     "nav.schedule": "Scheduled jobs",
     "nav.logs": "Logs",
@@ -1319,6 +1352,7 @@ const I18N = {
       "A self-hosted AI chat app running on Termux, with a settings page for provider, model, endpoint, prompt, and response parameters.",
     "about.text2":
       "API keys are stored only on the server in a settings file that is not committed to Git.",
+    "page.usage": "Dashboard",
     "page.settings": "Settings",
     "page.schedule": "Scheduled jobs",
     "page.logs": "Logs",
@@ -1488,6 +1522,36 @@ const I18N = {
     "settings.models.saveHint":
       "Press Save settings to apply this list to the model picker",
     "settings.models.loadFailed": "Could not load the model list",
+    "settings.group.usage": "Usage",
+    "settings.group.usageDesc":
+      "Token totals from every model answer, broken down by period, provider and model",
+    "usage.title": "Token usage",
+    "usage.byProvider": "By provider",
+    "usage.byModel": "By model",
+    "usage.provider": "Provider",
+    "usage.model": "Model",
+    "usage.totalColumn": "Total",
+    "usage.hint":
+      "Numbers come from the usage each provider sends back with every answer; counting starts from the first recorded answer.",
+    "usage.rangeAria": "Choose the reporting period",
+    "usage.range1": "1 day",
+    "usage.range7": "7 days",
+    "usage.range14": "14 days",
+    "usage.range30": "30 days",
+    "usage.chartAria": "Daily token usage chart",
+    "usage.total": "Total",
+    "usage.input": "Input",
+    "usage.output": "Output",
+    "usage.reasoning": "Reasoning",
+    "usage.requests": "Requests",
+    "usage.requestSummary": "{count} requests",
+    "usage.empty": "No usage in this period yet",
+    "usage.note":
+      "Reasoning tokens are the model's thinking budget; some providers already count them inside Output.",
+    "usage.loadFailed": "Could not load token usage: {error}",
+    "usage.unknownModel": "Unknown model",
+    "usage.unknownProvider": "Unknown provider",
+    "usage.dayLabel": "{date}: {tokens} tokens",
     "settings.group.memory": "Memory",
     "settings.group.memoryDesc":
       "Consolidate memory in the background when the machine is idle, and promote only the topics that pass the threshold into MEMORY.md",
@@ -3385,6 +3449,9 @@ document.querySelectorAll("nav button").forEach((button) =>
       stopScheduleRefresh();
     }
     if (button.dataset.view === "memory") loadMemory();
+    // The dashboard reads the ledger on every visit so the totals are current
+    // after a chat turn or a scheduled job.
+    if (button.dataset.view === "usage") loadUsage();
     if (button.dataset.view === "logs") loadLogs();
     updateLogsScrollTopVisibility();
     closeSidebar();
@@ -6465,6 +6532,253 @@ function updateRanges() {
 }
 $("temperature").addEventListener("input", updateRanges);
 $("top_p").addEventListener("input", updateRanges);
+const USAGE_RANGE_STORAGE_KEY = "ai-web-usage-days";
+const USAGE_RANGES = [1, 7, 14, 30];
+let usageDays = (() => {
+  const saved = Number(localStorage.getItem(USAGE_RANGE_STORAGE_KEY));
+  return USAGE_RANGES.includes(saved) ? saved : 7;
+})();
+let usageReport = null;
+let usageLoaded = false;
+let usageRequestId = 0;
+
+function formatTokenCount(value) {
+  const count = Number(value) || 0;
+  return count.toLocaleString(currentLanguage === "th" ? "th-TH" : "en-US");
+}
+
+function setUsageRangeButtons() {
+  document.querySelectorAll("[data-usage-days]").forEach((button) => {
+    const active = Number(button.dataset.usageDays) === usageDays;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+async function loadUsage() {
+  const requestId = ++usageRequestId;
+  try {
+    const response = await fetch(`/api/usage?days=${usageDays}`);
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json();
+    // A slower answer for an older range must not replace the range the user
+    // picked afterwards.
+    if (requestId !== usageRequestId) return;
+    usageReport = data;
+    usageLoaded = true;
+    renderUsage();
+  } catch (error) {
+    if (requestId !== usageRequestId) return;
+    usageLoaded = false;
+    usageReport = null;
+    renderUsage();
+    showNotice(t("usage.loadFailed", { error: error.message }), true);
+  }
+}
+
+function usageShortDate(date) {
+  const parsed = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return date.slice(5);
+  return parsed.toLocaleDateString(
+    currentLanguage === "th" ? "th-TH" : "en-US",
+    { month: "numeric", day: "numeric" },
+  );
+}
+
+function renderUsageChart(report) {
+  const chart = $("usage-chart");
+  if (!chart) return;
+  chart.innerHTML = "";
+  const days = report && Array.isArray(report.by_day) ? report.by_day : [];
+  if (!days.length) return;
+  const max = Math.max(1, ...days.map((day) => Number(day.total_tokens) || 0));
+  const showEvery = days.length <= 14 ? 1 : 5;
+  days.forEach((day, index) => {
+    const value = Number(day.total_tokens) || 0;
+    const column = document.createElement("div");
+    column.className = "usage-bar";
+    const fill = document.createElement("div");
+    fill.className = "usage-bar-fill";
+    fill.style.height = value ? `${Math.max(3, (value / max) * 100)}%` : "0";
+    const label = document.createElement("span");
+    label.className = "usage-bar-date";
+    label.textContent = usageShortDate(day.date);
+    const showLabel =
+      showEvery === 1 ||
+      index === 0 ||
+      index === days.length - 1 ||
+      index % showEvery === 0;
+    label.hidden = !showLabel;
+    column.appendChild(fill);
+    column.appendChild(label);
+    column.title = t("usage.dayLabel", {
+      date: day.date,
+      tokens: formatTokenCount(value),
+    });
+    chart.appendChild(column);
+  });
+}
+
+function usageDetail(label, value) {
+  const item = document.createElement("span");
+  const name = document.createElement("b");
+  name.textContent = label;
+  item.appendChild(name);
+  item.appendChild(document.createTextNode(` ${value}`));
+  return item;
+}
+
+function renderUsageProviders(report) {
+  const grid = $("usage-providers");
+  if (!grid) return;
+  grid.innerHTML = "";
+  const rows =
+    report && Array.isArray(report.by_provider) ? report.by_provider : [];
+  rows.forEach((row) => {
+    const card = document.createElement("div");
+    card.className = "usage-provider-card";
+    const head = document.createElement("div");
+    head.className = "usage-provider-head";
+    const name = document.createElement("span");
+    name.className = "usage-provider-name";
+    name.textContent = row.provider_label || t("usage.unknownProvider");
+    const total = document.createElement("strong");
+    total.className = "usage-provider-total";
+    total.textContent = formatTokenCount(row.total_tokens);
+    head.append(name, total);
+    const detail = document.createElement("div");
+    detail.className = "usage-provider-detail";
+    detail.append(
+      usageDetail(t("usage.input"), formatTokenCount(row.input_tokens)),
+      usageDetail(t("usage.output"), formatTokenCount(row.output_tokens)),
+      usageDetail(
+        t("usage.reasoning"),
+        formatTokenCount(row.reasoning_tokens),
+      ),
+      usageDetail(t("usage.requests"), formatTokenCount(row.requests)),
+    );
+    card.append(head, detail);
+    grid.appendChild(card);
+  });
+}
+
+function usageTableCell(text, label, className = "") {
+  const cell = document.createElement("td");
+  cell.textContent = text;
+  cell.dataset.label = label;
+  if (className) cell.className = className;
+  return cell;
+}
+
+function renderUsageModels(report) {
+  const body = $("usage-models");
+  if (!body) return;
+  body.innerHTML = "";
+  const rows =
+    report && Array.isArray(report.by_model) ? report.by_model : [];
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.appendChild(
+      usageTableCell(
+        row.provider_label || t("usage.unknownProvider"),
+        t("usage.provider"),
+        "usage-provider-cell",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        row.model || t("usage.unknownModel"),
+        t("usage.model"),
+        "usage-model-cell",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.input_tokens),
+        t("usage.input"),
+        "usage-number",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.output_tokens),
+        t("usage.output"),
+        "usage-number",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.reasoning_tokens),
+        t("usage.reasoning"),
+        "usage-number",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.total_tokens),
+        t("usage.totalColumn"),
+        "usage-number usage-total-cell",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.requests),
+        t("usage.requests"),
+        "usage-number",
+      ),
+    );
+    body.appendChild(tr);
+  });
+}
+
+function renderUsage() {
+  const totals = (usageReport && usageReport.totals) || {};
+  $("usage-total").textContent = usageReport
+    ? formatTokenCount(totals.total_tokens)
+    : "–";
+  $("usage-input").textContent = usageReport
+    ? formatTokenCount(totals.input_tokens)
+    : "–";
+  $("usage-output").textContent = usageReport
+    ? formatTokenCount(totals.output_tokens)
+    : "–";
+  $("usage-reasoning").textContent = usageReport
+    ? formatTokenCount(totals.reasoning_tokens)
+    : "–";
+  $("usage-requests").textContent = usageReport
+    ? t("usage.requestSummary", {
+        count: formatTokenCount(totals.requests),
+      })
+    : "";
+  renderUsageChart(usageReport);
+  renderUsageProviders(usageReport);
+  renderUsageModels(usageReport);
+  const hasRows = Boolean(
+    usageReport &&
+      Array.isArray(usageReport.by_model) &&
+      usageReport.by_model.length,
+  );
+  document.querySelectorAll(".usage-section-title, .usage-table-wrap").forEach(
+    (element) => {
+      element.hidden = !hasRows;
+    },
+  );
+  $("usage-providers").hidden = !hasRows;
+  $("usage-empty").hidden = hasRows;
+}
+
+document.querySelectorAll("[data-usage-days]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const days = Number(button.dataset.usageDays);
+    if (!USAGE_RANGES.includes(days) || days === usageDays) return;
+    usageDays = days;
+    localStorage.setItem(USAGE_RANGE_STORAGE_KEY, String(days));
+    setUsageRangeButtons();
+    loadUsage();
+  });
+});
+setUsageRangeButtons();
+
 function collectSettingsBody() {
   return {
     agent_name: $("agent_name").value,
@@ -8446,6 +8760,7 @@ function applyTranslations() {
   // Status cells and entry labels are built from API data, so they have to be
   // rebuilt on a language switch as well.
   if (memoryLoaded) renderMemory();
+  if (usageLoaded) renderUsage();
   $("schedule-timezone").textContent =
     currentScheduleTimezone || t("schedule.loading");
   if (
