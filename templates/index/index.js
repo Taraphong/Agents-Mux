@@ -692,6 +692,31 @@ const I18N = {
     "settings.models.saveHint":
       "กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล",
     "settings.models.loadFailed": "โหลดรายการโมเดลไม่สำเร็จ",
+    "settings.group.usage": "สถิติการใช้งาน",
+    "settings.group.usageDesc":
+      "สรุป token ที่ใช้จริงจากทุกคำตอบของโมเดล แยกตามช่วงเวลา ค่าย และโมเดล",
+    "usage.title": "การใช้ Token",
+    "usage.hint":
+      "ตัวเลขมาจาก usage ที่ค่ายส่งกลับมาทุกครั้งที่โมเดลตอบ และเริ่มนับตั้งแต่เปิดใช้หน้านี้",
+    "usage.rangeAria": "เลือกช่วงเวลาของสถิติ",
+    "usage.range1": "1 วัน",
+    "usage.range7": "7 วัน",
+    "usage.range14": "14 วัน",
+    "usage.range30": "30 วัน",
+    "usage.chartAria": "กราฟการใช้ token รายวัน",
+    "usage.total": "รวมทั้งหมด",
+    "usage.input": "Input",
+    "usage.output": "Output",
+    "usage.reasoning": "Reasoning",
+    "usage.requests": "จำนวนครั้ง",
+    "usage.requestSummary": "{count} ครั้ง",
+    "usage.empty": "ยังไม่มีข้อมูลในช่วงเวลานี้",
+    "usage.note":
+      "Reasoning คือ token ที่โมเดลใช้คิด และบางค่ายนับรวมอยู่ใน Output แล้ว",
+    "usage.loadFailed": "โหลดสถิติการใช้งานไม่สำเร็จ: {error}",
+    "usage.unknownModel": "ไม่ทราบโมเดล",
+    "usage.unknownProvider": "ไม่ทราบค่าย",
+    "usage.dayLabel": "{date}: {tokens} tokens",
     "settings.group.memory": "ความจำ",
     "settings.group.memoryDesc":
       "คัดกรองความจำเบื้องหลังตอนเครื่องว่าง แล้วโปรโมตเฉพาะเรื่องที่ผ่านเกณฑ์ลง MEMORY.md",
@@ -1444,6 +1469,31 @@ const I18N = {
     "settings.models.saveHint":
       "Press Save settings to apply this list to the model picker",
     "settings.models.loadFailed": "Could not load the model list",
+    "settings.group.usage": "Usage",
+    "settings.group.usageDesc":
+      "Token totals from every model answer, broken down by period, provider and model",
+    "usage.title": "Token usage",
+    "usage.hint":
+      "Numbers come from the usage each provider sends back with every answer; counting starts when this page is first used.",
+    "usage.rangeAria": "Choose the reporting period",
+    "usage.range1": "1 day",
+    "usage.range7": "7 days",
+    "usage.range14": "14 days",
+    "usage.range30": "30 days",
+    "usage.chartAria": "Daily token usage chart",
+    "usage.total": "Total",
+    "usage.input": "Input",
+    "usage.output": "Output",
+    "usage.reasoning": "Reasoning",
+    "usage.requests": "Requests",
+    "usage.requestSummary": "{count} requests",
+    "usage.empty": "No usage in this period yet",
+    "usage.note":
+      "Reasoning tokens are the model's thinking budget; some providers already count them inside Output.",
+    "usage.loadFailed": "Could not load token usage: {error}",
+    "usage.unknownModel": "Unknown model",
+    "usage.unknownProvider": "Unknown provider",
+    "usage.dayLabel": "{date}: {tokens} tokens",
     "settings.group.memory": "Memory",
     "settings.group.memoryDesc":
       "Consolidate memory in the background when the machine is idle, and promote only the topics that pass the threshold into MEMORY.md",
@@ -3306,6 +3356,9 @@ document.querySelectorAll("nav button").forEach((button) =>
       loadSettings();
       loadAuthSessions();
       loadServerStatus();
+      // Reopening Settings keeps the last section; the usage panel refreshes
+      // its numbers instead of showing the snapshot from the previous visit.
+      if (activeSettingsSection === "usage") loadUsage();
     }
     if (button.dataset.view === "schedule") {
       loadSchedules();
@@ -3322,6 +3375,7 @@ document.querySelectorAll("nav button").forEach((button) =>
 const SETTINGS_SECTIONS = [
   "connection",
   "models",
+  "usage",
   "agent",
   "response",
   "integrations",
@@ -3375,6 +3429,11 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // The model panel reads the provider list, so it loads when opened.
     if (button.dataset.settingsSection === "models") {
       loadVisibleModels();
+    }
+    // The usage panel reads the ledger on every visit so the totals are
+    // current after a chat turn or a scheduled job.
+    if (button.dataset.settingsSection === "usage") {
+      loadUsage();
     }
   });
 });
@@ -6121,6 +6180,179 @@ function updateRanges() {
 }
 $("temperature").addEventListener("input", updateRanges);
 $("top_p").addEventListener("input", updateRanges);
+const USAGE_RANGE_STORAGE_KEY = "ai-web-usage-days";
+const USAGE_RANGES = [1, 7, 14, 30];
+let usageDays = (() => {
+  const saved = Number(localStorage.getItem(USAGE_RANGE_STORAGE_KEY));
+  return USAGE_RANGES.includes(saved) ? saved : 7;
+})();
+let usageReport = null;
+let usageLoaded = false;
+let usageRequestId = 0;
+
+function formatTokenCount(value) {
+  const count = Number(value) || 0;
+  return count.toLocaleString(currentLanguage === "th" ? "th-TH" : "en-US");
+}
+
+function setUsageRangeButtons() {
+  document.querySelectorAll("[data-usage-days]").forEach((button) => {
+    const active = Number(button.dataset.usageDays) === usageDays;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+async function loadUsage() {
+  const requestId = ++usageRequestId;
+  try {
+    const response = await fetch(`/api/usage?days=${usageDays}`);
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json();
+    // A slower answer for an older range must not replace the range the user
+    // picked afterwards.
+    if (requestId !== usageRequestId) return;
+    usageReport = data;
+    usageLoaded = true;
+    renderUsage();
+  } catch (error) {
+    if (requestId !== usageRequestId) return;
+    usageLoaded = false;
+    usageReport = null;
+    renderUsage();
+    showNotice(t("usage.loadFailed", { error: error.message }), true);
+  }
+}
+
+function usageShortDate(date) {
+  const parsed = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return date.slice(5);
+  return parsed.toLocaleDateString(
+    currentLanguage === "th" ? "th-TH" : "en-US",
+    { month: "numeric", day: "numeric" },
+  );
+}
+
+function renderUsageChart(report) {
+  const chart = $("usage-chart");
+  if (!chart) return;
+  chart.innerHTML = "";
+  const days = report && Array.isArray(report.by_day) ? report.by_day : [];
+  if (!days.length) return;
+  const max = Math.max(1, ...days.map((day) => Number(day.total_tokens) || 0));
+  const showEvery = days.length <= 14 ? 1 : 5;
+  days.forEach((day, index) => {
+    const value = Number(day.total_tokens) || 0;
+    const column = document.createElement("div");
+    column.className = "usage-bar";
+    const fill = document.createElement("div");
+    fill.className = "usage-bar-fill";
+    fill.style.height = value ? `${Math.max(3, (value / max) * 100)}%` : "0";
+    const label = document.createElement("span");
+    label.className = "usage-bar-date";
+    label.textContent = usageShortDate(day.date);
+    const showLabel =
+      showEvery === 1 ||
+      index === 0 ||
+      index === days.length - 1 ||
+      index % showEvery === 0;
+    label.hidden = !showLabel;
+    column.appendChild(fill);
+    column.appendChild(label);
+    column.title = t("usage.dayLabel", {
+      date: day.date,
+      tokens: formatTokenCount(value),
+    });
+    chart.appendChild(column);
+  });
+}
+
+function usageDetail(label, value) {
+  const item = document.createElement("span");
+  const name = document.createElement("b");
+  name.textContent = label;
+  item.appendChild(name);
+  item.appendChild(document.createTextNode(` ${value}`));
+  return item;
+}
+
+function renderUsageModels(report) {
+  const list = $("usage-models");
+  if (!list) return;
+  list.innerHTML = "";
+  const rows =
+    report && Array.isArray(report.by_model) ? report.by_model : [];
+  const empty = $("usage-empty");
+  if (empty) empty.hidden = rows.length > 0;
+  rows.forEach((row) => {
+    const item = document.createElement("div");
+    item.className = "usage-model-row";
+    const main = document.createElement("div");
+    main.className = "usage-model-main";
+    const provider = document.createElement("span");
+    provider.className = "usage-model-provider";
+    provider.textContent = row.provider_label || t("usage.unknownProvider");
+    const model = document.createElement("span");
+    model.className = "usage-model-name";
+    model.textContent = row.model || t("usage.unknownModel");
+    const total = document.createElement("span");
+    total.className = "usage-model-total";
+    total.textContent = formatTokenCount(row.total_tokens);
+    main.append(provider, model, total);
+    const detail = document.createElement("div");
+    detail.className = "usage-model-detail";
+    detail.append(
+      usageDetail(t("usage.input"), formatTokenCount(row.input_tokens)),
+      usageDetail(t("usage.output"), formatTokenCount(row.output_tokens)),
+      usageDetail(
+        t("usage.reasoning"),
+        formatTokenCount(row.reasoning_tokens),
+      ),
+      usageDetail(
+        t("usage.requests"),
+        formatTokenCount(row.requests),
+      ),
+    );
+    item.append(main, detail);
+    list.appendChild(item);
+  });
+}
+
+function renderUsage() {
+  const totals = (usageReport && usageReport.totals) || {};
+  $("usage-total").textContent = usageReport
+    ? formatTokenCount(totals.total_tokens)
+    : "–";
+  $("usage-input").textContent = usageReport
+    ? formatTokenCount(totals.input_tokens)
+    : "–";
+  $("usage-output").textContent = usageReport
+    ? formatTokenCount(totals.output_tokens)
+    : "–";
+  $("usage-reasoning").textContent = usageReport
+    ? formatTokenCount(totals.reasoning_tokens)
+    : "–";
+  $("usage-requests").textContent = usageReport
+    ? t("usage.requestSummary", {
+        count: formatTokenCount(totals.requests),
+      })
+    : "";
+  renderUsageChart(usageReport);
+  renderUsageModels(usageReport);
+}
+
+document.querySelectorAll("[data-usage-days]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const days = Number(button.dataset.usageDays);
+    if (!USAGE_RANGES.includes(days) || days === usageDays) return;
+    usageDays = days;
+    localStorage.setItem(USAGE_RANGE_STORAGE_KEY, String(days));
+    setUsageRangeButtons();
+    loadUsage();
+  });
+});
+setUsageRangeButtons();
+
 function collectSettingsBody() {
   return {
     agent_name: $("agent_name").value,
@@ -8078,6 +8310,7 @@ function applyTranslations() {
   // Status cells and entry labels are built from API data, so they have to be
   // rebuilt on a language switch as well.
   if (memoryLoaded) renderMemory();
+  if (usageLoaded) renderUsage();
   $("schedule-timezone").textContent =
     currentScheduleTimezone || t("schedule.loading");
   if (

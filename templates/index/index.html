@@ -508,6 +508,17 @@
                 <button
                   type="button"
                   role="tab"
+                  id="settings-tab-usage"
+                  aria-controls="settings-panel-usage"
+                  aria-selected="false"
+                  data-settings-section="usage"
+                  data-i18n="settings.group.usage"
+                >
+                  สถิติการใช้งาน
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   id="settings-tab-agent"
                   aria-controls="settings-panel-agent"
                   aria-selected="false"
@@ -894,6 +905,107 @@
                       data-i18n="settings.models.saveHint"
                       >กดบันทึกการตั้งค่าเพื่อใช้รายการนี้กับช่องเลือกโมเดล</small
                     >
+                  </div>
+                </div>
+                <div
+                  class="settings-panel"
+                  id="settings-panel-usage"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-usage"
+                  data-settings-panel="usage"
+                >
+                  <div class="settings-panel-head">
+                    <h2 data-i18n="settings.group.usage">สถิติการใช้งาน</h2>
+                    <p class="hint" data-i18n="settings.group.usageDesc">
+                      สรุป token ที่ใช้จริงจากทุกคำตอบของโมเดล แยกตามช่วงเวลา
+                      ค่าย และโมเดล
+                    </p>
+                  </div>
+                  <div class="card usage-card">
+                    <div class="card-head">
+                      <h2 data-i18n="usage.title">การใช้ Token</h2>
+                      <div
+                        class="usage-range"
+                        role="group"
+                        data-i18n-aria-label="usage.rangeAria"
+                      >
+                        <button
+                          type="button"
+                          class="secondary usage-range-button"
+                          data-usage-days="1"
+                          data-i18n="usage.range1"
+                        >
+                          1 วัน
+                        </button>
+                        <button
+                          type="button"
+                          class="secondary usage-range-button active"
+                          data-usage-days="7"
+                          data-i18n="usage.range7"
+                        >
+                          7 วัน
+                        </button>
+                        <button
+                          type="button"
+                          class="secondary usage-range-button"
+                          data-usage-days="14"
+                          data-i18n="usage.range14"
+                        >
+                          14 วัน
+                        </button>
+                        <button
+                          type="button"
+                          class="secondary usage-range-button"
+                          data-usage-days="30"
+                          data-i18n="usage.range30"
+                        >
+                          30 วัน
+                        </button>
+                      </div>
+                    </div>
+                    <p class="hint" data-i18n="usage.hint">
+                      ตัวเลขมาจาก usage ที่ค่ายส่งกลับมาทุกครั้งที่โมเดลตอบ
+                      และเริ่มนับตั้งแต่เปิดใช้หน้านี้
+                    </p>
+                    <div class="usage-stats">
+                      <div class="usage-stat usage-stat-total">
+                        <span data-i18n="usage.total">รวมทั้งหมด</span>
+                        <strong id="usage-total">–</strong>
+                        <small id="usage-requests"></small>
+                      </div>
+                      <div class="usage-stat">
+                        <span data-i18n="usage.input">Input</span>
+                        <strong id="usage-input">–</strong>
+                      </div>
+                      <div class="usage-stat">
+                        <span data-i18n="usage.output">Output</span>
+                        <strong id="usage-output">–</strong>
+                      </div>
+                      <div class="usage-stat">
+                        <span data-i18n="usage.reasoning">Reasoning</span>
+                        <strong id="usage-reasoning">–</strong>
+                      </div>
+                    </div>
+                    <div
+                      class="usage-chart"
+                      id="usage-chart"
+                      role="img"
+                      data-i18n-aria-label="usage.chartAria"
+                      aria-label="กราฟการใช้ token รายวัน"
+                    ></div>
+                    <div class="usage-models" id="usage-models"></div>
+                    <p
+                      class="hint usage-empty"
+                      id="usage-empty"
+                      data-i18n="usage.empty"
+                      hidden
+                    >
+                      ยังไม่มีข้อมูลในช่วงเวลานี้
+                    </p>
+                    <p class="hint usage-note" data-i18n="usage.note">
+                      Reasoning คือ token ที่โมเดลใช้คิด และบางค่ายนับรวมอยู่ใน
+                      Output แล้ว
+                    </p>
                   </div>
                 </div>
                 <div
