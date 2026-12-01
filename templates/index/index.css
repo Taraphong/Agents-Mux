@@ -649,6 +649,38 @@ body.light-theme .message-attachment-code {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* The choices the AI offers when it is unsure; the composer stays usable for
+   an answer that is not in the list. */
+.question-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.question-option {
+  flex: 0 1 auto;
+  padding: 7px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--glass-4);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.question-option:hover:not(:disabled) {
+  border-color: var(--text);
+}
+.question-option:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.question-hint {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
 .user {
   background: #3554c7;
   margin-left: auto;
