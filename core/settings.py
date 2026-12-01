@@ -56,6 +56,10 @@ DEFAULT_SETTINGS = {
     ],
     "machine_access": True,
     "custom_api_keys": {},
+    # Agent harness controls: how many tool-calling rounds a turn may run and
+    # how long a single tool call may block before the turn reports it.
+    "agent_max_rounds": 6,
+    "agent_tool_timeout": 30,
 }
 PROVIDERS = ("openai", "gemini", "anthropic", "hf", "or", "groq")
 PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic", "hf": "Hugging Face", "or": "OpenRouter", "groq": "Groq"}

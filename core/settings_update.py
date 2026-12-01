@@ -69,6 +69,8 @@ ALLOWED_SETTING_KEYS = {
     "discord_allowed_users",
     "discord_allowed_channels",
     "machine_access",
+    "agent_max_rounds",
+    "agent_tool_timeout",
 }
 # Settings that hold a credential. The page writes them; the agent only reads a
 # masked report.

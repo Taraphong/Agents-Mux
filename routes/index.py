@@ -1792,7 +1792,9 @@ def chat():
             fallback_used = fallback_model
         repaired = False
         turn_broke = False
-        for _ in range(6):
+        max_rounds = int(settings.get("agent_max_rounds", 6))
+        max_rounds = max(1, min(max_rounds, 50))
+        for _ in range(max_rounds):
             # Native function calls come from reply.tool_calls (set by the
             # provider). If the provider doesn't support structured tool calls,
             # tool_calls is None and we fall through to the text-based
