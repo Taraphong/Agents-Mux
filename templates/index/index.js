@@ -546,6 +546,7 @@ const I18N = {
     "tool.resultChip": "ใช้ {name} แล้ว",
     "tool.resultChipUnknown": "เครื่องมือของ Agent",
     "tool.resultDetails": "ดูผลลัพธ์เครื่องมือ",
+    "tool.questionHint": "เลือกคำตอบด้านบน หรือพิมพ์คำตอบอื่นในช่องข้อความ",
     "attachment.tooLarge": "ไฟล์ใหญ่เกิน {size} MB",
     "attachment.readFailed": "อ่านไฟล์ไม่สำเร็จ",
     "attachment.metadataOnly":
@@ -1297,6 +1298,8 @@ const I18N = {
     "tool.resultChip": "Used {name}",
     "tool.resultChipUnknown": "an agent tool",
     "tool.resultDetails": "Show the tool output",
+    "tool.questionHint":
+      "Pick one of the choices above, or type your own answer in the message box",
     "attachment.tooLarge": "File is larger than {size} MB",
     "attachment.readFailed": "Could not read the file",
     "attachment.metadataOnly":
@@ -1695,6 +1698,9 @@ let pendingSkill = null;
 // Set right before submitting an approved tool result, so the saved turn can be
 // marked as machine output instead of guessing from its first words.
 let pendingToolResult = null;
+// Set right before submitting a picked ask_user choice, so the turn the model
+// reads is the answer to its question rather than a new request.
+let pendingQuestionAnswer = false;
 let chatBusy = false;
 let chatSessionToken = 0;
 let slashMatches = [];
@@ -2903,6 +2909,9 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     skill.textContent = `🧩 ${meta.skill}`;
     el.appendChild(skill);
   }
+  if (role === "assistant" && meta?.question_request) {
+    el.appendChild(renderQuestionCard(meta));
+  }
   const approvalRunning = Boolean(meta?.approval_running);
   if (
     role === "assistant" &&
@@ -3238,6 +3247,48 @@ async function approveToolRequest(event) {
         : t("tool.retry", { message: error.message });
     if (error.fatal) clearApprovalState(meta, targetConversationId);
   }
+}
+function renderQuestionCard(meta) {
+  const card = document.createElement("div");
+  card.className = "question-card";
+  (meta.question_request.options || []).forEach((option) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "question-option";
+    button.textContent = option;
+    button.addEventListener("click", () => answerQuestion(meta, card, String(option)));
+    card.appendChild(button);
+  });
+  // The composer still works, so a choice the AI did not think of stays open.
+  const hint = document.createElement("small");
+  hint.className = "question-hint";
+  hint.textContent = t("tool.questionHint");
+  card.appendChild(hint);
+  return card;
+}
+async function answerQuestion(meta, card, answer) {
+  // The answer bubble shows the pick, so the card goes as soon as one is made.
+  card.remove();
+  // A question is answered once: drop it from the message and the saved copy so
+  // a reload or reopening the conversation cannot offer it again.
+  meta.question_request = null;
+  const sourceConversation = conversationId;
+  if (meta.message_id && sourceConversation) {
+    await clearStoredApproval(sourceConversation, meta.message_id);
+  }
+  if (chatBusy) {
+    // Another turn is still running: keep the answer in the composer so it is
+    // not lost, and remember that the next send carries it.
+    $("input").value = answer;
+    resizeInput();
+    updateSendState();
+    pendingQuestionAnswer = true;
+    return;
+  }
+  // Another conversation was opened while the saved copy was cleared.
+  if (sourceConversation !== conversationId) return;
+  pendingQuestionAnswer = true;
+  await sendChatMessage(answer);
 }
 document.querySelectorAll("nav button").forEach((button) =>
   button.addEventListener("click", () => {
@@ -4263,6 +4314,8 @@ async function sendChatMessage(
 ) {
   const toolResult = pendingToolResult;
   pendingToolResult = null;
+  const questionAnswer = pendingQuestionAnswer;
+  pendingQuestionAnswer = false;
   const blockedAttachment = attachmentProviderUnsupported();
   if (blockedAttachment) {
     showNotice(
@@ -4318,6 +4371,7 @@ async function sendChatMessage(
     userMessage.tool_result = true;
     userMessage.tool_name = toolResult.name || "";
   }
+  if (questionAnswer) userMessage.question_answer = true;
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
@@ -4374,6 +4428,7 @@ async function sendChatMessage(
       reasoning: data.reasoning,
       model: data.model,
       tool_request: data.tool_request,
+      question_request: data.question_request,
       approval_id: data.approval_id,
       approval_expires_at: data.approval_expires_at,
       fallback_used: data.fallback_used,

@@ -107,6 +107,7 @@ Call format: <tool_call>{"name":"read_file","arguments":{"path":"/etc/hostname"}
 Run a shell command: <tool_call>{"name":"run_command","arguments":{"command":"curl -s https://example.org"}}</tool_call> and write a file: <tool_call>{"name":"write_file","arguments":{"path":"notes.md","content":"..."}}</tool_call>
 Every call is one JSON object with a "name" and an "arguments" object, and the block must end with </tool_call>. A bare {"command":"..."} is not a tool call.
 Use write_file to write files, run_command (the older name execute_command also works) to run commands, and list_files/read_file to explore the machine.
+When you are unsure about a decision only the user can make (a preference, which option or file to use, a missing detail with a few plausible answers), ask them with the ask_user tool instead of guessing: <tool_call>{"name":"ask_user","arguments":{"question":"Which provider should I use?","options":["OpenAI","Gemini"]}}</tool_call>. It shows the question with 2 to 8 short choices and pauses the turn; the user's pick comes back as a tool result. Use it only for a real decision, never for something they already answered, and never in a scheduled job or a Discord reply (nobody is there to pick): state the assumption instead.
 Known API keys and private keys in the results are redacted automatically.
 To create or improve a skill, use the create_skill tool; writes are limited to the skills folder. A skill is a folder that follows the Agent Skills layout (build only the optional folders the skill really needs):
 <name>/
