@@ -8,6 +8,7 @@ siblings. It logs through core.log directly; prompt assembly lives in
 
 import base64
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -943,24 +944,60 @@ def attachment_payload(value: Any) -> dict[str, str] | None:
 
 
 def clean_messages(messages: list[dict[str, Any]], settings: dict[str, Any]) -> list[dict[str, Any]]:
-    """Keep text and validated inline attachments, then prepend the system prompt."""
+    """Keep text and validated inline attachments, then prepend the system prompt.
+
+    Preserves native tool_calls and tool_call_id fields so function-calling
+    turns survive the cleaning step and reach the provider.
+    """
     result: list[dict[str, Any]] = [{"role": "system", "content": settings.get("system_prompt", "")}] if settings.get("system_prompt") else []
     for item in messages:
         content = item.get("content", "")
         attachment = attachment_payload(item.get("attachment"))
         if attachment:
-            result.append({"role": item.get("role", "user"), "content": content, "attachment": attachment})
-            continue
-        legacy = item.get("attachment")
-        if isinstance(legacy, dict) and legacy.get("name") and legacy.get("content"):
-            content = f"{content}\n\n[Attachment: {legacy['name']}]\n```\n{legacy['content']}\n```"
-        result.append({"role": item.get("role", "user"), "content": content})
+            entry: dict[str, Any] = {"role": item.get("role", "user"), "content": content, "attachment": attachment}
+        else:
+            legacy = item.get("attachment")
+            if isinstance(legacy, dict) and legacy.get("name") and legacy.get("content"):
+                content = f"{content}\n\n[Attachment: {legacy['name']}]\n```\n{legacy['content']}\n```"
+            entry = {"role": item.get("role", "user"), "content": content}
+        if isinstance(item.get("tool_calls"), list):
+            entry["tool_calls"] = item["tool_calls"]
+        if item.get("tool_call_id"):
+            entry["tool_call_id"] = item["tool_call_id"]
+        result.append(entry)
     return result
 
 
 def gemini_parts(message: dict[str, Any]) -> list[dict[str, Any]]:
-    """Build Gemini content parts, sending binary attachments inline."""
+    """Build Gemini content parts, sending binary attachments inline.
+
+    Handles assistant messages with native function calls (functionCall parts)
+    and tool result messages (functionResponse parts).
+    """
     parts: list[dict[str, Any]] = []
+    role = str(message.get("role", "user"))
+    if role == "assistant" and isinstance(message.get("tool_calls"), list):
+        text = str(message.get("content") or "")
+        if text:
+            parts.append({"text": text})
+        for tc in message["tool_calls"]:
+            parts.append({
+                "functionCall": {
+                    "name": tc.get("name", ""),
+                    "args": tc.get("arguments", {}),
+                }
+            })
+        return parts or [{"text": ""}]
+    if role == "tool":
+        name = str(message.get("tool_call_name", "") or message.get("name", ""))
+        result = str(message.get("content") or "")
+        parts.append({
+            "functionResponse": {
+                "name": name,
+                "response": {"result": result},
+            }
+        })
+        return parts
     text = str(message.get("content") or "")
     attachment = message.get("attachment")
     if text:
@@ -985,6 +1022,40 @@ def openai_content(message: dict[str, Any]) -> Any:
     return text
 
 
+def openai_message(message: dict[str, Any]) -> dict[str, Any]:
+    """Serialize one message for an OpenAI-compatible chat/completions request.
+
+    Handles plain text messages, assistant messages that carry native
+    tool_calls, and tool result messages (role "tool"). The content of an
+    assistant message with tool_calls is null; tool results carry
+    ``tool_call_id`` so the provider can match them to the call.
+    """
+    role = str(message.get("role", "user"))
+    if role == "assistant" and isinstance(message.get("tool_calls"), list):
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": tc.get("id", ""),
+                    "type": "function",
+                    "function": {
+                        "name": tc.get("name", ""),
+                        "arguments": json.dumps(tc.get("arguments", {}), ensure_ascii=False),
+                    },
+                }
+                for tc in message["tool_calls"]
+            ],
+        }
+    if role == "tool":
+        return {
+            "role": "tool",
+            "tool_call_id": str(message.get("tool_call_id", "")),
+            "content": str(message.get("content") or ""),
+        }
+    return {"role": role, "content": openai_content(message)}
+
+
 def anthropic_content(message: dict[str, Any]) -> Any:
     """Map an attachment to an Anthropic image/document block."""
     attachment = message.get("attachment")
@@ -1002,6 +1073,41 @@ def anthropic_content(message: dict[str, Any]) -> Any:
     if text:
         blocks.append({"type": "text", "text": text})
     return blocks
+
+
+def anthropic_message(message: dict[str, Any]) -> dict[str, Any]:
+    """Serialize one message for an Anthropic messages request.
+
+    Anthropic uses content blocks instead of plain strings. Tool calls become
+    ``tool_use`` blocks, and tool results are user messages with ``tool_result``
+    blocks.
+    """
+    role = str(message.get("role", "user"))
+    if role == "assistant" and isinstance(message.get("tool_calls"), list):
+        blocks: list[dict[str, Any]] = []
+        text = str(message.get("content") or "")
+        if text:
+            blocks.append({"type": "text", "text": text})
+        for tc in message["tool_calls"]:
+            blocks.append({
+                "type": "tool_use",
+                "id": tc.get("id", ""),
+                "name": tc.get("name", ""),
+                "input": tc.get("arguments", {}),
+            })
+        return {"role": "assistant", "content": blocks}
+    if role == "tool":
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": str(message.get("tool_call_id", "")),
+                    "content": str(message.get("content") or ""),
+                }
+            ],
+        }
+    return {"role": role, "content": anthropic_content(message)}
 
 
 # Finish reasons that mean the provider stopped before the reply was complete.
@@ -1152,11 +1258,16 @@ class ProviderReply:
     answer and puts the model's thinking in a collapsible block above it. An
     endpoint without thinking support, or a reasoning model that never returns
     its thoughts (the native OpenAI API), leaves it empty.
+
+    ``tool_calls`` holds native function-call requests from the provider when
+    function calling is supported (OpenAI-compatible, Anthropic, Gemini).
+    Each entry is {"id": str, "name": str, "arguments": dict}.
     """
 
     text: str
     usage: dict[str, Any] | None = None
     reasoning: str = ""
+    tool_calls: list[dict[str, Any]] | None = None
 
 
 def join_reasoning(parts: Iterable[Any]) -> str:
@@ -1212,7 +1323,11 @@ def anthropic_reasoning(blocks: list[Any]) -> str:
     )
 
 
-def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
+def call_openai(
+    messages: list[dict[str, Any]],
+    settings: dict[str, Any],
+    tools: list[dict[str, Any]] | None = None,
+) -> ProviderReply:
     """Send one chat completion request to an OpenAI-compatible endpoint."""
     key = get_api_key(settings["provider"], settings)
     base_url = get_base_url(settings["provider"], settings)
@@ -1228,8 +1343,11 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
     reasoning_model = is_openai_reasoning_model(settings["provider"], model)
     payload: dict[str, Any] = {
         "model": model,
-        "messages": [{"role": item.get("role", "user"), "content": openai_content(item)} for item in messages],
+        "messages": [openai_message(item) for item in messages],
     }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "required"
     if reasoning_model and normalize_provider(settings["provider"]) == "openai":
         # Only the native OpenAI endpoint renamed the output cap to
         # max_completion_tokens; OpenAI-compatible routers still expect
@@ -1265,7 +1383,31 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
     message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
     content = message.get("content")
     finish_reason = str(choice.get("finish_reason") or "")
-    if not str(content or "").strip():
+    # Native function calls: OpenAI returns them in message.tool_calls.
+    raw_tool_calls = message.get("tool_calls")
+    tool_calls: list[dict[str, Any]] | None = None
+    if isinstance(raw_tool_calls, list):
+        tool_calls = []
+        for tc in raw_tool_calls:
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function")
+            if not isinstance(fn, dict):
+                continue
+            name = fn.get("name")
+            arguments_raw = fn.get("arguments", "{}")
+            if isinstance(arguments_raw, str):
+                try:
+                    arguments = json.loads(arguments_raw)
+                except json.JSONDecodeError:
+                    arguments = {}
+            elif isinstance(arguments_raw, dict):
+                arguments = arguments_raw
+            else:
+                arguments = {}
+            if name:
+                tool_calls.append({"id": tc.get("id", ""), "name": name, "arguments": arguments})
+    if not str(content or "").strip() and not tool_calls:
         # A reasoning model can spend its whole output budget before it writes
         # text; a blank bubble would look like the app silently failed.
         raise ProviderEmptyResponse(
@@ -1274,7 +1416,7 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
         )
     raw_usage = data.get("usage")
     return ProviderReply(
-        text=content,
+        text=content or "",
         usage=usage_with_finish_reason(
             with_reasoning_tokens(
                 normalize_usage(raw_usage, "prompt_tokens", "completion_tokens", "total_tokens"),
@@ -1287,10 +1429,15 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
             finish_reason,
         ),
         reasoning=openai_reasoning(message),
+        tool_calls=tool_calls,
     )
 
 
-def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
+def call_gemini(
+    messages: list[dict[str, Any]],
+    settings: dict[str, Any],
+    tools: list[dict[str, Any]] | None = None,
+) -> ProviderReply:
     """Send one generateContent request to Gemini with thinking options."""
     key = get_api_key("gemini", settings)
     if not key:
@@ -1325,7 +1472,21 @@ def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
             generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level, "includeThoughts": True}
     request_url = f"{get_base_url('gemini', settings)}/models/{model}:generateContent"
     ensure_secure_model_endpoint(request_url)
-    request_payload = {"contents": contents, "generationConfig": generation_config}
+    request_payload: dict[str, Any] = {"contents": contents, "generationConfig": generation_config}
+    if tools:
+        request_payload["tools"] = [
+            {
+                "functionDeclarations": [
+                    {
+                        "name": t["name"],
+                        "description": t.get("description", ""),
+                        "parameters": t.get("parameters", {"type": "object", "properties": {}}),
+                    }
+                    for t in tools
+                ]
+            }
+        ]
+        request_payload["toolConfig"] = {"functionCallingConfig": {"mode": "required"}}
     system_instruction = next((message["content"] for message in messages if message["role"] == "system"), "")
     if system_instruction:
         request_payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
@@ -1352,7 +1513,27 @@ def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
     # complete reply can arrive split across several parts: join all of them
     # instead of keeping only the first fragment.
     text = gemini_text_parts(content_parts)
-    if not text:
+    # Native function calls: Gemini returns them as functionCall parts.
+    tool_calls: list[dict[str, Any]] | None = None
+    raw_func_calls = [
+        part for part in content_parts
+        if isinstance(part, dict) and part.get("functionCall")
+    ]
+    if raw_func_calls:
+        tool_calls = []
+        for part in raw_func_calls:
+            fc = part.get("functionCall", {})
+            if not isinstance(fc, dict):
+                continue
+            name = fc.get("name")
+            args = fc.get("args", {})
+            if isinstance(name, str) and name:
+                tool_calls.append({
+                    "id": f"call_{name}_{abs(hash(str(fc))) % 1000000}",
+                    "name": name,
+                    "arguments": args if isinstance(args, dict) else {},
+                })
+    if not text and not tool_calls:
         finish_reason = str(candidate.get("finishReason") or "unknown")
         raise ProviderEmptyResponse(
             f"Gemini response contained no text (finishReason={finish_reason})",
@@ -1368,6 +1549,7 @@ def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
             candidate.get("finishReason"),
         ),
         reasoning=gemini_thought_text(content_parts),
+        tool_calls=tool_calls,
     )
 
 
@@ -1397,7 +1579,11 @@ def anthropic_thinking_supported(model: str) -> bool:
     return version is not None and (3, 7) <= version < (4, 7)
 
 
-def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
+def call_anthropic(
+    messages: list[dict[str, Any]],
+    settings: dict[str, Any],
+    tools: list[dict[str, Any]] | None = None,
+) -> ProviderReply:
     """Send one messages request to Anthropic with the configured settings."""
     key = get_api_key("anthropic", settings)
     if not key:
@@ -1406,14 +1592,20 @@ def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> 
     payload: dict[str, Any] = {
         "model": settings["model"],
         "system": system,
-        "messages": [
-            {"role": item.get("role", "user"), "content": anthropic_content(item)}
-            for item in messages
-            if item.get("role") != "system"
-        ],
+        "messages": [anthropic_message(item) for item in messages if item.get("role") != "system"],
         "max_tokens": settings["max_tokens"],
         "temperature": settings["temperature"],
     }
+    if tools:
+        payload["tools"] = [
+            {
+                "name": t["name"],
+                "description": t.get("description", ""),
+                "input_schema": t.get("parameters", {"type": "object", "properties": {}}),
+            }
+            for t in tools
+        ]
+        payload["tool_choice"] = {"type": "required"}
     thinking_level = settings.get("thinking_level", "off")
     if thinking_level in {"low", "medium", "high"}:
         if anthropic_adaptive_thinking_supported(settings["model"]):
@@ -1446,12 +1638,30 @@ def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> 
     # With thinking enabled the first content block is a thinking block, so
     # keep every text block (not content[0]) and join them: one answer can be
     # split across several blocks.
+    content_blocks = data.get("content", [])
     text = "".join(
         str(block.get("text") or "")
-        for block in data.get("content", [])
+        for block in content_blocks
         if isinstance(block, dict) and block.get("type") == "text"
     )
-    if not text:
+    # Native function calls: Anthropic returns them as tool_use content blocks.
+    tool_calls: list[dict[str, Any]] | None = None
+    raw_tool_uses = [
+        block for block in content_blocks
+        if isinstance(block, dict) and block.get("type") == "tool_use"
+    ]
+    if raw_tool_uses:
+        tool_calls = []
+        for block in raw_tool_uses:
+            name = block.get("name")
+            input_data = block.get("input", {})
+            if isinstance(name, str) and name:
+                tool_calls.append({
+                    "id": block.get("id", ""),
+                    "name": name,
+                    "arguments": input_data if isinstance(input_data, dict) else {},
+                })
+    if not text and not tool_calls:
         # An end_turn response with no text block is valid for the API but
         # useless here: returning an empty string would surface a blank reply.
         stop_reason = str(data.get("stop_reason") or "unknown")
@@ -1465,7 +1675,8 @@ def call_anthropic(messages: list[dict[str, Any]], settings: dict[str, Any]) -> 
             normalize_usage(usage, "input_tokens", "output_tokens", None),
             data.get("stop_reason"),
         ),
-        reasoning=anthropic_reasoning(data.get("content", [])),
+        reasoning=anthropic_reasoning(content_blocks),
+        tool_calls=tool_calls,
     )
 # A timeout or a dropped connection means the provider or the network failed,
 # not the app: retry once and let the caller report it as such.
@@ -1476,7 +1687,11 @@ PROVIDER_NETWORK_ERRORS = (
 )
 
 
-def call_provider_reply(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
+def call_provider_reply(
+    messages: list[dict[str, Any]],
+    settings: dict[str, Any],
+    tools: list[dict[str, Any]] | None = None,
+) -> ProviderReply:
     """Dispatch one chat turn, retrying once when the provider is unreachable.
 
     Every successful answer also goes into the local usage ledger, so the
@@ -1488,11 +1703,11 @@ def call_provider_reply(messages: list[dict[str, Any]], settings: dict[str, Any]
     for attempt in range(2):
         try:
             if provider == "gemini":
-                reply = call_gemini(messages, settings)
+                reply = call_gemini(messages, settings, tools)
             elif provider == "anthropic":
-                reply = call_anthropic(messages, settings)
+                reply = call_anthropic(messages, settings, tools)
             else:
-                reply = call_openai(messages, settings)
+                reply = call_openai(messages, settings, tools)
             break
         except PROVIDER_NETWORK_ERRORS as exc:
             if attempt:

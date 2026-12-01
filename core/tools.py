@@ -272,6 +272,164 @@ SAFE_GIT_OPTIONS = {
 SAFE_LS_OPTIONS = {"-a", "-l", "-la", "-al", "-lh", "-lah", "-R", "-t", "-r", "-1", "-h"}
 
 
+# OpenAI-compatible tool definitions for native function calling. Each entry
+# mirrors the arguments that run_local_tool() accepts, so the model can call
+# tools with structured parameters instead of the text-based  protocol.
+TOOL_DEFINITIONS: list[dict[str, Any]] = [
+    {
+        "name": "read_file",
+        "description": "อ่านเนื้อหาของไฟล์ข้อความ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน (workspace)",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "เส้นทางไฟล์ที่ต้องการอ่าน"},
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "write_file",
+        "description": "เขียนข้อความลงไฟล์ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "เส้นทางไฟล์ที่ต้องการเขียน"},
+                "content": {"type": "string", "description": "เนื้อหาที่จะเขียนลงไป"},
+            },
+            "required": ["path", "content"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "run_command",
+        "description": "รันคำสั่ง shell บนเครื่อง ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "คำสั่ง shell ที่ต้องการรัน"},
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_files",
+        "description": "แสดงรายการไฟล์ในโฟลเดอร์ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "เส้นทางโฟลเดอร์ (ค่าเริ่มต้นคือโฟลเดอร์ปัจจุบัน)"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "create_skill",
+        "description": "สร้างหรือปรับปรุง skill (โฟลเดอร์ที่มี SKILL.md และไฟล์เสริม) ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "ชื่อ skill"},
+                "description": {"type": "string", "description": "อธิบายว่า skill ทำอะไรและควรใช้เมื่อไร"},
+                "content": {"type": "string", "description": "เนื้อหา SKILL.md"},
+                "files": {"type": "object", "description": "ไฟล์เพิ่มเติม เช่น {'scripts/fetch.py': '...'}"},
+            },
+            "required": ["name", "description", "content"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "create_schedule",
+        "description": "สร้างงานกำหนดการ (cron job) ให้รันเป็นระยะ ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "ชื่องาน"},
+                "schedule": {"type": "string", "description": "ตาราง cron 5 ฟิลด์"},
+                "prompt": {"type": "string", "description": "คำสั่งที่ให้รัน"},
+                "model": {"type": "string", "description": "โมเดลที่ใช้ (ตัวเลือก)"},
+                "discord_channel_id": {"type": "string", "description": "ไอดีห้อง Discord (ตัวเลือก)"},
+                "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
+            },
+            "required": ["name", "schedule", "prompt"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_schedules",
+        "description": "แสดงรายการงานกำหนดการทั้งหมด",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "update_schedule",
+        "description": "แก้ไขงานกำหนดการที่มีอยู่แล้ว ต้องระบุ job_id ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "ไอดีของงานที่ต้องการแก้ไข"},
+                "schedule": {"type": "string", "description": "ตาราง cron ใหม่ (ตัวเลือก)"},
+                "name": {"type": "string", "description": "ชื่อใหม่ (ตัวเลือก)"},
+                "prompt": {"type": "string", "description": "คำสั่งใหม่ (ตัวเลือก)"},
+                "model": {"type": "string", "description": "โมเดลใหม่ (ตัวเลือก)"},
+                "discord_channel_id": {"type": "string", "description": "ไอดีห้อง Discord ใหม่ (ตัวเลือก)"},
+                "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
+            },
+            "required": ["job_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_settings",
+        "description": "อ่านค่าการตั้งค่าปัจจุบันของระบบ",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "update_settings",
+        "description": "เปลี่ยนค่าการตั้งค่าระบบ ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "settings": {"type": "object", "description": "ออบเจกต์ค่าตั้งค่าที่ต้องการเปลี่ยน"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "ask_user",
+        "description": "ถามผู้ใช้และให้เลือกจากตัวเลือก 2-8 ข้อ ใช้เมื่อไม่แน่ใจในการตัดสินใจที่ผู้ใช้เท่านั้นที่ทำได้",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "คำถามที่จะถามผู้ใช้"},
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 2,
+                    "maxItems": 8,
+                    "description": "ตัวเลือกคำตอบ 2-8 ข้อ",
+                },
+            },
+            "required": ["question", "options"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+def tool_definitions() -> list[dict[str, Any]]:
+    """Return the OpenAI-compatible tool definitions for native function calling."""
+    return list(TOOL_DEFINITIONS)
+
+
 def parse_command(command: str) -> list[str]:
     """Parse one whitelisted command into argv without ever invoking a shell."""
     if any(character in command for character in ("\n", "\r", ";", "|", "&", ">", "<", "`", "$(")):
