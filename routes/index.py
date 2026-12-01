@@ -1412,9 +1412,9 @@ TOOL_RESULT_CONTINUATION = (
 
 
 QUESTION_ANSWER_CONTINUATION = (
-    "The user answered the question you asked with the ask_user tool: {answer}\n\n"
-    "Continue the task from that answer: do not ask the same thing again, do not greet the "
-    "user, and never show a tool_call or raw JSON unless it is the answer."
+    "The user picked an answer to your ask_user question: {answer}\n\n"
+    "Continue the task from it without asking the same thing again, and never show a "
+    "tool_call or raw JSON unless it is the answer."
 )
 
 
@@ -1599,14 +1599,9 @@ def chat():
                     question = None
                 tool_requests = [item for item in tool_requests if item is not question_request]
                 if question is not None:
-                    # Keep any lead-in the model wrote before the call; without
-                    # one the question itself becomes the bubble text.
-                    lead = strip_tool_markers(answer).strip()
+                    # The bubble is the question itself; the choices render under it.
                     return jsonify({
-                        "answer": redact_command_output(
-                            f"{lead}\n\n{question['question']}" if lead else question["question"],
-                            request_secrets,
-                        ),
+                        "answer": redact_command_output(question["question"], request_secrets),
                         "provider": provider,
                         "question_request": question,
                         "duration_ms": round((time.perf_counter() - started_at) * 1000),

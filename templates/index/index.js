@@ -3239,18 +3239,14 @@ async function approveToolRequest(event) {
   }
 }
 function renderQuestionCard(meta) {
-  const request = meta?.question_request || {};
-  const options = Array.isArray(request.options) ? request.options : [];
   const card = document.createElement("div");
   card.className = "question-card";
-  options.forEach((option) => {
+  (meta.question_request.options || []).forEach((option) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "question-option";
-    button.textContent = String(option);
-    button.questionMeta = meta;
-    button.questionAnswer = String(option);
-    button.addEventListener("click", answerQuestionRequest);
+    button.textContent = option;
+    button.addEventListener("click", () => answerQuestion(meta, card, String(option)));
     card.appendChild(button);
   });
   // The composer still works, so a choice the AI did not think of stays open.
@@ -3260,27 +3256,16 @@ function renderQuestionCard(meta) {
   card.appendChild(hint);
   return card;
 }
-async function answerQuestionRequest(event) {
-  const button = event.currentTarget;
-  const meta = button.questionMeta;
-  const answer = String(button.questionAnswer || "").trim();
-  const targetConversationId = conversationId;
-  const card = button.closest(".question-card");
-  if (card) {
-    card.querySelectorAll("button").forEach((item) => {
-      item.disabled = true;
-    });
-    // Remove the card once a choice is made: disabled pills left behind read as
-    // a question that is still open, while the answer bubble shows the pick.
-    card.remove();
+async function answerQuestion(meta, card, answer) {
+  // The answer bubble shows the pick, so the card goes as soon as one is made.
+  card.remove();
+  // A question is answered once: drop it from the message and the saved copy so
+  // a reload or reopening the conversation cannot offer it again.
+  meta.question_request = null;
+  const sourceConversation = conversationId;
+  if (meta.message_id && sourceConversation) {
+    await clearStoredApproval(sourceConversation, meta.message_id);
   }
-  // A question is answered once: drop it from the message and from the saved
-  // copy, so a reload or reopening the conversation cannot offer it again.
-  if (meta) meta.question_request = null;
-  if (meta?.message_id && targetConversationId) {
-    await clearStoredApproval(targetConversationId, meta.message_id);
-  }
-  if (!answer) return;
   if (chatBusy) {
     // Another turn is still running: keep the answer in the composer so it is
     // not lost, and remember that the next send carries it.
@@ -3290,6 +3275,8 @@ async function answerQuestionRequest(event) {
     pendingQuestionAnswer = true;
     return;
   }
+  // Another conversation was opened while the saved copy was cleared.
+  if (sourceConversation !== conversationId) return;
   pendingQuestionAnswer = true;
   await sendChatMessage(answer);
 }
