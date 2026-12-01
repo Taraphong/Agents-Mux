@@ -5733,6 +5733,22 @@ body.light-theme .user {
 #temporary-chat[hidden] {
   display: none;
 }
+/* Pressed while the mode is on: the icon gains its slash and the button the
+   same filled look as a hovered header icon. */
+#temporary-chat .temporary-chat-slash {
+  display: none;
+}
+#temporary-chat[aria-pressed="true"] .temporary-chat-slash {
+  display: inline;
+}
+#temporary-chat[aria-pressed="true"] {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+body.light-theme #temporary-chat[aria-pressed="true"] {
+  color: #172033;
+  background: #e9edf5;
+}
 .temporary-badge {
   flex: 0 0 auto;
   padding: 2px 9px;
