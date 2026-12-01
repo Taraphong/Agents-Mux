@@ -69,6 +69,7 @@ PROTECTED_NAMES = {
     ".app-memory.db",
     ".app-memory.db-wal",
     ".app-memory.db-shm",
+    ".app-usage.jsonl",
     "MEMORY.md",
     "DREAMS.md",
 }
