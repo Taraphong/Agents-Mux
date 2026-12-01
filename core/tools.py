@@ -955,6 +955,38 @@ def normalize_tool_payload(request: Any) -> dict[str, Any]:
     return {"name": name.strip(), "arguments": arguments}
 
 
+def normalize_question_request(arguments: Any) -> dict[str, Any]:
+    """Validate an ask_user call into the question plus its choices.
+
+    The AI decides when it is unsure, so a weak model sometimes sends a single
+    option, options as an object of label to value, or long paragraphs. Anything
+    that does not end up with a question and at least two distinct short choices
+    is rejected, so the page never draws an empty or unusable card.
+    """
+    if not isinstance(arguments, dict):
+        raise ValueError("ask_user needs a question and options")
+    question = str(arguments.get("question") or arguments.get("text") or "").strip()[:500]
+    if not question:
+        raise ValueError("ask_user needs a question")
+    raw_options = arguments.get("options")
+    if isinstance(raw_options, dict):
+        raw_options = list(raw_options.values())
+    if not isinstance(raw_options, list):
+        raise ValueError("ask_user needs an options list")
+    options: list[str] = []
+    for item in raw_options:
+        if isinstance(item, dict):
+            item = item.get("label") or item.get("text") or item.get("value") or ""
+        label = " ".join(str(item or "").split())[:200]
+        if label and label not in options:
+            options.append(label)
+        if len(options) >= 8:
+            break
+    if len(options) < 2:
+        raise ValueError("ask_user needs at least two different choices")
+    return {"question": question, "options": options}
+
+
 def has_tool_marker(answer: str) -> bool:
     """Report whether an answer still contains a tool-call marker."""
     return isinstance(answer, str) and "<tool_call>" in answer.translate(ASCII_LOWERCASE_TABLE)
