@@ -1215,12 +1215,13 @@ textarea::placeholder {
     padding: 0 14px;
     position: relative;
   }
-  header h1 {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    max-width: calc(100% - 150px);
+  /* The title band takes the space between the menu button and the header
+     tools and centers its content, so a long title ellipsizes instead of
+     sliding under the icons. */
+  .header-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
   }
   .status {
     font-size: 0.76rem;
@@ -5482,29 +5483,9 @@ body.light-theme .user {
   gap: 8px;
   min-width: 0;
 }
-@media (max-width: 700px) {
-  header h1 {
-    position: static;
-    transform: none;
-    max-width: none;
-  }
-  /* The title band takes the space between the menu button and the header
-     tools and centers its content, so a long title ellipsizes instead of
-     sliding under the icons. */
-  .header-title {
-    position: static;
-    flex: 1 1 auto;
-    min-width: 0;
-    justify-content: center;
-  }
-  .header-title h1 {
-    min-width: 0;
-  }
-}
-
 /* Temporary chat: a header icon with a dashed outline, shown only on the chat
-   page, plus a badge while it is the active conversation. */
-/* The id is needed to beat `body.light-theme .header-icon`'s radius. */
+   page, plus a badge while it is the active conversation. The id is needed to
+   beat `body.light-theme .header-icon`'s radius. */
 #temporary-chat {
   border: 1px dashed currentColor;
   border-radius: 999px;
