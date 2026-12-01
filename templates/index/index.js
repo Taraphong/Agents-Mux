@@ -540,10 +540,10 @@ const I18N = {
     "tool.resultChip": "ใช้ {name} แล้ว",
     "tool.resultChipUnknown": "เครื่องมือของ Agent",
     "tool.resultDetails": "ดูผลลัพธ์เครื่องมือ",
-    "attachment.tooLarge": "ไฟล์ใหญ่เกิน 1 MB",
-    "attachment.binaryTooLarge": "ไฟล์ใหญ่เกิน 6 MB",
+    "attachment.tooLarge": "ไฟล์ใหญ่เกิน {size} MB",
     "attachment.readFailed": "อ่านไฟล์ไม่สำเร็จ",
-    "attachment.unsupported": "ไม่รองรับไฟล์ชนิดนี้",
+    "attachment.metadataOnly":
+      "ไฟล์ชนิดนี้แสดงได้เฉพาะชื่อและขนาด — โมเดลอ่านเนื้อหาไม่ได้",
     "attachment.providerUnsupported":
       "ไฟล์ {name} ({mime}) ส่งให้ผู้ให้บริการนี้ไม่ได้ — ไฟล์เสียงและวิดีโอใช้ได้กับ Gemini ส่วน PDF ใช้ได้กับ Gemini หรือ Anthropic",
     "attachment.clear": "ยกเลิกไฟล์แนบ",
@@ -1280,10 +1280,10 @@ const I18N = {
     "tool.resultChip": "Used {name}",
     "tool.resultChipUnknown": "an agent tool",
     "tool.resultDetails": "Show the tool output",
-    "attachment.tooLarge": "File is larger than 1 MB",
-    "attachment.binaryTooLarge": "File is larger than 6 MB",
+    "attachment.tooLarge": "File is larger than {size} MB",
     "attachment.readFailed": "Could not read the file",
-    "attachment.unsupported": "This file type is not supported",
+    "attachment.metadataOnly":
+      "This file type only shows its name and size — the model cannot read its contents",
     "attachment.providerUnsupported":
       "{name} ({mime}) cannot be sent to this provider — audio and video files work with Gemini, and PDF files work with Gemini or Anthropic",
     "attachment.clear": "Remove attachment",
@@ -2598,6 +2598,7 @@ const CODE_ATTACHMENT_EXTENSIONS = new Set([
   "yml",
 ]);
 function attachmentKind(attachment) {
+  if (attachment?.metadata_only) return "file";
   const mime = String(attachment?.mime_type || "").toLowerCase();
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("audio/")) return "audio";
@@ -2793,6 +2794,12 @@ function renderMessageAttachment(attachment) {
   head.className = "message-attachment-head";
   head.append(...attachmentMetaParts(attachment, name, sizeBytes));
   card.appendChild(head);
+  if (attachment.metadata_only) {
+    const note = document.createElement("span");
+    note.className = "message-attachment-note";
+    note.textContent = t("attachment.metadataOnly");
+    card.appendChild(note);
+  }
   return card;
 }
 function addMessage(role, content, meta = null, messageIndex = null) {
@@ -3631,6 +3638,7 @@ $("slash-menu").addEventListener("mousedown", (event) => {
 let attachmentRequestToken = 0;
 let attachmentPreparing = false;
 let attachmentNoticeKey = "";
+let attachmentNoticeParams = null;
 function updateAttachmentChip() {
   const chip = $("attachment-chip");
   const thumb = $("attachment-thumb");
@@ -3658,12 +3666,16 @@ function updateAttachmentChip() {
     $("attachment-name").textContent = showImagePreview
       ? ""
       : pendingAttachment.name;
+    chip.title = pendingAttachment.metadata_only
+      ? t("attachment.metadataOnly")
+      : "";
     chip.hidden = false;
     return;
   }
   kind.hidden = true;
+  chip.title = "";
   $("attachment-name").textContent = attachmentNoticeKey
-    ? t(attachmentNoticeKey)
+    ? t(attachmentNoticeKey, attachmentNoticeParams || {})
     : "";
   chip.hidden = !attachmentNoticeKey;
 }
@@ -3674,12 +3686,14 @@ function clearAttachment() {
   attachmentPreparing = false;
   pendingAttachment = null;
   attachmentNoticeKey = "";
+  attachmentNoticeParams = null;
   $("file-input").value = "";
   updateAttachmentChip();
 }
-function attachmentNotice(key) {
+function attachmentNotice(key, params = null) {
   pendingAttachment = null;
   attachmentNoticeKey = key;
+  attachmentNoticeParams = params;
   updateAttachmentChip();
 }
 function imageThumbnail(dataUrl, maxSide = 320) {
@@ -3751,18 +3765,6 @@ const TEXT_EXTENSION_TYPES = {
   ".py": "text/plain",
   ".ts": "text/plain",
 };
-// Only known text types are read as text, so a ZIP reported as
-// application/zip is not decoded into a text attachment.
-const TEXT_MIME_TYPES = new Set([
-  "application/json",
-  "application/xml",
-  "application/javascript",
-  "application/x-yaml",
-  "application/yaml",
-]);
-function isTextMimeType(type) {
-  return type.startsWith("text/") || TEXT_MIME_TYPES.has(type);
-}
 function fileMimeType(file) {
   const reported = (file.type || "").toLowerCase();
   if (reported) return reported;
@@ -3772,30 +3774,44 @@ function fileMimeType(file) {
   const extension = name.slice(dot);
   return BINARY_EXTENSION_TYPES[extension] || TEXT_EXTENSION_TYPES[extension] || "";
 }
+// One limit for every file, matching the browser and the server.
+const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_MAX_MB = Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024));
+// Text detection: valid UTF-8 without NUL bytes. Anything else is binary.
+async function readFileText(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.includes(0)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (error) {
+    return null;
+  }
+}
+function binaryMetaNote(file, type) {
+  // No provider accepts arbitrary binary inline, so the model still learns
+  // that a file was attached and what it is.
+  return [
+    `[Attached file: ${file.name} — ${type || "unknown type"}, ${file.size} bytes]`,
+    "This format is not sent to the model; only the file name, type and size are available.",
+  ].join("\n");
+}
 async function attachFile(file) {
   if (!file) return;
   attachmentRequestToken += 1;
   const requestToken = attachmentRequestToken;
-  attachmentPreparing = true;
   const type = fileMimeType(file);
-  // Images, audio, video and PDFs travel inline as multimodal parts; text
-  // files keep the older plain-text attachment path.
+  // Images, audio, video and PDFs travel inline as multimodal parts; every
+  // other file is read as text when it is text and kept as metadata otherwise.
   const isBinary =
     type.startsWith("image/") ||
     type.startsWith("audio/") ||
     type.startsWith("video/") ||
     type === "application/pdf";
-  if (!isBinary && !isTextMimeType(type)) {
-    attachmentNotice("attachment.unsupported");
+  if (file.size > ATTACHMENT_MAX_BYTES) {
+    attachmentNotice("attachment.tooLarge", { size: ATTACHMENT_MAX_MB });
     return;
   }
-  const maxBytes = isBinary ? 6 * 1024 * 1024 : 1024 * 1024;
-  if (file.size > maxBytes) {
-    attachmentNotice(
-      isBinary ? "attachment.binaryTooLarge" : "attachment.tooLarge",
-    );
-    return;
-  }
+  attachmentPreparing = true;
   try {
     if (isBinary) {
       const dataUrl = await readFileAsDataUrl(file);
@@ -3812,11 +3828,26 @@ async function attachFile(file) {
       };
       if (thumbnail) pendingAttachment.thumbnail = thumbnail;
     } else {
-      const content = await file.text();
+      const content = await readFileText(file);
       if (requestToken !== attachmentRequestToken) return;
-      pendingAttachment = { name: file.name, content, size: file.size };
+      pendingAttachment =
+        content === null
+          ? {
+              name: file.name,
+              mime_type: type || "application/octet-stream",
+              content: binaryMetaNote(file, type),
+              metadata_only: true,
+              size: file.size,
+            }
+          : {
+              name: file.name,
+              mime_type: type || "text/plain",
+              content,
+              size: file.size,
+            };
     }
     attachmentNoticeKey = "";
+    attachmentNoticeParams = null;
     attachmentPreparing = false;
     updateAttachmentChip();
   } catch (error) {

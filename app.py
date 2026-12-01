@@ -56,8 +56,9 @@ from services.discord_bot import start_discord_bot  # noqa: E402
 from services.scheduler import start_scheduler  # noqa: E402
 
 app = Flask(__name__)
-# Reject oversized bodies before they reach the JSON parser or the history writer.
-app.config["MAX_CONTENT_LENGTH"] = env_int("AI_WEB_MAX_CONTENT_BYTES", 8 * 1024 * 1024, 64 * 1024)
+# Reject oversized bodies before they reach the JSON parser or the history
+# writer. The default fits a 10 MB attachment plus base64 overhead.
+app.config["MAX_CONTENT_LENGTH"] = env_int("AI_WEB_MAX_CONTENT_BYTES", 16 * 1024 * 1024, 64 * 1024)
 
 if AUTH_TRUST_PROXY:
     # Honour X-Forwarded-Proto/Host when TLS terminates at a reverse proxy so
