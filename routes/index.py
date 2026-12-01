@@ -27,6 +27,14 @@ from core.config import (
     TOOL_MAX_WRITE_BYTES,
 )
 from core.env import env_int
+from core.context import (
+    COMPACT_KEEP_RECENT,
+    COMPACT_SUMMARY_MAX_CHARS,
+    COMPACT_SUMMARY_MAX_TOKENS,
+    COMPACT_SYSTEM_PROMPT,
+    compaction_transcript,
+    context_report,
+)
 from core.history import (
     HISTORY_LOCK,
     HistoryConflict,
@@ -713,7 +721,7 @@ def history_update(conversation_id: str):
         if record is None:
             return jsonify({"error": status_message(request_language(), "history_corrupt")}), 409
         body = request.get_json(silent=True) or {}
-        if record.get("locked") and {"title", "messages"} & set(body):
+        if record.get("locked") and {"title", "messages", "compaction"} & set(body):
             return jsonify({"error": status_message(request_language(), "history_locked_edit")}), 423
         if "title" in body:
             title = str(body["title"]).strip()
@@ -762,6 +770,40 @@ def history_update(conversation_id: str):
             # Editing a prompt replaces the stored list with the sanitized one.
             record["messages"] = sanitized_messages
             record["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        if "compaction" in body:
+            # The briefing lives beside the messages: the transcript stays
+            # readable while the provider receives the compressed context.
+            compaction = body.get("compaction")
+            if compaction is None:
+                record.pop("compaction", None)
+            elif isinstance(compaction, dict):
+                summary = compaction.get("summary")
+                through = compaction.get("through")
+                if (
+                    not isinstance(summary, str)
+                    or isinstance(through, bool)
+                    or not isinstance(through, int)
+                    or not 0 <= through <= 5000
+                ):
+                    return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+                stored = {
+                    "summary": summary[:20000],
+                    "through": through,
+                    "at": str(compaction.get("at") or "")[:64],
+                }
+                covered = compaction.get("covered")
+                if isinstance(covered, int) and not isinstance(covered, bool) and covered >= 0:
+                    stored["covered"] = min(covered, 5000)
+                before = compaction.get("before")
+                if isinstance(before, int) and not isinstance(before, bool) and before >= 0:
+                    stored["before"] = before
+                record["compaction"] = stored
+            else:
+                return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+        if "compaction_count" in body:
+            count = body.get("compaction_count")
+            if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+                record["compaction_count"] = min(count, 10_000)
         _write_history_record(path, record)
         return jsonify(record)
 
@@ -1456,6 +1498,169 @@ def prepare_tool_result_turns(messages: list[dict[str, Any]]) -> list[dict[str, 
             continue
         prepared.append(item)
     return prepared
+
+
+CONTEXT_MAX_MESSAGES = 5_000
+CONTEXT_MAX_TEXT_CHARS = 4_000_000
+CONTEXT_ROLES = {"user", "assistant", "system"}
+
+
+def context_request_messages(raw: Any) -> list[dict[str, Any]]:
+    """Validate and trim the message list a context request carries.
+
+    Only the role, the text and the attachment metadata matter for token
+    accounting and summarising, so inline base64 bytes are dropped here instead
+    of being parsed again.
+    """
+    if not isinstance(raw, list) or len(raw) > CONTEXT_MAX_MESSAGES:
+        raise ValueError("invalid message list")
+    total_chars = 0
+    cleaned: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("invalid message")
+        role = str(item.get("role") or "user").strip().lower()
+        if role not in CONTEXT_ROLES:
+            role = "user"
+        content = item.get("content")
+        if content is None:
+            content = ""
+        if not isinstance(content, str):
+            raise ValueError("invalid content")
+        total_chars += len(content)
+        if total_chars > CONTEXT_MAX_TEXT_CHARS:
+            raise ValueError("context too large")
+        message: dict[str, Any] = {"role": role, "content": content}
+        attachment = item.get("attachment")
+        if isinstance(attachment, dict) and attachment.get("name"):
+            message["attachment"] = {
+                "name": str(attachment["name"])[:200],
+                "mime_type": str(attachment.get("mime_type") or "")[:100],
+            }
+        cleaned.append(message)
+    return cleaned
+
+
+@index_bp.post("/api/context")
+def context_meter():
+    """Report how much of the model's context window a conversation occupies."""
+    body = request.get_json(silent=True) or {}
+    language = normalize_language(body.get("lang"))
+    try:
+        messages = context_request_messages(body.get("messages"))
+    except ValueError:
+        return jsonify({"error": status_message(language, "context_invalid")}), 400
+    settings = load_settings()
+    provider = normalize_provider(body.get("provider") or settings.get("provider", "openai"))
+    model = str(body.get("model") or settings.get("model") or "")
+    report = context_report(messages, provider, model)
+    report.update({"provider": provider, "model": model})
+    return no_store(jsonify(report))
+
+
+@index_bp.post("/api/chat/compact")
+def chat_compact():
+    """Summarise the older part of a conversation into one compact briefing.
+
+    The page keeps the full transcript for reading and sends this briefing plus
+    the newest messages to the provider, so compressing the context never
+    deletes what the user wrote.
+    """
+    limited = rate_limit_response("chat")
+    if limited:
+        return limited
+    body = request.get_json(silent=True) or {}
+    language = normalize_language(body.get("lang"))
+    try:
+        messages = context_request_messages(body.get("messages"))
+    except ValueError:
+        return jsonify({"error": status_message(language, "context_invalid")}), 400
+    keep_recent = body.get("keep_recent")
+    if not isinstance(keep_recent, int) or isinstance(keep_recent, bool):
+        keep_recent = COMPACT_KEEP_RECENT
+    keep_recent = max(0, min(keep_recent, 40))
+    previous_summary = body.get("previous_summary")
+    if not isinstance(previous_summary, str):
+        previous_summary = ""
+    previous_summary = previous_summary.strip()[:COMPACT_SUMMARY_MAX_CHARS]
+    covered = max(0, len(messages) - keep_recent)
+    if covered <= 0:
+        return jsonify({
+            "summary": previous_summary,
+            "covered": 0,
+            "unchanged": True,
+        })
+    transcript = compaction_transcript(messages[:covered], previous_summary)
+    if not transcript.strip():
+        return jsonify({"error": status_message(language, "compact_empty")}), 400
+    settings = load_settings()
+    requested_model = body.get("model")
+    if isinstance(requested_model, str) and requested_model.strip():
+        settings["model"] = requested_model.strip()
+    # The briefing is a plain text task: no tools, no thinking budget, and a
+    # small output cap so compression stays cheaper than the conversation.
+    settings["system_prompt"] = COMPACT_SYSTEM_PROMPT
+    settings["thinking_level"] = "off"
+    settings["max_tokens"] = COMPACT_SUMMARY_MAX_TOKENS
+    settings["stream"] = False
+    provider = normalize_provider(settings.get("provider"))
+    request_secrets = secret_values()
+    try:
+        reply = call_provider_reply([{"role": "user", "content": transcript}], settings)
+    except ProviderEmptyResponse:
+        log_event("chat.compact_failed", "The provider returned no summary", provider=provider)
+        return jsonify({"error": status_message(language, "compact_empty")}), 502
+    except requests.HTTPError as exc:
+        detail = (
+            exc.response.text if exc.response is not None else status_message(language, "chat_provider_error")
+        )
+        detail = redact_secrets(detail, api_key=safe_stored_api_key(provider, settings))[:400]
+        log_event(
+            "chat.compact_failed",
+            "The provider answered the compaction request with an error",
+            provider=provider,
+            status=exc.response.status_code if exc.response is not None else "unknown",
+        )
+        return jsonify({"error": status_message(language, "compact_failed", detail=detail)}), 502
+    except PROVIDER_NETWORK_ERRORS as exc:
+        status = 504 if isinstance(exc, requests.Timeout) else 502
+        return error_response(
+            language,
+            "compact_failed",
+            exc=exc,
+            status=status,
+            body={"compact_failed": True},
+            event="chat.compact_failed",
+            message="Could not reach the provider for compaction",
+        )
+    except (KeyError, IndexError, RuntimeError, ValueError, FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
+        return error_response(
+            language,
+            "compact_failed",
+            exc=exc,
+            status=500,
+            body={"compact_failed": True},
+            event="chat.compact_failed",
+            message="Could not compress the conversation context",
+        )
+    summary = redact_command_output(reply.text.strip(), request_secrets)[:COMPACT_SUMMARY_MAX_CHARS]
+    if not summary:
+        return jsonify({"error": status_message(language, "compact_empty")}), 502
+    log_event(
+        "chat.compacted",
+        "Compressed the conversation context",
+        provider=provider,
+        model=settings.get("model"),
+        covered=covered,
+    )
+    return jsonify({
+        "summary": summary,
+        "covered": covered,
+        "unchanged": False,
+        "provider": provider,
+        "model": settings.get("model"),
+        "usage": reply.usage,
+    })
 
 
 @index_bp.post("/api/chat")
