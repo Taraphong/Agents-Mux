@@ -88,8 +88,9 @@ def test_the_picked_choice_is_read_as_the_answer(monkeypatch):
         prepared = index_routes.prepare_tool_result_turns(messages)
 
     assert prepared[-1]["role"] == "user"
+    # The answer is JSON-encoded so it reads as quoted data, not instructions.
     assert prepared[-1]["content"].startswith(
-        "The user picked an answer to your ask_user question: Gemini"
+        'The user picked an answer to your ask_user question: "Gemini"'
     )
 
 

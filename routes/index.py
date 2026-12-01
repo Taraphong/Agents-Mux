@@ -1439,9 +1439,12 @@ def prepare_tool_result_turns(messages: list[dict[str, Any]]) -> list[dict[str, 
         if item.get("question_answer"):
             # The picked choice is a user turn for the page and the history, but
             # the provider must read it as the answer to its own question.
+            # Encode as a JSON string literal so the answer is quoted, delimited
+            # data: injected control text cannot read as a new instruction.
+            answer_text = json.dumps(str(item.get("content") or ""), ensure_ascii=False)
             prepared.append({
                 "role": item.get("role", "user"),
-                "content": QUESTION_ANSWER_CONTINUATION.format(answer=str(item.get("content") or "")),
+                "content": QUESTION_ANSWER_CONTINUATION.format(answer=answer_text),
             })
             continue
         if item.get("tool_result"):
