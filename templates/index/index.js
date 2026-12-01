@@ -2951,10 +2951,10 @@ async function approveToolRequest(event) {
 }
 document.querySelectorAll("nav button").forEach((button) =>
   button.addEventListener("click", () => {
-    document
-      .querySelectorAll("nav button")
-      .forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
+    // Starting a temporary chat only applies to the chat page.
+    $("temporary-chat").hidden = button.dataset.view !== "chat";
     document
       .querySelectorAll(".view")
       .forEach((v) => v.classList.remove("active"));
