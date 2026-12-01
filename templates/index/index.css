@@ -6249,6 +6249,8 @@ body.light-theme .usage-table td {
     height: 130px;
   }
 }
+  }
+}
 /* Context-window meter in the composer and the compaction marker in the chat */
 .context-meter {
   display: inline-flex;
