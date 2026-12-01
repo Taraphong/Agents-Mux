@@ -658,7 +658,6 @@ body.light-theme .message-attachment-code {
   margin-top: 10px;
 }
 .question-option {
-  flex: 0 1 auto;
   padding: 7px 12px;
   border: 1px solid var(--glass-border);
   border-radius: 12px;
@@ -667,25 +666,17 @@ body.light-theme .message-attachment-code {
   font-size: 0.8rem;
   font-weight: 600;
   text-align: left;
-  cursor: pointer;
-  /* The shared button style glows like a primary action; a choice is a quiet
-     pill, so it opts out of that shadow. */
+  /* A choice is a quiet pill, not the glowing primary action the shared button
+     style draws. */
   box-shadow: none;
 }
-/* The generic button:hover rule paints the accent gradient with light ink, and
-   the pill's own dark text then sits on a dark fill. This selector is one class
-   more specific, so the pill keeps its own surface when hovered. */
-.question-option:hover:not(:disabled) {
+/* The generic button:hover:not(:disabled) rule paints the accent gradient with
+   light ink, which would hide the pill's dark label. The card scope gives this
+   selector enough weight to keep the pill's own surface on hover. */
+.question-card .question-option:hover {
   background: var(--glass-4);
-  background-image: none;
   border-color: var(--text);
-  color: var(--text);
   box-shadow: none;
-  transform: none;
-}
-.question-option:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 .question-hint {
   flex-basis: 100%;
