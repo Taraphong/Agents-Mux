@@ -57,6 +57,7 @@ from core.providers import (
     GEMINI_LIVE_FALLBACK_MODEL,
     PROVIDER_NETWORK_ERRORS,
     ProviderEmptyResponse,
+    ProviderReply,
     STATUS_CACHE,
     call_provider,
     call_provider_reply,
@@ -102,6 +103,7 @@ from core.tools import (
     request_tool_approval,
     run_local_tool,
     strip_tool_markers,
+    tool_definitions,
 )
 from core.update_job import (
     UpdateJobError,
@@ -1714,6 +1716,10 @@ def chat():
         if isinstance(requested_model, str) and requested_model.strip():
             settings["model"] = requested_model.strip()
         command_mode = normalize_command_mode(body.get("command_mode", settings.get("command_mode", "manual")))
+        # Native function-calling schemas for the provider. Passed on every
+        # provider call so models that support structured tool calls can use
+        # them instead of the text-based  protocol.
+        tool_schemas = tool_definitions()
         settings["system_prompt"] = build_system_prompt(settings, messages)
         provider = str(settings.get("provider", "openai")).lower()
         # Must run before clean_messages(), which keeps only role and content.
@@ -1750,14 +1756,16 @@ def chat():
         # tool round-trip shows the whole reasoning instead of only the last one.
         reasoning_parts: list[str] = []
 
-        def ask_provider(active_settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
-            reply = call_provider_reply(messages, active_settings)
+        def ask_provider(active_settings: dict[str, Any]) -> ProviderReply:
+            reply = call_provider_reply(messages, active_settings, tools=tool_schemas)
             if reply.reasoning:
                 reasoning_parts.append(reply.reasoning)
-            return reply.text, reply.usage
+            return reply
 
         try:
-            answer, usage = ask_provider(settings)
+            reply = ask_provider(settings)
+            answer = reply.text
+            usage = reply.usage
         except requests.HTTPError as primary_error:
             fallback_provider = normalize_provider(settings.get("fallback_provider"))
             fallback_model = str(settings.get("fallback_model") or "").strip()
@@ -1776,29 +1784,37 @@ def chat():
                 settings["base_url"] = ""
             settings["provider"] = fallback_provider
             settings["model"] = fallback_model
-            answer, usage = ask_provider(settings)
+            reply = ask_provider(settings)
+            answer = reply.text
+            usage = reply.usage
             fallback_used = fallback_model
         repaired = False
         for _ in range(6):
-            try:
-                tool_requests = parse_tool_requests(answer)
-            except ValueError as exc:
-                log_event("tool.parse_failed", "Skipped an unreadable tool_call", error=str(exc))
-                tool_requests = []
-            if not tool_requests:
-                # A marker with a broken payload (bad JSON, wrong shape, or a
-                # reply cut off mid-call) used to end up on screen as raw text.
-                # Ask the model once to resend the same call in the documented
-                # format before giving up on the turn.
-                if not repaired and has_tool_marker(answer):
+            # Native function calls come from reply.tool_calls (set by the
+            # provider). If the provider doesn't support structured tool calls,
+            # tool_calls is None and we fall through to the text-based
+            #  parsing below for backward compatibility.
+            tool_requests = reply.tool_calls or []
+            if not tool_requests and not repaired and has_tool_marker(answer):
+                # Text-based protocol fallback: a model that doesn't support
+                # native function calling may still emit  blocks.
+                try:
+                    tool_requests = parse_tool_requests(answer)
+                except ValueError as exc:
+                    log_event("tool.parse_failed", "Skipped an unreadable tool_call", error=str(exc))
+                    tool_requests = []
+                if not tool_requests:
                     repaired = True
                     log_event("tool.repair_requested", "Asked the model to resend an unreadable tool_call")
                     messages.extend([
                         {"role": "assistant", "content": answer},
                         {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
                     ])
-                    answer, usage = ask_provider(settings)
+                    reply = ask_provider(settings)
+                    answer = reply.text
+                    usage = reply.usage
                     continue
+            if not tool_requests:
                 break
             # ask_user is not a tool that runs on the server: it pauses the
             # turn and hands the question to the page, which shows the choices.
@@ -1873,11 +1889,27 @@ def chat():
                     approved=command_mode == "auto" or bool(approval_request),
                 )
                 results.append(result)
-            messages.extend([
-                {"role": "assistant", "content": answer},
-                {"role": "user", "content": f"Tool results:\n{json.dumps(results, ensure_ascii=False)}\n\nAnswer the user in plain text, describing the name and purpose of each detected Skill. Never show a tool_call or JSON."},
-            ])
-            answer, usage = ask_provider(settings)
+            # Append the assistant turn with its native tool_calls, then one
+            # tool result message per call. clean_messages() preserves
+            # tool_calls and tool_call_id so they reach the provider.
+            assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
+            if tool_requests:
+                assistant_msg["tool_calls"] = [
+                    {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+                    for tc in tool_requests
+                ]
+            tool_result_msgs = []
+            for tc, result in zip(tool_requests, results):
+                tool_result_msgs.append({
+                    "role": "tool",
+                    "tool_call_id": tc.get("id", ""),
+                    "tool_call_name": tc["name"],
+                    "content": json.dumps(result, ensure_ascii=False),
+                })
+            messages.extend([assistant_msg] + tool_result_msgs)
+            reply = ask_provider(settings)
+            answer = reply.text
+            usage = reply.usage
         if has_tool_marker(answer):
             # Nothing usable came out of the tool protocol in this turn: never
             # show the raw block (it carries a command and can carry a key).

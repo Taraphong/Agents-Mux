@@ -125,7 +125,7 @@ def test_compaction_summarises_all_but_the_newest_messages(monkeypatch):
         usage = {"input_tokens": 10, "output_tokens": 2}
         reasoning = ""
 
-    def fake_reply(messages, settings):
+    def fake_reply(messages, settings, tools=None):
         seen["messages"] = messages
         seen["settings"] = settings
         return Reply()
