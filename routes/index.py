@@ -42,6 +42,7 @@ from core.history import (
     _write_history_record,
     append_history_messages,
     find_history_file,
+    load_history_record,
     read_history_file,
     save_history,
 )
@@ -1718,6 +1719,10 @@ def chat():
         if isinstance(requested_model, str) and requested_model.strip():
             settings["model"] = requested_model.strip()
         command_mode = normalize_command_mode(body.get("command_mode", settings.get("command_mode", "manual")))
+        agent_mode = bool(body.get("agent_mode", False))
+        conversation_id = body.get("conversation_id")
+        if conversation_id is not None and not isinstance(conversation_id, str):
+            conversation_id = str(conversation_id)
         # Native function-calling schemas for the provider. Passed on every
         # provider call so models that support structured tool calls can use
         # them instead of the text-based  protocol.
@@ -1988,7 +1993,7 @@ def chat():
             answer = reply.text
             usage = reply.usage
         if not turn_broke and reply.tool_calls:
-            # The six-iteration budget ran out with native calls still pending.
+            # The iteration budget ran out with native calls still pending.
             # Tool effects already applied are kept (never replayed), but the
             # turn is not complete: report it instead of letting the marker
             # check below treat the unfinished reply as a final answer.
@@ -1997,6 +2002,18 @@ def chat():
                 "Tool-call budget exhausted with calls still pending",
                 provider=provider,
             )
+            if agent_mode and conversation_id:
+                # In agent mode, tell the client to resume with /api/agent/continue
+                # instead of failing the turn. The client replays the saved
+                # conversation to pick up where this turn left off.
+                return jsonify({
+                    "continue_needed": True,
+                    "conversation_id": conversation_id,
+                    "provider": provider,
+                    "model": settings["model"],
+                    "usage": usage,
+                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                }), 202
             return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
         if has_tool_marker(answer):
             # Nothing usable came out of the tool protocol in this turn: never
@@ -2063,3 +2080,284 @@ def chat():
     except (KeyError, IndexError, RuntimeError, ValueError, FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
         log_event("chat.error", "Could not process the message", error=str(exc))
         return jsonify({"error": status_message(request_language(), "chat_failed")}), 500
+
+
+@index_bp.post("/api/agent/continue")
+def agent_continue():
+    """Continue an agent turn from a saved conversation.
+
+    Loads the conversation history, replays the last assistant turn
+    (including any pending tool calls), and runs the tool loop
+    autonomously. Used by the frontend when /api/chat returns
+    continue_needed: true in agent_mode. Runs up to agent_max_rounds
+    tool-calling iterations, honouring per-tool approval policies.
+    """
+    limited = rate_limit_response("chat")
+    if limited:
+        return limited
+    body = request.get_json(silent=True) or {}
+    conversation_id = body.get("conversation_id")
+    if not conversation_id or not isinstance(conversation_id, str):
+        return jsonify({"error": status_message(request_language(), "agent_conversation_required")}), 400
+
+    record = load_history_record(conversation_id)
+    if not record or not isinstance(record.get("messages"), list):
+        return jsonify({"error": status_message(request_language(), "agent_conversation_not_found")}), 404
+
+    messages = record["messages"]
+    settings = load_settings()
+    provider = str(settings.get("provider", "openai")).lower()
+
+    requested_thinking = body.get("thinking_level")
+    if requested_thinking in {"off", "low", "medium", "high"}:
+        settings["thinking_level"] = requested_thinking
+    requested_model = body.get("model")
+    if isinstance(requested_model, str) and requested_model.strip():
+        settings["model"] = requested_model.strip()
+    command_mode = normalize_command_mode(body.get("command_mode", settings.get("command_mode", "manual")))
+    agent_mode = bool(body.get("agent_mode", True))
+
+    tool_schemas = tool_definitions()
+    settings["system_prompt"] = build_system_prompt(settings, messages)
+
+    # Must run before clean_messages(), which keeps only role and content.
+    messages = prepare_tool_result_turns(messages)
+    messages = clean_messages(messages, settings)
+
+    started_at = time.perf_counter()
+    fallback_used = None
+    request_secrets = secret_values()
+    reasoning_parts: list[str] = []
+
+    def ask_provider(active_settings: dict[str, Any]) -> ProviderReply:
+        reply = call_provider_reply(messages, active_settings, tools=tool_schemas)
+        if reply.reasoning:
+            reasoning_parts.append(reply.reasoning)
+        return reply
+
+    try:
+        reply = ask_provider(settings)
+        answer = reply.text
+        usage = reply.usage
+    except requests.HTTPError as primary_error:
+        fallback_provider = normalize_provider(settings.get("fallback_provider"))
+        fallback_model = str(settings.get("fallback_model") or "").strip()
+        primary_provider = normalize_provider(settings.get("provider"))
+        status_code = primary_error.response.status_code if primary_error.response is not None else None
+        same_target = fallback_provider == primary_provider and fallback_model == settings["model"]
+        can_fallback = (
+            bool(settings.get("fallback_enabled"))
+            and fallback_model
+            and not same_target
+            and status_code in {400, 404, 429, 500, 502, 503, 504}
+        )
+        if not can_fallback:
+            raise
+        if fallback_provider != primary_provider:
+            settings["base_url"] = ""
+        settings["provider"] = fallback_provider
+        settings["model"] = fallback_model
+        reply = ask_provider(settings)
+        answer = reply.text
+        usage = reply.usage
+        fallback_used = fallback_model
+
+    repaired = False
+    turn_broke = False
+    max_rounds = int(settings.get("agent_max_rounds", 6))
+    max_rounds = max(1, min(max_rounds, 50))
+    for _ in range(max_rounds):
+        tool_requests = reply.tool_calls or []
+        if not tool_requests and has_tool_marker(answer):
+            try:
+                tool_requests = parse_tool_requests(answer)
+            except ValueError as exc:
+                log_event("tool.parse_failed", "Skipped an unreadable tool_call", error=str(exc))
+                tool_requests = []
+            if not tool_requests and not repaired:
+                repaired = True
+                log_event("tool.repair_requested", "Asked the model to resend an unreadable tool_call")
+                messages.extend([
+                    {"role": "assistant", "content": answer},
+                    {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
+                ])
+                reply = ask_provider(settings)
+                answer = reply.text
+                usage = reply.usage
+                continue
+        if not tool_requests:
+            turn_broke = True
+            break
+
+        question_request = next(
+            (
+                item
+                for item in tool_requests
+                if TOOL_ALIASES.get(item["name"], item["name"]) == "ask_user"
+            ),
+            None,
+        )
+        if question_request is not None:
+            try:
+                question = normalize_question_request(question_request.get("arguments"))
+            except ValueError as exc:
+                log_event(
+                    "tool.question_invalid",
+                    "Skipped an unreadable ask_user call",
+                    error=str(exc),
+                )
+                question = None
+            tool_requests = [item for item in tool_requests if item is not question_request]
+            if question is not None:
+                return jsonify({
+                    "answer": redact_command_output(question["question"], request_secrets),
+                    "provider": provider,
+                    "question_request": question,
+                    "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                    "usage": usage,
+                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                    "model": settings["model"],
+                })
+            if not tool_requests:
+                turn_broke = True
+                break
+
+        _machine_access = machine_access_enabled(settings) or machine_access_enabled(load_settings())
+        required_tools = approval_required_tools(settings)
+        approval_request = next(
+            (item for item in tool_requests if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools),
+            None,
+        )
+        policies = settings.get("tool_approval_policies", {}) or {}
+        always_required = policies.get(approval_request["name"]) == "always" if approval_request else False
+        if approval_request and (command_mode == "manual" or always_required):
+            approval_id, approval_expires_at = request_tool_approval(approval_request["name"], approval_request["arguments"])
+            return jsonify({
+                "answer": APPROVAL_PLACEHOLDER,
+                "provider": provider,
+                "tool_request": approval_request,
+                "approval_id": approval_id,
+                "approval_expires_at": approval_expires_at,
+                "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
+                "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                "usage": usage,
+                "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                "model": settings["model"],
+            })
+
+        used_ids = {str(tc.get("id")) for tc in tool_requests if tc.get("id")}
+        id_counter = 0
+        for tool_request in tool_requests:
+            if not tool_request.get("id"):
+                new_id = f"call_{id_counter}"
+                while new_id in used_ids:
+                    id_counter += 1
+                    new_id = f"call_{id_counter}"
+                tool_request["id"] = new_id
+                used_ids.add(new_id)
+                id_counter += 1
+
+        approved = command_mode == "auto" or bool(approval_request)
+        results: list[Any] = [None] * len(tool_requests)
+        if len(tool_requests) == 1:
+            try:
+                results[0] = run_local_tool(
+                    tool_requests[0]["name"],
+                    tool_requests[0]["arguments"],
+                    approved=approved,
+                )
+            except Exception as exc:
+                results[0] = tool_error(tool_requests[0]["name"], str(exc))
+                log_event(
+                    "tool.failed",
+                    f"Tool {tool_requests[0]['name']} failed",
+                    tool=tool_requests[0]["name"],
+                    error=str(exc)[:300],
+                )
+        else:
+            with ThreadPoolExecutor(max_workers=len(tool_requests)) as pool:
+                future_to_index: dict[Any, int] = {
+                    pool.submit(
+                        run_local_tool,
+                        tool_request["name"],
+                        tool_request["arguments"],
+                        approved=approved,
+                    ): index
+                    for index, tool_request in enumerate(tool_requests)
+                }
+                for future in as_completed(future_to_index):
+                    index = future_to_index[future]
+                    tool_request = tool_requests[index]
+                    try:
+                        results[index] = future.result()
+                    except Exception as exc:
+                        results[index] = tool_error(tool_request["name"], str(exc))
+                        log_event(
+                            "tool.failed",
+                            f"Tool {tool_request['name']} failed",
+                            tool=tool_request["name"],
+                            error=str(exc)[:300],
+                        )
+
+        assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
+        if tool_requests:
+            assistant_msg["tool_calls"] = [
+                {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+                for tc in tool_requests
+            ]
+        if reply.thinking_blocks:
+            assistant_msg["thinking_blocks"] = reply.thinking_blocks
+        if reply.signed_parts:
+            assistant_msg["signed_parts"] = reply.signed_parts
+        tool_result_msgs = []
+        for tc, result in zip(tool_requests, results):
+            tool_result_msgs.append({
+                "role": "tool",
+                "tool_call_id": tc.get("id", ""),
+                "tool_call_name": tc["name"],
+                "content": json.dumps(result, ensure_ascii=False),
+            })
+        messages.extend([assistant_msg] + tool_result_msgs)
+        reply = ask_provider(settings)
+        answer = reply.text
+        usage = reply.usage
+
+    if not turn_broke and reply.tool_calls:
+        log_event(
+            "tool.budget_exhausted",
+            "Tool-call budget exhausted with calls still pending",
+            provider=provider,
+        )
+        if agent_mode and conversation_id:
+            return jsonify({
+                "continue_needed": True,
+                "conversation_id": conversation_id,
+                "provider": provider,
+                "model": settings["model"],
+                "usage": usage,
+                "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+            }), 202
+        return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
+
+    if has_tool_marker(answer):
+        answer = strip_tool_markers(answer)
+        if not answer:
+            log_event("tool.unreadable", "The final answer was only an unreadable tool_call", provider=provider)
+            return jsonify({"error": status_message(request_language(), "tool_call_unreadable")}), 502
+
+    finish_reason = str((usage or {}).get("finish_reason") or "").strip()
+    if finish_reason.upper() in CUT_FINISH_REASONS:
+        log_event("chat.reply_cut", "The provider stopped the reply early", provider=provider, reason=finish_reason)
+        answer = f"{answer}\n\n{status_message(request_language(), 'chat_reply_cut', reason=finish_reason)}"
+
+    duration_ms = round((time.perf_counter() - started_at) * 1000)
+    log_event("agent.continue.success", "Agent turn completed", provider=provider, model=settings["model"], duration_ms=duration_ms)
+    return jsonify({
+        "answer": redact_command_output(answer, request_secrets),
+        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+        "provider": provider,
+        "model": settings["model"],
+        "fallback_used": fallback_used,
+        "duration_ms": duration_ms,
+        "usage": usage,
+    })
