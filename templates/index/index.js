@@ -544,6 +544,11 @@ const I18N = {
     "attachment.readFailed": "อ่านไฟล์ไม่สำเร็จ",
     "attachment.metadataOnly":
       "ไฟล์ชนิดนี้แสดงได้เฉพาะชื่อและขนาด — โมเดลอ่านเนื้อหาไม่ได้",
+    "attachment.truncatedShort": "ตัดเนื้อหา",
+    "attachment.truncatedChip":
+      "เนื้อหาถูกตัดให้พอดีกับ context ของโมเดล",
+    "attachment.truncatedNote":
+      "ส่งเนื้อหา {shown} จาก {total} ตัวอักษร — ไฟล์เต็มไม่ได้ถูกส่งให้โมเดล",
     "attachment.providerUnsupported":
       "ไฟล์ {name} ({mime}) ส่งให้ผู้ให้บริการนี้ไม่ได้ — ไฟล์เสียงและวิดีโอใช้ได้กับ Gemini ส่วน PDF ใช้ได้กับ Gemini หรือ Anthropic",
     "attachment.clear": "ยกเลิกไฟล์แนบ",
@@ -1284,6 +1289,10 @@ const I18N = {
     "attachment.readFailed": "Could not read the file",
     "attachment.metadataOnly":
       "This file type only shows its name and size — the model cannot read its contents",
+    "attachment.truncatedShort": "trimmed",
+    "attachment.truncatedChip": "Content trimmed to fit the model context",
+    "attachment.truncatedNote":
+      "Sent {shown} of {total} characters — the full file was not sent to the model",
     "attachment.providerUnsupported":
       "{name} ({mime}) cannot be sent to this provider — audio and video files work with Gemini, and PDF files work with Gemini or Anthropic",
     "attachment.clear": "Remove attachment",
@@ -2782,7 +2791,12 @@ function renderMessageAttachment(attachment) {
       if (content.length > limit) {
         const note = document.createElement("span");
         note.className = "message-attachment-note";
-        note.textContent = t("attachment.previewTruncated");
+        note.textContent = attachment.truncated
+          ? t("attachment.truncatedNote", {
+              shown: attachment.shown_chars,
+              total: attachment.total_chars,
+            })
+          : t("attachment.previewTruncated");
         details.appendChild(note);
       }
     }
@@ -3665,10 +3679,15 @@ function updateAttachmentChip() {
     kind.hidden = showImagePreview;
     $("attachment-name").textContent = showImagePreview
       ? ""
-      : pendingAttachment.name;
+      : pendingAttachment.name +
+        (pendingAttachment.truncated
+          ? ` · ${t("attachment.truncatedShort")}`
+          : "");
     chip.title = pendingAttachment.metadata_only
       ? t("attachment.metadataOnly")
-      : "";
+      : pendingAttachment.truncated
+        ? t("attachment.truncatedChip")
+        : "";
     chip.hidden = false;
     return;
   }
@@ -3777,6 +3796,9 @@ function fileMimeType(file) {
 // One limit for every file, matching the browser and the server.
 const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const ATTACHMENT_MAX_MB = Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024));
+// Text is embedded in the prompt, so only a context-sized slice is sent. The
+// full file stays on the machine and the user is told what was trimmed.
+const TEXT_ATTACHMENT_MAX_CHARS = 20000;
 // Text detection: valid UTF-8 without NUL bytes. Anything else is binary.
 async function readFileText(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -3786,6 +3808,18 @@ async function readFileText(file) {
   } catch (error) {
     return null;
   }
+}
+function trimTextAttachment(text) {
+  if (text.length <= TEXT_ATTACHMENT_MAX_CHARS) {
+    return { content: text, truncated: false };
+  }
+  const shown = TEXT_ATTACHMENT_MAX_CHARS;
+  return {
+    content: `${text.slice(0, shown)}\n\n[Content truncated: showing ${shown} of ${text.length} characters.]`,
+    truncated: true,
+    shown_chars: shown,
+    total_chars: text.length,
+  };
 }
 function binaryMetaNote(file, type) {
   // No provider accepts arbitrary binary inline, so the model still learns
@@ -3828,10 +3862,10 @@ async function attachFile(file) {
       };
       if (thumbnail) pendingAttachment.thumbnail = thumbnail;
     } else {
-      const content = await readFileText(file);
+      const text = await readFileText(file);
       if (requestToken !== attachmentRequestToken) return;
       pendingAttachment =
-        content === null
+        text === null
           ? {
               name: file.name,
               mime_type: type || "application/octet-stream",
@@ -3842,7 +3876,7 @@ async function attachFile(file) {
           : {
               name: file.name,
               mime_type: type || "text/plain",
-              content,
+              ...trimTextAttachment(text),
               size: file.size,
             };
     }
