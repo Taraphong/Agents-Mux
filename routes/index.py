@@ -84,6 +84,7 @@ from core.settings import (
     stored_custom_api_keys,
 )
 from core.skills import list_skills, read_skill, save_skill, skill_path
+from core.usage import summarize_usage
 from core.tls import (
     TLS_ENV_LOCK,
     apply_tls_environment,
@@ -526,6 +527,22 @@ def settings_get():
         {"name": item["name"], "description": item["description"]} for item in list_skills()
     ]
     return jsonify(safe)
+
+
+@index_bp.get("/api/usage")
+def usage_get():
+    """Return the token usage ledger for the dashboard.
+
+    ``?days=`` accepts the four windows the page offers (1, 7, 14, 30); any
+    other value falls back to a week so a hand-edited URL cannot ask for an
+    unbounded scan the chart cannot draw.
+    """
+    report = summarize_usage(request.args.get("days"))
+    for key in ("by_model", "by_provider"):
+        for row in report[key]:
+            provider = row.get("provider") or "unknown"
+            row["provider_label"] = PROVIDER_LABELS.get(provider, provider)
+    return jsonify(report)
 
 
 @index_bp.get("/api/skills")

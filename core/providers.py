@@ -41,6 +41,7 @@ from core.settings import (
     normalize_provider,
     stored_api_keys,
 )
+from core.usage import record_usage
 
 
 FALLBACK_MODELS = {
@@ -1071,6 +1072,36 @@ def normalize_usage(usage: dict[str, Any] | None, input_key: str, output_key: st
     return result
 
 
+def reasoning_token_count(usage: dict[str, Any] | None, *paths: tuple[str, ...]) -> int | None:
+    """Read a provider's reasoning-token detail from the raw usage object.
+
+    The field sits at a different path per provider and is absent on older
+    responses, so each caller passes the paths its API uses and a missing value
+    simply leaves the usage unchanged.
+    """
+    if not isinstance(usage, dict):
+        return None
+    for path in paths:
+        value: Any = usage
+        for key in path:
+            if not isinstance(value, dict):
+                value = None
+                break
+            value = value.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return None
+
+
+def with_reasoning_tokens(usage: dict[str, int] | None, reasoning: int | None) -> dict[str, int] | None:
+    """Add the reasoning-token detail to normalized usage when it exists."""
+    if usage is None or reasoning is None:
+        return usage
+    result = dict(usage)
+    result["reasoning_tokens"] = reasoning
+    return result
+
+
 def is_openai_reasoning_model(provider: str, model: str) -> bool:
     """Return whether a model on an OpenAI-compatible endpoint takes reasoning_effort.
 
@@ -1241,10 +1272,18 @@ def call_openai(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
             f"OpenAI-compatible response contained no text (finishReason={finish_reason or 'none'})",
             finish_reason,
         )
+    raw_usage = data.get("usage")
     return ProviderReply(
         text=content,
         usage=usage_with_finish_reason(
-            normalize_usage(data.get("usage"), "prompt_tokens", "completion_tokens", "total_tokens"),
+            with_reasoning_tokens(
+                normalize_usage(raw_usage, "prompt_tokens", "completion_tokens", "total_tokens"),
+                reasoning_token_count(
+                    raw_usage,
+                    ("completion_tokens_details", "reasoning_tokens"),
+                    ("reasoning_tokens",),
+                ),
+            ),
             finish_reason,
         ),
         reasoning=openai_reasoning(message),
@@ -1322,7 +1361,10 @@ def call_gemini(messages: list[dict[str, Any]], settings: dict[str, Any]) -> Pro
     return ProviderReply(
         text=text,
         usage=usage_with_finish_reason(
-            normalize_usage(usage, "promptTokenCount", "candidatesTokenCount", "totalTokenCount"),
+            with_reasoning_tokens(
+                normalize_usage(usage, "promptTokenCount", "candidatesTokenCount", "totalTokenCount"),
+                reasoning_token_count(usage, ("thoughtsTokenCount",)),
+            ),
             candidate.get("finishReason"),
         ),
         reasoning=gemini_thought_text(content_parts),
@@ -1435,21 +1477,35 @@ PROVIDER_NETWORK_ERRORS = (
 
 
 def call_provider_reply(messages: list[dict[str, Any]], settings: dict[str, Any]) -> ProviderReply:
-    """Dispatch one chat turn, retrying once when the provider is unreachable."""
+    """Dispatch one chat turn, retrying once when the provider is unreachable.
+
+    Every successful answer also goes into the local usage ledger, so the
+    settings dashboard can report tokens per day, provider and model. The
+    ledger write never raises: a full disk must not fail the chat.
+    """
     provider = settings["provider"].lower()
+    reply: ProviderReply | None = None
     for attempt in range(2):
         try:
             if provider == "gemini":
-                return call_gemini(messages, settings)
-            if provider == "anthropic":
-                return call_anthropic(messages, settings)
-            return call_openai(messages, settings)
+                reply = call_gemini(messages, settings)
+            elif provider == "anthropic":
+                reply = call_anthropic(messages, settings)
+            else:
+                reply = call_openai(messages, settings)
+            break
         except PROVIDER_NETWORK_ERRORS as exc:
             if attempt:
                 raise
             # A stalled read or a dropped link usually clears on the next try.
             log_event("provider.retry", "Retrying the provider after a network error", provider=provider, error=str(exc)[:200])
             time.sleep(1)
+    if reply is None:
+        # The loop always either sets a reply or raises, so this is only a
+        # defensive guard for a future provider branch.
+        raise RuntimeError("The provider did not return a reply")
+    record_usage(provider, settings.get("model"), reply.usage)
+    return reply
 
 
 def call_provider(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
