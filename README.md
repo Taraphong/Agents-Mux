@@ -10,7 +10,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 
 - **Six providers** behind one chat page: OpenAI (or any OpenAI-compatible API), Google Gemini, Anthropic, Hugging Face, OpenRouter, and Groq.
 - **Per-message model and thinking level** (`off`, `low`, `medium`, `high`), plus an optional fallback provider/model that is retried once.
-- **Attachments**: any file up to 10 MB — text is read in the browser, images/audio/video/PDF travel inline, and other binaries send their name, type and size.
+- **Attachments**: any file up to 10 MB — text is read in the browser and only the first 20,000 characters are sent, images/audio/video/PDF travel inline, and other binaries send their name, type and size.
 - **Skills**: folders under `skills/` with a `SKILL.md` (YAML frontmatter plus guidelines, workflow and examples) and optional `scripts/`, `references/` and `assets/`, applied in Settings or for a single message with `/`.
 - **Pairing**: the page is protected by single-use Pairing Keys and revocable device sessions.
 - **Conversation history** organized by date, with rename, pin, lock/unlock, and delete.
@@ -107,7 +107,7 @@ python app.py
 
 - **Provider, model, and thinking level** are chosen in Settings and can be overridden for the next message from the toolbar above the chat box.
 - **Command execution mode** sits next to them: `Manual` (default) stops for approval before every tool call, while `Auto` runs tools within the turn without that prompt. **Machine access** still decides which paths and commands the tools may reach.
-- **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
+- **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text, trimmed to the first 20,000 characters with a notice; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
 - Markdown rendering can be turned off in Settings. Messages can be copied; Enter sends and Shift+Enter adds a newline.
 
 ### Slash commands
