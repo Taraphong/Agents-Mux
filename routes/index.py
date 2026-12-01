@@ -104,6 +104,7 @@ from core.tools import (
     run_local_tool,
     strip_tool_markers,
     tool_definitions,
+    tool_error,
 )
 from core.update_job import (
     UpdateJobError,
@@ -1910,11 +1911,22 @@ def chat():
             approved = command_mode == "auto" or bool(approval_request)
             results: list[Any] = [None] * len(tool_requests)
             if len(tool_requests) == 1:
-                results[0] = run_local_tool(
-                    tool_requests[0]["name"],
-                    tool_requests[0]["arguments"],
-                    approved=approved,
-                )
+                try:
+                    results[0] = run_local_tool(
+                        tool_requests[0]["name"],
+                        tool_requests[0]["arguments"],
+                        approved=approved,
+                    )
+                except Exception as exc:
+                    results[0] = tool_error(
+                        tool_requests[0]["name"], str(exc)
+                    )
+                    log_event(
+                        "tool.failed",
+                        f"Tool {tool_requests[0]['name']} failed",
+                        tool=tool_requests[0]["name"],
+                        error=str(exc)[:300],
+                    )
             else:
                 with ThreadPoolExecutor(max_workers=len(tool_requests)) as pool:
                     future_to_index: dict[Any, int] = {
@@ -1935,10 +1947,9 @@ def chat():
                             # One tool failing must not discard the others:
                             # surface the error as a tool result so the model
                             # can react to it.
-                            results[index] = {
-                                "tool": tool_request["name"],
-                                "error": str(exc),
-                            }
+                            results[index] = tool_error(
+                                tool_request["name"], str(exc)
+                            )
                             log_event(
                                 "tool.failed",
                                 f"Tool {tool_request['name']} failed",

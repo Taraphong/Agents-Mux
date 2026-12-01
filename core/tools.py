@@ -357,13 +357,13 @@ def _handle_create_skill(arguments: dict[str, Any], approved: bool) -> dict[str,
         display_path = str(path.relative_to(PROJECT_ROOT))
     except ValueError:
         display_path = str(path)
-    result = {
-        "tool": "create_skill",
-        "name": created["name"],
-        "path": display_path,
-        "description": created["description"],
-        "files": created["files"],
-    }
+    result = tool_ok(
+        "create_skill",
+        name=created["name"],
+        path=display_path,
+        description=created["description"],
+        files=created["files"],
+    )
     log_event("tool.success", f"Created skill {created['name']}", tool="create_skill", path=result["path"])
     return result
 
@@ -398,7 +398,11 @@ def _handle_create_schedule(arguments: dict[str, Any], approved: bool) -> dict[s
         jobs.append(job)
         save_schedules(jobs)
     log_event("schedule.created", f"Created scheduled job {job['name']}", job=job["id"], schedule=schedule)
-    return {"tool": "create_schedule", "job": job, "timezone": datetime.now().astimezone().tzname()}
+    return tool_ok(
+        "create_schedule",
+        job=job,
+        timezone=datetime.now().astimezone().tzname(),
+    )
 
 
 def _handle_list_schedules(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
@@ -417,12 +421,12 @@ def _handle_list_schedules(arguments: dict[str, Any], approved: bool) -> dict[st
         for job in load_schedules()
         if isinstance(job, dict)
     ]
-    result = {
-        "tool": "list_schedules",
-        "jobs": items,
-        "count": len(items),
-        "timezone": datetime.now().astimezone().tzname(),
-    }
+    result = tool_ok(
+        "list_schedules",
+        jobs=items,
+        count=len(items),
+        timezone=datetime.now().astimezone().tzname(),
+    )
     log_event("tool.success", "Used list_schedules", tool="list_schedules", count=len(items))
     return result
 
@@ -430,7 +434,7 @@ def _handle_list_schedules(arguments: dict[str, Any], approved: bool) -> dict[st
 def _handle_get_settings(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
     snapshot = settings_snapshot()
     log_event("tool.success", "Used get_settings", tool="get_settings")
-    return {"tool": "get_settings", "settings": snapshot}
+    return tool_ok("get_settings", settings=snapshot)
 
 
 def _handle_update_settings(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
@@ -450,7 +454,11 @@ def _handle_update_settings(arguments: dict[str, Any], approved: bool) -> dict[s
         raise ValueError(str(exc)) from exc
     if changed:
         log_event("settings.updated", "Updated settings with a tool call", keys=",".join(changed))
-    return {"tool": "update_settings", "updated": changed, "settings": settings_snapshot(updated)}
+    return tool_ok(
+        "update_settings",
+        updated=changed,
+        settings=settings_snapshot(updated),
+    )
 
 
 def _handle_update_schedule(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
@@ -481,7 +489,11 @@ def _handle_update_schedule(arguments: dict[str, Any], approved: bool) -> dict[s
             job["enabled"] = bool(arguments["enabled"])
         save_schedules(jobs)
     log_event("schedule.updated", f"Updated scheduled job {job['name']}", job=job_id)
-    return {"tool": "update_schedule", "job": job, "timezone": datetime.now().astimezone().tzname()}
+    return tool_ok(
+        "update_schedule",
+        job=job,
+        timezone=datetime.now().astimezone().tzname(),
+    )
 
 
 def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
@@ -513,7 +525,12 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
             files.append(display_tool_path(Path(dirpath, filename)))
         if truncated:
             break
-    result = {"tool": "list_files", "files": files, "truncated": truncated, "scope": "machine" if machine_access else "project"}
+    result = tool_ok(
+        "list_files",
+        files=files,
+        truncated=truncated,
+        scope="machine" if machine_access else "project",
+    )
     log_event("tool.success", "Used list_files", tool="list_files", count=len(files))
     return result
 
@@ -546,7 +563,12 @@ def _handle_read_file(arguments: dict[str, Any], approved: bool) -> dict[str, An
             content = redact_command_output(content, secrets_before_read)
     else:
         content = path.read_text(encoding="utf-8", errors="replace")
-    result = {"tool": "read_file", "path": display_tool_path(path), "content": content, "scope": "machine" if machine_access else "project"}
+    result = tool_ok(
+        "read_file",
+        path=display_tool_path(path),
+        content=content,
+        scope="machine" if machine_access else "project",
+    )
     log_event("tool.success", "Used read_file", tool="read_file", path=result["path"])
     return result
 
@@ -573,7 +595,11 @@ def _handle_write_file(arguments: dict[str, Any], approved: bool) -> dict[str, A
         raise PermissionError("Writing files that hold secrets, certificates or history is not allowed")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
-    result = {"tool": "write_file", "path": display_tool_path(path), "bytes": len(content.encode("utf-8"))}
+    result = tool_ok(
+        "write_file",
+        path=display_tool_path(path),
+        bytes=len(content.encode("utf-8")),
+    )
     log_event("tool.success", "Used write_file", tool="write_file", path=result["path"], bytes=result["bytes"])
     return result
 
@@ -592,17 +618,17 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
         if timed_out:
             returncode = 124
         secrets_found = secret_values(launch_secrets)
-        result = {
-            "tool": "run_command",
-            "command": redact_command_output(command, secrets_found),
-            "returncode": returncode,
-            "stdout": redact_command_output(stdout, secrets_found),
-            "stderr": redact_command_output(stderr, secrets_found),
-            "timed_out": timed_out,
-            "truncated": truncated,
-            "duration_ms": duration_ms,
-            "scope": "machine",
-        }
+        result = tool_ok(
+            "run_command",
+            command=redact_command_output(command, secrets_found),
+            returncode=returncode,
+            stdout=redact_command_output(stdout, secrets_found),
+            stderr=redact_command_output(stderr, secrets_found),
+            timed_out=timed_out,
+            truncated=truncated,
+            duration_ms=duration_ms,
+            scope="machine",
+        )
         log_event(
             "tool.success" if returncode == 0 else "tool.failed",
             f"Command finished ({returncode})",
@@ -631,16 +657,16 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
         stdout, stderr = captured_text(exc.stdout), captured_text(exc.stderr)
     stdout, stdout_cut = tail_text(stdout)
     stderr, stderr_cut = tail_text(stderr)
-    result = {
-        "tool": "run_command",
-        "command": redact_command_output(command, secrets_found),
-        "returncode": returncode,
-        "stdout": redact_command_output(stdout, secrets_found),
-        "stderr": redact_command_output(stderr, secrets_found),
-        "timed_out": timed_out,
-        "truncated": stdout_cut or stderr_cut,
-        "scope": "project",
-    }
+    result = tool_ok(
+        "run_command",
+        command=redact_command_output(command, secrets_found),
+        returncode=returncode,
+        stdout=redact_command_output(stdout, secrets_found),
+        stderr=redact_command_output(stderr, secrets_found),
+        timed_out=timed_out,
+        truncated=stdout_cut or stderr_cut,
+        scope="project",
+    )
     log_event(
         "tool.success" if returncode == 0 else "tool.failed",
         f"Command finished ({returncode})",
@@ -653,7 +679,7 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
 def _handle_ask_user(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
     # ask_user is intercepted by the chat route before reaching run_local_tool.
     # It never executes server-side; this handler exists only for the registry.
-    return {"tool": "ask_user", "arguments": arguments}
+    return tool_ok("ask_user", arguments=arguments)
 
 
 # Register every tool with its JSON schema and handler. Schemas mirror the
@@ -832,6 +858,23 @@ TOOL_REGISTRY.register(ToolSpec(
 def tool_definitions() -> list[dict[str, Any]]:
     """Return the OpenAI-compatible tool definitions for native function calling."""
     return TOOL_REGISTRY.definitions()
+
+
+def tool_ok(name: str, **data: Any) -> dict[str, Any]:
+    """Build a standardized successful tool result.
+
+    Every result carries ``tool`` and ``ok`` so the model can tell at a glance
+    whether the call succeeded, plus any tool-specific ``data`` fields at the
+    top level for backward compatibility.
+    """
+    result: dict[str, Any] = {"tool": name, "ok": True}
+    result.update(data)
+    return result
+
+
+def tool_error(name: str, error: str) -> dict[str, Any]:
+    """Build a standardized failed tool result."""
+    return {"tool": name, "ok": False, "error": error}
 
 
 def parse_command(command: str) -> list[str]:
