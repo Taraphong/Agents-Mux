@@ -523,7 +523,7 @@ def settings_get():
 
 @index_bp.get("/api/usage")
 def usage_get():
-    """Return the token usage ledger for the settings dashboard.
+    """Return the token usage ledger for the dashboard.
 
     ``?days=`` accepts the four windows the page offers (1, 7, 14, 30); any
     other value falls back to a week so a hand-edited URL cannot ask for an

@@ -30,6 +30,7 @@ const I18N = {
     "chat.tempStop": "ปิดแชทชั่วคราว",
     "chat.temporaryStarted": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "nav.chat": "แชต",
+    "nav.usage": "แดชบอร์ด",
     "nav.settings": "ตั้งค่า",
     "nav.schedule": "งานตามเวลา",
     "nav.logs": "Log",
@@ -523,6 +524,7 @@ const I18N = {
       "เว็บแชต AI ที่รันบน Termux พร้อมหน้า settings สำหรับควบคุม provider, model, endpoint, prompt และพารามิเตอร์ต่าง ๆ",
     "about.text2":
       "API key จะเก็บฝั่งเซิร์ฟเวอร์ในไฟล์ตั้งค่าที่ไม่ถูก commit เข้า Git",
+    "page.usage": "แดชบอร์ด",
     "page.settings": "ตั้งค่าระบบ",
     "page.schedule": "งานตามเวลา",
     "page.logs": "Log",
@@ -696,6 +698,11 @@ const I18N = {
     "settings.group.usageDesc":
       "สรุป token ที่ใช้จริงจากทุกคำตอบของโมเดล แยกตามช่วงเวลา ค่าย และโมเดล",
     "usage.title": "การใช้ Token",
+    "usage.byProvider": "แยกตามค่าย",
+    "usage.byModel": "แยกตามโมเดล",
+    "usage.provider": "ค่าย",
+    "usage.model": "โมเดล",
+    "usage.totalColumn": "รวม",
     "usage.hint":
       "ตัวเลขมาจาก usage ที่ค่ายส่งกลับมาทุกครั้งที่โมเดลตอบ และเริ่มนับตั้งแต่เปิดใช้หน้านี้",
     "usage.rangeAria": "เลือกช่วงเวลาของสถิติ",
@@ -806,6 +813,7 @@ const I18N = {
     "chat.tempStop": "Turn off temporary chat",
     "chat.temporaryStarted": "Temporary chat — messages are not saved to history",
     "nav.chat": "Chat",
+    "nav.usage": "Dashboard",
     "nav.settings": "Settings",
     "nav.schedule": "Scheduled jobs",
     "nav.logs": "Logs",
@@ -1300,6 +1308,7 @@ const I18N = {
       "A self-hosted AI chat app running on Termux, with a settings page for provider, model, endpoint, prompt, and response parameters.",
     "about.text2":
       "API keys are stored only on the server in a settings file that is not committed to Git.",
+    "page.usage": "Dashboard",
     "page.settings": "Settings",
     "page.schedule": "Scheduled jobs",
     "page.logs": "Logs",
@@ -1473,6 +1482,11 @@ const I18N = {
     "settings.group.usageDesc":
       "Token totals from every model answer, broken down by period, provider and model",
     "usage.title": "Token usage",
+    "usage.byProvider": "By provider",
+    "usage.byModel": "By model",
+    "usage.provider": "Provider",
+    "usage.model": "Model",
+    "usage.totalColumn": "Total",
     "usage.hint":
       "Numbers come from the usage each provider sends back with every answer; counting starts when this page is first used.",
     "usage.rangeAria": "Choose the reporting period",
@@ -3356,9 +3370,6 @@ document.querySelectorAll("nav button").forEach((button) =>
       loadSettings();
       loadAuthSessions();
       loadServerStatus();
-      // Reopening Settings keeps the last section; the usage panel refreshes
-      // its numbers instead of showing the snapshot from the previous visit.
-      if (activeSettingsSection === "usage") loadUsage();
     }
     if (button.dataset.view === "schedule") {
       loadSchedules();
@@ -3367,6 +3378,9 @@ document.querySelectorAll("nav button").forEach((button) =>
       stopScheduleRefresh();
     }
     if (button.dataset.view === "memory") loadMemory();
+    // The dashboard reads the ledger on every visit so the totals are current
+    // after a chat turn or a scheduled job.
+    if (button.dataset.view === "usage") loadUsage();
     if (button.dataset.view === "logs") loadLogs();
     updateLogsScrollTopVisibility();
     closeSidebar();
@@ -3375,7 +3389,6 @@ document.querySelectorAll("nav button").forEach((button) =>
 const SETTINGS_SECTIONS = [
   "connection",
   "models",
-  "usage",
   "agent",
   "response",
   "integrations",
@@ -3429,11 +3442,6 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // The model panel reads the provider list, so it loads when opened.
     if (button.dataset.settingsSection === "models") {
       loadVisibleModels();
-    }
-    // The usage panel reads the ledger on every visit so the totals are
-    // current after a chat turn or a scheduled job.
-    if (button.dataset.settingsSection === "usage") {
-      loadUsage();
     }
   });
 });
@@ -6276,31 +6284,26 @@ function usageDetail(label, value) {
   return item;
 }
 
-function renderUsageModels(report) {
-  const list = $("usage-models");
-  if (!list) return;
-  list.innerHTML = "";
+function renderUsageProviders(report) {
+  const grid = $("usage-providers");
+  if (!grid) return;
+  grid.innerHTML = "";
   const rows =
-    report && Array.isArray(report.by_model) ? report.by_model : [];
-  const empty = $("usage-empty");
-  if (empty) empty.hidden = rows.length > 0;
+    report && Array.isArray(report.by_provider) ? report.by_provider : [];
   rows.forEach((row) => {
-    const item = document.createElement("div");
-    item.className = "usage-model-row";
-    const main = document.createElement("div");
-    main.className = "usage-model-main";
-    const provider = document.createElement("span");
-    provider.className = "usage-model-provider";
-    provider.textContent = row.provider_label || t("usage.unknownProvider");
-    const model = document.createElement("span");
-    model.className = "usage-model-name";
-    model.textContent = row.model || t("usage.unknownModel");
-    const total = document.createElement("span");
-    total.className = "usage-model-total";
+    const card = document.createElement("div");
+    card.className = "usage-provider-card";
+    const head = document.createElement("div");
+    head.className = "usage-provider-head";
+    const name = document.createElement("span");
+    name.className = "usage-provider-name";
+    name.textContent = row.provider_label || t("usage.unknownProvider");
+    const total = document.createElement("strong");
+    total.className = "usage-provider-total";
     total.textContent = formatTokenCount(row.total_tokens);
-    main.append(provider, model, total);
+    head.append(name, total);
     const detail = document.createElement("div");
-    detail.className = "usage-model-detail";
+    detail.className = "usage-provider-detail";
     detail.append(
       usageDetail(t("usage.input"), formatTokenCount(row.input_tokens)),
       usageDetail(t("usage.output"), formatTokenCount(row.output_tokens)),
@@ -6308,13 +6311,79 @@ function renderUsageModels(report) {
         t("usage.reasoning"),
         formatTokenCount(row.reasoning_tokens),
       ),
-      usageDetail(
-        t("usage.requests"),
-        formatTokenCount(row.requests),
+      usageDetail(t("usage.requests"), formatTokenCount(row.requests)),
+    );
+    card.append(head, detail);
+    grid.appendChild(card);
+  });
+}
+
+function usageTableCell(text, label, className = "") {
+  const cell = document.createElement("td");
+  cell.textContent = text;
+  cell.dataset.label = label;
+  if (className) cell.className = className;
+  return cell;
+}
+
+function renderUsageModels(report) {
+  const body = $("usage-models");
+  if (!body) return;
+  body.innerHTML = "";
+  const rows =
+    report && Array.isArray(report.by_model) ? report.by_model : [];
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.appendChild(
+      usageTableCell(
+        row.provider_label || t("usage.unknownProvider"),
+        t("usage.provider"),
+        "usage-provider-cell",
       ),
     );
-    item.append(main, detail);
-    list.appendChild(item);
+    tr.appendChild(
+      usageTableCell(
+        row.model || t("usage.unknownModel"),
+        t("usage.model"),
+        "usage-model-cell",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.input_tokens),
+        t("usage.input"),
+        "usage-number",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.output_tokens),
+        t("usage.output"),
+        "usage-number",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.reasoning_tokens),
+        t("usage.reasoning"),
+        "usage-number",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.total_tokens),
+        t("usage.totalColumn"),
+        "usage-number usage-total-cell",
+      ),
+    );
+    tr.appendChild(
+      usageTableCell(
+        formatTokenCount(row.requests),
+        t("usage.requests"),
+        "usage-number",
+      ),
+    );
+    body.appendChild(tr);
   });
 }
 
@@ -6338,7 +6407,20 @@ function renderUsage() {
       })
     : "";
   renderUsageChart(usageReport);
+  renderUsageProviders(usageReport);
   renderUsageModels(usageReport);
+  const hasRows = Boolean(
+    usageReport &&
+      Array.isArray(usageReport.by_model) &&
+      usageReport.by_model.length,
+  );
+  document.querySelectorAll(".usage-section-title, .usage-table-wrap").forEach(
+    (element) => {
+      element.hidden = !hasRows;
+    },
+  );
+  $("usage-providers").hidden = !hasRows;
+  $("usage-empty").hidden = hasRows;
 }
 
 document.querySelectorAll("[data-usage-days]").forEach((button) => {
