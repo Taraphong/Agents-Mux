@@ -964,6 +964,12 @@ def clean_messages(messages: list[dict[str, Any]], settings: dict[str, Any]) -> 
             entry["tool_calls"] = item["tool_calls"]
         if item.get("tool_call_id"):
             entry["tool_call_id"] = item["tool_call_id"]
+        # Replay data a provider needs on a tool-continuation turn: Anthropic's
+        # signed thinking blocks and Gemini's signed parts must survive cleaning.
+        if isinstance(item.get("thinking_blocks"), list):
+            entry["thinking_blocks"] = item["thinking_blocks"]
+        if isinstance(item.get("signed_parts"), list):
+            entry["signed_parts"] = item["signed_parts"]
         result.append(entry)
     return result
 
@@ -977,6 +983,12 @@ def gemini_parts(message: dict[str, Any]) -> list[dict[str, Any]]:
     parts: list[dict[str, Any]] = []
     role = str(message.get("role", "user"))
     if role == "assistant" and isinstance(message.get("tool_calls"), list):
+        # Replay the original signed model parts when the provider returned them
+        # (Gemini 3 attaches a thoughtSignature that must be sent back with the
+        # functionCall parts); fall back to rebuilding from id/name/arguments.
+        signed = message.get("signed_parts")
+        if isinstance(signed, list) and signed:
+            return list(signed)
         text = str(message.get("content") or "")
         if text:
             parts.append({"text": text})
@@ -1085,6 +1097,12 @@ def anthropic_message(message: dict[str, Any]) -> dict[str, Any]:
     role = str(message.get("role", "user"))
     if role == "assistant" and isinstance(message.get("tool_calls"), list):
         blocks: list[dict[str, Any]] = []
+        # Anthropic requires the original signed thinking blocks to be replayed
+        # unchanged alongside the tool_use blocks when extended thinking is on;
+        # dropping them makes the API reject the continuation.
+        thinking_blocks = message.get("thinking_blocks")
+        if isinstance(thinking_blocks, list):
+            blocks.extend(block for block in thinking_blocks if isinstance(block, dict))
         text = str(message.get("content") or "")
         if text:
             blocks.append({"type": "text", "text": text})
@@ -1262,12 +1280,20 @@ class ProviderReply:
     ``tool_calls`` holds native function-call requests from the provider when
     function calling is supported (OpenAI-compatible, Anthropic, Gemini).
     Each entry is {"id": str, "name": str, "arguments": dict}.
+
+    ``thinking_blocks`` keeps the original signed Anthropic thinking blocks so a
+    tool-continuation turn can replay them unchanged (Anthropic rejects a
+    tool_use turn that dropped them). ``signed_parts`` keeps the original Gemini
+    parts (including Gemini 3 ``thoughtSignature``) for the same reason. Both are
+    provider-specific replay data and never shown to the user.
     """
 
     text: str
     usage: dict[str, Any] | None = None
     reasoning: str = ""
     tool_calls: list[dict[str, Any]] | None = None
+    thinking_blocks: list[dict[str, Any]] | None = None
+    signed_parts: list[dict[str, Any]] | None = None
 
 
 def join_reasoning(parts: Iterable[Any]) -> str:
@@ -1346,8 +1372,12 @@ def call_openai(
         "messages": [openai_message(item) for item in messages],
     }
     if tools:
-        payload["tools"] = tools
-        payload["tool_choice"] = "required"
+        # The shared tool definitions are flat {name, description, parameters};
+        # Chat Completions expects each wrapped as a type:"function" entry.
+        payload["tools"] = [{"type": "function", "function": tool} for tool in tools]
+        # auto lets the model call a tool or return a final answer; required
+        # would force a tool call every turn and never finish.
+        payload["tool_choice"] = "auto"
     if reasoning_model and normalize_provider(settings["provider"]) == "openai":
         # Only the native OpenAI endpoint renamed the output cap to
         # max_completion_tokens; OpenAI-compatible routers still expect
@@ -1405,6 +1435,11 @@ def call_openai(
                 arguments = arguments_raw
             else:
                 arguments = {}
+            # A decoded value that is not a JSON object (for example a bare list
+            # like []) must not reach run_local_tool; keep {} as the valid
+            # zero-argument object.
+            if not isinstance(arguments, dict):
+                arguments = {}
             if name:
                 tool_calls.append({"id": tc.get("id", ""), "name": name, "arguments": arguments})
     if not str(content or "").strip() and not tool_calls:
@@ -1431,6 +1466,34 @@ def call_openai(
         reasoning=openai_reasoning(message),
         tool_calls=tool_calls,
     )
+
+
+def gemini_schema_parameters(parameters: Any) -> dict[str, Any]:
+    """Return a JSON Schema safe for Gemini's restricted ``parameters`` field.
+
+    Gemini's Schema object is an OpenAPI subset that rejects JSON Schema keywords
+    such as ``additionalProperties`` (and ``$schema``). Strip them recursively so
+    the shared flat definition can be sent without a 400. The richer
+    ``parametersJsonSchema`` field is not used because older Gemini models do not
+    accept it.
+    """
+    if not isinstance(parameters, dict):
+        return {"type": "object", "properties": {}}
+    dropped = {"additionalProperties", "$schema"}
+    converted: dict[str, Any] = {}
+    for key, value in parameters.items():
+        if key in dropped:
+            continue
+        if isinstance(value, dict):
+            converted[key] = gemini_schema_parameters(value)
+        elif isinstance(value, list):
+            converted[key] = [
+                gemini_schema_parameters(item) if isinstance(item, dict) else item
+                for item in value
+            ]
+        else:
+            converted[key] = value
+    return converted
 
 
 def call_gemini(
@@ -1480,13 +1543,17 @@ def call_gemini(
                     {
                         "name": t["name"],
                         "description": t.get("description", ""),
-                        "parameters": t.get("parameters", {"type": "object", "properties": {}}),
+                        "parameters": gemini_schema_parameters(
+                            t.get("parameters", {"type": "object", "properties": {}})
+                        ),
                     }
                     for t in tools
                 ]
             }
         ]
-        request_payload["toolConfig"] = {"functionCallingConfig": {"mode": "required"}}
+        # AUTO lets Gemini call a tool or return a final answer; required would
+        # force another tool call on every continuation and never finish.
+        request_payload["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
     system_instruction = next((message["content"] for message in messages if message["role"] == "system"), "")
     if system_instruction:
         request_payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
@@ -1550,6 +1617,9 @@ def call_gemini(
         ),
         reasoning=gemini_thought_text(content_parts),
         tool_calls=tool_calls,
+        # Keep the original parts so a tool continuation replays the signed
+        # functionCall parts (Gemini 3 thoughtSignature) unchanged.
+        signed_parts=content_parts if tool_calls else None,
     )
 
 
@@ -1605,7 +1675,9 @@ def call_anthropic(
             }
             for t in tools
         ]
-        payload["tool_choice"] = {"type": "required"}
+        # auto allows tool use while still permitting a final text answer; the
+        # old "required" is not a valid Anthropic type and is rejected with 400.
+        payload["tool_choice"] = {"type": "auto"}
     thinking_level = settings.get("thinking_level", "off")
     if thinking_level in {"low", "medium", "high"}:
         if anthropic_adaptive_thinking_supported(settings["model"]):
@@ -1677,6 +1749,16 @@ def call_anthropic(
         ),
         reasoning=anthropic_reasoning(content_blocks),
         tool_calls=tool_calls,
+        # Replay the original signed thinking blocks (plain and redacted) on a
+        # tool continuation; anthropic_message() sends them before the tool_use
+        # blocks. Only the text is shown to the user via ``reasoning``.
+        thinking_blocks=[
+            block
+            for block in content_blocks
+            if isinstance(block, dict) and block.get("type") in {"thinking", "redacted_thinking"}
+        ]
+        if tool_calls
+        else None,
     )
 # A timeout or a dropped connection means the provider or the network failed,
 # not the app: retry once and let the caller report it as such.
