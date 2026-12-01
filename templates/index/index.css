@@ -5604,7 +5604,17 @@ body.light-theme .user {
 /* Temporary chat: same rail button as New chat, marked with a dashed outline
    and a badge while it is the active conversation. */
 .new-chat.temporary-chat {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  margin: 0 0 14px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 999px;
   border-style: dashed;
+}
+.new-chat[hidden] {
+  display: none;
 }
 .temporary-badge {
   flex: 0 0 auto;
