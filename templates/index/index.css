@@ -6006,7 +6006,13 @@ body.light-theme .model-menu-thinking {
   }
 }
 
-/* Token usage dashboard (Settings → Usage) */
+/* Token usage dashboard (sidebar → Dashboard) */
+.usage-head {
+  align-items: flex-start;
+}
+.usage-head .hint {
+  margin: 0;
+}
 .usage-range {
   display: flex;
   flex-wrap: wrap;
@@ -6092,51 +6098,88 @@ body.light-theme .model-menu-thinking {
   font-size: 0.62rem;
   white-space: nowrap;
 }
-.usage-model-row {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07));
+.usage-section-title {
+  margin: 22px 0 10px;
+  font-size: 0.9rem;
+  letter-spacing: 0.01em;
 }
-.usage-model-row:last-child {
-  border-bottom: 0;
+.usage-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
 }
-.usage-model-main {
+.usage-provider-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07));
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.06);
+}
+.usage-provider-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
 }
-.usage-model-provider {
-  flex: 0 0 auto;
+.usage-provider-name {
   color: var(--muted, #94a3b8);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.usage-model-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.usage-model-total {
-  flex: 0 0 auto;
-  font-size: 1rem;
+.usage-provider-total {
+  font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
 }
-.usage-model-detail {
+.usage-provider-detail {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 4px;
+  gap: 4px 12px;
+  margin-top: 6px;
   color: var(--muted, #94a3b8);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-variant-numeric: tabular-nums;
 }
-.usage-model-detail b {
+.usage-provider-detail b {
+  font-weight: 600;
+}
+.usage-table-wrap {
+  overflow-x: auto;
+}
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.usage-table th,
+.usage-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07));
+  text-align: left;
+  white-space: nowrap;
+}
+.usage-table th {
+  color: var(--muted, #94a3b8);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.usage-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.usage-table .usage-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.usage-total-cell {
+  font-weight: 700;
+}
+.usage-provider-cell {
+  color: var(--muted, #94a3b8);
+  font-size: 0.8rem;
+}
+.usage-model-cell {
   font-weight: 600;
 }
 .usage-empty,
@@ -6144,7 +6187,8 @@ body.light-theme .model-menu-thinking {
   margin: 10px 0 0;
   font-size: 0.78rem;
 }
-body.light-theme .usage-stat {
+body.light-theme .usage-stat,
+body.light-theme .usage-provider-card {
   background: #f5f8fc;
 }
 body.light-theme .usage-stat-total {
@@ -6154,12 +6198,47 @@ body.light-theme .usage-stat-total {
     rgba(14, 165, 233, 0.08)
   );
 }
-body.light-theme .usage-model-row {
+body.light-theme .usage-table th,
+body.light-theme .usage-table td {
   border-color: #e2e8f0;
 }
 @media (max-width: 900px) {
   .usage-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .usage-table thead {
+    display: none;
+  }
+  .usage-table,
+  .usage-table tbody,
+  .usage-table tr,
+  .usage-table td {
+    display: block;
+    width: 100%;
+  }
+  .usage-table tr {
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07));
+  }
+  .usage-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .usage-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    border: 0;
+    white-space: normal;
+  }
+  .usage-table td::before {
+    content: attr(data-label);
+    color: var(--muted, #94a3b8);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
 }
 @media (max-width: 560px) {

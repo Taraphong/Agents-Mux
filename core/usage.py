@@ -2,7 +2,7 @@
 
 Every provider answer carries a usage object with the tokens it consumed. This
 module appends one JSON line per answered request to a small local file, so the
-settings dashboard can report totals per day, provider and model without asking
+dashboard can report totals per day, provider and model without asking
 the provider again.
 
 The ledger is machine-specific user data: it is never committed, it is not
