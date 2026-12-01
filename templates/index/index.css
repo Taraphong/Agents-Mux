@@ -5577,6 +5577,30 @@ body.light-theme .user {
 }
 
 /* ---- Motion and micro-interactions ------------------------------------ */
+/* The page title and the temporary badge share one header slot, so the badge
+   stays beside the title when the header centers that slot on narrow screens.
+   Without the wrapper the badge is its own flex item and floats away from an
+   absolutely centered title. */
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  header h1 {
+    position: static;
+    transform: none;
+    max-width: none;
+  }
+  .header-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 170px);
+  }
+}
+
 /* Temporary chat: same rail button as New chat, marked with a dashed outline
    and a badge while it is the active conversation. */
 .new-chat.temporary-chat {
