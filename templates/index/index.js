@@ -26,7 +26,6 @@ const I18N = {
     "sidebar.newChat": "แชตใหม่",
     "sidebar.temporaryChat": "แชตชั่วคราว",
     "chat.temporaryBadge": "ชั่วคราว",
-    "chat.temporaryBadgeHint": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "chat.temporaryStarted": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "nav.chat": "แชต",
     "nav.settings": "ตั้งค่า",
@@ -756,7 +755,6 @@ const I18N = {
     "sidebar.newChat": "New chat",
     "sidebar.temporaryChat": "Temporary chat",
     "chat.temporaryBadge": "Temporary",
-    "chat.temporaryBadgeHint": "Temporary chat — messages are not saved to history",
     "chat.temporaryStarted": "Temporary chat — messages are not saved to history",
     "nav.chat": "Chat",
     "nav.settings": "Settings",
@@ -1771,8 +1769,7 @@ function setConversationTitle(title) {
   updatePageTitle();
 }
 function updateTemporaryIndicator() {
-  const badge = $("temporary-badge");
-  if (badge) badge.hidden = !temporaryChat;
+  $("temporary-badge").hidden = !temporaryChat;
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -3701,9 +3698,9 @@ function refreshTitleAfterPromptEdit(
 async function saveConversation(sessionToken = null) {
   if (!messages.length) return null;
   if (temporaryChat) {
-    // A temporary chat has no record to write: return a stand-in so the turn
-    // continues, and leave the id empty so the append paths skip the API.
-    return { temporary: true };
+    // No record to write: a truthy stand-in lets the turn continue, and its
+    // missing id makes the append paths skip the API.
+    return {};
   }
   const targetConversationId = conversationId;
   const isCurrent = () =>
@@ -6341,7 +6338,7 @@ $("history-list").addEventListener("click", async (event) => {
 });
 $("new-chat").addEventListener("click", () => startNewChat("new"));
 $("temporary-chat").addEventListener("click", () =>
-  startNewChat("temporary", true),
+  startNewChat("new", true),
 );
 window.addEventListener("online", () => {
   if (pendingHistoryAppends.size) flushPendingAppends();
@@ -6672,14 +6669,7 @@ function renderMessages(keepTyping = false) {
     container.scrollTop = container.scrollHeight;
   };
   if (!messages.length) {
-    if (emptyConversationMode === "temporary") {
-      const divider = document.createElement("div");
-      divider.className = "session-divider";
-      const span = document.createElement("span");
-      span.textContent = t("chat.temporaryStarted");
-      divider.appendChild(span);
-      container.appendChild(divider);
-    } else if (emptyConversationMode === "deleted") {
+    if (emptyConversationMode === "deleted") {
       const el = document.createElement("div");
       el.className = "message assistant";
       const text = document.createElement("div");
@@ -6690,7 +6680,9 @@ function renderMessages(keepTyping = false) {
       const divider = document.createElement("div");
       divider.className = "session-divider";
       const span = document.createElement("span");
-      span.textContent = t("history.startedNew");
+      span.textContent = t(
+        temporaryChat ? "chat.temporaryStarted" : "history.startedNew",
+      );
       divider.appendChild(span);
       container.appendChild(divider);
     }

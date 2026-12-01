@@ -5581,10 +5581,6 @@ body.light-theme .user {
    and a badge while it is the active conversation. */
 .new-chat.temporary-chat {
   border-style: dashed;
-  color: var(--muted, #94a3b8);
-}
-.new-chat.temporary-chat:hover {
-  color: var(--text, #e5e7eb);
 }
 .temporary-badge {
   flex: 0 0 auto;
@@ -5596,9 +5592,6 @@ body.light-theme .user {
   font-weight: 600;
   letter-spacing: 0.03em;
   white-space: nowrap;
-}
-.temporary-badge[hidden] {
-  display: none;
 }
 
 body.lg-capable :is(.card, .schedule-item, .log-row, .new-chat):hover {
