@@ -162,6 +162,7 @@ const I18N = {
     "slash.helpDesc": "แสดงรายการคำสั่งทั้งหมด",
     "slash.newDesc": "เริ่มบทสนทนาใหม่",
     "slash.clearDesc": "ล้างบริบทการสนทนาปัจจุบัน",
+    "slash.tempDesc": "เริ่มแชทชั่วคราวที่ไม่บันทึกประวัติ",
     "slash.modelDesc": "ดู เปลี่ยน หรือตรวจสอบ model ที่ใช้งาน",
     "slash.modelsDesc": "ดูรายการ model หรือสลับ provider/model",
     "slash.statusDesc": "ตรวจสอบสถานะการเชื่อมต่อ",
@@ -177,6 +178,7 @@ const I18N = {
     "slash.unknown": "ไม่รู้จักคำสั่ง “/{command}” — พิมพ์ /help เพื่อดูคำสั่งทั้งหมด",
     "slash.newDone": "เริ่มบทสนทนาใหม่แล้ว",
     "slash.clearDone": "ล้างบริบทการสนทนาแล้ว",
+    "slash.tempDone": "เริ่มแชทชั่วคราวแล้ว — ข้อความจะไม่ถูกบันทึกในประวัติ",
     "slash.modelInfo": "Provider: {provider}\nModel: {model}\nสถานะ: {status}",
     "slash.modelsTitle": "Model ของ {provider}",
     "slash.modelsEmpty": "ไม่พบรายการ model",
@@ -908,6 +910,7 @@ const I18N = {
     "slash.helpDesc": "Show every command",
     "slash.newDesc": "Start a new conversation",
     "slash.clearDesc": "Clear the current conversation context",
+    "slash.tempDesc": "Start a temporary chat that is not saved to history",
     "slash.modelDesc": "Show, change or check the active model",
     "slash.modelsDesc": "List models or switch provider/model",
     "slash.statusDesc": "Check the connection status",
@@ -923,6 +926,7 @@ const I18N = {
     "slash.unknown": "Unknown command “/{command}” — type /help to see all commands",
     "slash.newDone": "Started a new conversation",
     "slash.clearDone": "Cleared the conversation context",
+    "slash.tempDone": "Temporary chat started — messages are not saved to history",
     "slash.modelInfo": "Provider: {provider}\nModel: {model}\nStatus: {status}",
     "slash.modelsTitle": "Models for {provider}",
     "slash.modelsEmpty": "No models found",
@@ -1660,6 +1664,7 @@ const SLASH_COMMANDS = [
   { name: "help", usage: "/help", descKey: "slash.helpDesc" },
   { name: "new", usage: "/new", descKey: "slash.newDesc" },
   { name: "clear", usage: "/clear", descKey: "slash.clearDesc" },
+  { name: "temp", usage: "/temp", descKey: "slash.tempDesc" },
   { name: "model", usage: "/model [model]", descKey: "slash.modelDesc" },
   {
     name: "models",
@@ -1998,6 +2003,11 @@ async function runSlashCommand(raw) {
       addCommandResult(
         t(name === "new" ? "slash.newDone" : "slash.clearDone"),
       );
+      return { handled: true };
+    case "temp":
+      // Same as the header icon: a chat that never writes a history record.
+      startNewChat("new", true);
+      addCommandResult(t("slash.tempDone"));
       return { handled: true };
     case "model":
     case "status": {
