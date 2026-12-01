@@ -668,9 +668,20 @@ body.light-theme .message-attachment-code {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+  /* The shared button style glows like a primary action; a choice is a quiet
+     pill, so it opts out of that shadow. */
+  box-shadow: none;
 }
+/* The generic button:hover rule paints the accent gradient with light ink, and
+   the pill's own dark text then sits on a dark fill. This selector is one class
+   more specific, so the pill keeps its own surface when hovered. */
 .question-option:hover:not(:disabled) {
+  background: var(--glass-4);
+  background-image: none;
   border-color: var(--text);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
 }
 .question-option:disabled {
   opacity: 0.55;

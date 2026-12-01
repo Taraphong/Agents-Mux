@@ -3270,6 +3270,9 @@ async function answerQuestionRequest(event) {
     card.querySelectorAll("button").forEach((item) => {
       item.disabled = true;
     });
+    // Remove the card once a choice is made: disabled pills left behind read as
+    // a question that is still open, while the answer bubble shows the pick.
+    card.remove();
   }
   // A question is answered once: drop it from the message and from the saved
   // copy, so a reload or reopening the conversation cannot offer it again.
