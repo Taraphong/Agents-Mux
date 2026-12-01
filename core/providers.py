@@ -91,9 +91,9 @@ GEMINI_CAPABILITY_CACHE_TTL = 300
 GEMINI_CAPABILITY_CACHE: dict[str, tuple[float, str, dict[str, Any]]] = {}
 GEMINI_CAPABILITY_PROBE = 0
 GEMINI_CAPABILITY_LOCK = threading.Lock()
-# Inline multimodal parts travel in the JSON body, so a single attachment is
-# capped well below the provider limits and checked before it is forwarded.
-MULTIMODAL_MAX_BYTES = 6 * 1024 * 1024
+# One standard cap for inline parts, mirrored by the browser (10 MB) and kept
+# below the 16 MB request body limit plus base64 overhead.
+MULTIMODAL_MAX_BYTES = 10 * 1024 * 1024
 MULTIMODAL_MIME_TYPES = {"application/pdf"}
 MULTIMODAL_MIME_PREFIXES = ("image/", "audio/", "video/")
 # A provider key must not travel in clear text to a remote host. Loopback stays
@@ -930,7 +930,7 @@ def attachment_payload(value: Any) -> dict[str, str] | None:
         return None
     if mime_type not in MULTIMODAL_MIME_TYPES and not mime_type.startswith(MULTIMODAL_MIME_PREFIXES):
         return None
-    if len(data) > MULTIMODAL_MAX_BYTES * 2:
+    if len(data) > 4 * ((MULTIMODAL_MAX_BYTES + 2) // 3):
         return None
     try:
         decoded = base64.b64decode(data, validate=True)

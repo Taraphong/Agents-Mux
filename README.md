@@ -10,7 +10,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 
 - **Six providers** behind one chat page: OpenAI (or any OpenAI-compatible API), Google Gemini, Anthropic, Hugging Face, OpenRouter, and Groq.
 - **Per-message model and thinking level** (`off`, `low`, `medium`, `high`), plus an optional fallback provider/model that is retried once.
-- **Attachments**: text and code files up to 1 MB are read in the browser; images and PDFs up to 6 MB travel inline; audio and video work with Gemini.
+- **Attachments**: any file up to 10 MB — text is read in the browser and only the first 20,000 characters are sent, images/audio/video/PDF travel inline, and other binaries send their name, type and size.
 - **Skills**: folders under `skills/` with a `SKILL.md` (YAML frontmatter plus guidelines, workflow and examples) and optional `scripts/`, `references/` and `assets/`, applied in Settings or for a single message with `/`.
 - **Pairing**: the page is protected by single-use Pairing Keys and revocable device sessions.
 - **Conversation history** organized by date, with rename, pin, lock/unlock, and delete.
@@ -96,7 +96,7 @@ python app.py
 | `AI_WEB_TRUST_PROXY` | Set to `1` behind a TLS-terminating reverse proxy |
 | `AI_WEB_TLS_CERT`, `AI_WEB_TLS_KEY`, `AI_WEB_TLS_ADHOC` | HTTPS mode |
 | `AI_WEB_ENABLE_SCHEDULER` | Set to `1` to enable the scheduler under WSGI, or `0` to turn it off when running `python app.py` |
-| `AI_WEB_MAX_CONTENT_BYTES` | Request body cap (default 8 MB) |
+| `AI_WEB_MAX_CONTENT_BYTES` | Request body cap (default 16 MB) |
 | `AI_WEB_LOG_MAX_ENTRIES` | In-memory log window (default `1000`) |
 | `AI_WEB_LOG_RETENTION_DAYS` | Delete persisted log records older than this many days (default `30`, `0` keeps them) |
 | `AI_WEB_LOG_MAX_BYTES`, `AI_WEB_LOG_BACKUPS` | Rotate the server output log `logs/ai-web.log` on start at this size (default 5 MB), keeping this many backups (default `3`, `0` turns rotation off) |
@@ -107,7 +107,7 @@ python app.py
 
 - **Provider, model, and thinking level** are chosen in Settings and can be overridden for the next message from the toolbar above the chat box.
 - **Command execution mode** sits next to them: `Manual` (default) stops for approval before every tool call, while `Auto` runs tools within the turn without that prompt. **Machine access** still decides which paths and commands the tools may reach.
-- **Attachments:** text-like files up to 1 MB are read in the browser and sent as text. Images and PDFs up to 6 MB are sent inline; audio and video work only with Gemini, and PDFs work with Gemini or Anthropic.
+- **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text, trimmed to the first 20,000 characters with a notice; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
 - Markdown rendering can be turned off in Settings. Messages can be copied; Enter sends and Shift+Enter adds a newline.
 
 ### Slash commands

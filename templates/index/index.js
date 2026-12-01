@@ -540,13 +540,31 @@ const I18N = {
     "tool.resultChip": "ใช้ {name} แล้ว",
     "tool.resultChipUnknown": "เครื่องมือของ Agent",
     "tool.resultDetails": "ดูผลลัพธ์เครื่องมือ",
-    "attachment.tooLarge": "ไฟล์ใหญ่เกิน 1 MB",
-    "attachment.binaryTooLarge": "ไฟล์ใหญ่เกิน 6 MB",
+    "attachment.tooLarge": "ไฟล์ใหญ่เกิน {size} MB",
     "attachment.readFailed": "อ่านไฟล์ไม่สำเร็จ",
-    "attachment.unsupported": "ไม่รองรับไฟล์ชนิดนี้",
+    "attachment.metadataOnly":
+      "ไฟล์ชนิดนี้แสดงได้เฉพาะชื่อและขนาด — โมเดลอ่านเนื้อหาไม่ได้",
+    "attachment.truncatedShort": "ตัดเนื้อหา",
+    "attachment.truncatedChip":
+      "เนื้อหาถูกตัดให้พอดีกับ context ของโมเดล",
+    "attachment.truncatedNote":
+      "ส่งเนื้อหา {shown} จาก {total} ตัวอักษร — ไฟล์เต็มไม่ได้ถูกส่งให้โมเดล",
     "attachment.providerUnsupported":
       "ไฟล์ {name} ({mime}) ส่งให้ผู้ให้บริการนี้ไม่ได้ — ไฟล์เสียงและวิดีโอใช้ได้กับ Gemini ส่วน PDF ใช้ได้กับ Gemini หรือ Anthropic",
     "attachment.clear": "ยกเลิกไฟล์แนบ",
+    "attachment.kindImage": "รูปภาพ",
+    "attachment.kindAudio": "เสียง",
+    "attachment.kindVideo": "วิดีโอ",
+    "attachment.kindPdf": "PDF",
+    "attachment.kindCode": "โค้ด",
+    "attachment.kindText": "ข้อความ",
+    "attachment.kindFile": "ไฟล์",
+    "attachment.lines": "{count} บรรทัด",
+    "attachment.bytes": "{size} ไบต์",
+    "attachment.kb": "{size} KB",
+    "attachment.mb": "{size} MB",
+    "attachment.previewTruncated":
+      "แสดงเนื้อหาบางส่วน — ไฟล์เต็มถูกส่งให้ AI แล้ว",
     "common.close": "ปิด",
     "gemini.title": "ความสามารถของคีย์ Gemini",
     "gemini.hint": "คีย์ Gemini เดียวใช้ได้กับหลายกลุ่มความสามารถ ระบบจะตรวจจากคีย์ที่บันทึกไว้",
@@ -1267,13 +1285,30 @@ const I18N = {
     "tool.resultChip": "Used {name}",
     "tool.resultChipUnknown": "an agent tool",
     "tool.resultDetails": "Show the tool output",
-    "attachment.tooLarge": "File is larger than 1 MB",
-    "attachment.binaryTooLarge": "File is larger than 6 MB",
+    "attachment.tooLarge": "File is larger than {size} MB",
     "attachment.readFailed": "Could not read the file",
-    "attachment.unsupported": "This file type is not supported",
+    "attachment.metadataOnly":
+      "This file type only shows its name and size — the model cannot read its contents",
+    "attachment.truncatedShort": "trimmed",
+    "attachment.truncatedChip": "Content trimmed to fit the model context",
+    "attachment.truncatedNote":
+      "Sent {shown} of {total} characters — the full file was not sent to the model",
     "attachment.providerUnsupported":
       "{name} ({mime}) cannot be sent to this provider — audio and video files work with Gemini, and PDF files work with Gemini or Anthropic",
     "attachment.clear": "Remove attachment",
+    "attachment.kindImage": "Image",
+    "attachment.kindAudio": "Audio",
+    "attachment.kindVideo": "Video",
+    "attachment.kindPdf": "PDF",
+    "attachment.kindCode": "Code",
+    "attachment.kindText": "Text",
+    "attachment.kindFile": "File",
+    "attachment.lines": "{count} lines",
+    "attachment.bytes": "{size} B",
+    "attachment.kb": "{size} KB",
+    "attachment.mb": "{size} MB",
+    "attachment.previewTruncated":
+      "Showing part of the file — the full file was sent to the AI",
     "common.close": "Close",
     "gemini.title": "Gemini key capabilities",
     "gemini.hint": "One Gemini API key can cover several feature groups; the app checks the saved key",
@@ -2541,6 +2576,246 @@ function refreshModelDividers() {
       });
     });
 }
+const CODE_ATTACHMENT_EXTENSIONS = new Set([
+  "c",
+  "cc",
+  "cpp",
+  "cs",
+  "css",
+  "go",
+  "h",
+  "html",
+  "java",
+  "js",
+  "jsx",
+  "json",
+  "kt",
+  "lua",
+  "php",
+  "pl",
+  "py",
+  "rb",
+  "rs",
+  "sh",
+  "sql",
+  "swift",
+  "toml",
+  "ts",
+  "tsx",
+  "xml",
+  "yaml",
+  "yml",
+]);
+function attachmentKind(attachment) {
+  if (attachment?.metadata_only) return "file";
+  const mime = String(attachment?.mime_type || "").toLowerCase();
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+  if (mime === "application/pdf") return "pdf";
+  if (typeof attachment?.content === "string")
+    return CODE_ATTACHMENT_EXTENSIONS.has(attachmentExtension(attachment.name))
+      ? "code"
+      : "text";
+  return "file";
+}
+function attachmentExtension(name) {
+  const base = String(name || "")
+    .split(/[\\/]/)
+    .pop();
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase().slice(0, 12) : "";
+}
+function attachmentKindLabel(kind) {
+  return t(`attachment.kind${kind.charAt(0).toUpperCase()}${kind.slice(1)}`);
+}
+function attachmentSize(attachment) {
+  const size = Number(attachment?.size);
+  if (Number.isFinite(size) && size > 0) return size;
+  if (typeof attachment?.content === "string")
+    return new TextEncoder().encode(attachment.content).length;
+  if (typeof attachment?.data === "string")
+    return Math.floor((attachment.data.length * 3) / 4);
+  return 0;
+}
+function formatAttachmentSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024) return t("attachment.bytes", { size: Math.round(bytes) });
+  if (bytes < 1024 * 1024)
+    return t("attachment.kb", {
+      size: (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0),
+    });
+  return t("attachment.mb", { size: (bytes / (1024 * 1024)).toFixed(1) });
+}
+function attachmentMetaParts(attachment, name, sizeBytes) {
+  const badge = document.createElement("span");
+  badge.className = "message-attachment-badge";
+  badge.textContent = attachmentKindLabel(attachmentKind(attachment));
+  const label = document.createElement("span");
+  label.className = "message-attachment-name";
+  label.textContent = name;
+  const parts = [badge, label];
+  const size = formatAttachmentSize(sizeBytes);
+  if (size) {
+    const sizeEl = document.createElement("span");
+    sizeEl.className = "message-attachment-size";
+    sizeEl.textContent = size;
+    parts.push(sizeEl);
+  }
+  return parts;
+}
+function openAttachmentPreview(src, name) {
+  const opener = document.activeElement;
+  const viewer = document.createElement("div");
+  viewer.className = "attachment-viewer";
+  viewer.setAttribute("role", "dialog");
+  viewer.setAttribute("aria-modal", "true");
+  viewer.setAttribute("aria-label", name);
+  const image = document.createElement("img");
+  image.src = src;
+  image.alt = name;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "attachment-viewer-close";
+  close.textContent = "×";
+  close.setAttribute("aria-label", t("common.close"));
+  close.title = t("common.close");
+  const dismiss = () => {
+    viewer.remove();
+    document.removeEventListener("keydown", onKey);
+    if (opener?.focus) opener.focus();
+  };
+  const onKey = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dismiss();
+    }
+    if (event.key === "Tab") {
+      // Keep Tab navigation inside the viewer: the close button is the only
+      // focusable element, so cycle focus back to it.
+      event.preventDefault();
+      close.focus();
+    }
+  };
+  close.addEventListener("click", dismiss);
+  viewer.addEventListener("click", (event) => {
+    if (event.target === viewer) dismiss();
+  });
+  document.addEventListener("keydown", onKey);
+  viewer.append(image, close);
+  document.body.appendChild(viewer);
+  close.focus();
+}
+function attachmentFallbackCard(attachment, name, sizeBytes) {
+  // A format the browser cannot decode (HEIC is the common one) still needs a
+  // readable card: type badge, file name and size instead of a broken image.
+  const card = document.createElement("div");
+  card.className = "message-attachment-card message-attachment-file";
+  const head = document.createElement("div");
+  head.className = "message-attachment-head";
+  head.append(...attachmentMetaParts(attachment, name, sizeBytes));
+  card.appendChild(head);
+  return card;
+}
+function renderMessageAttachment(attachment) {
+  const kind = attachmentKind(attachment);
+  const name = String(attachment.name || t("attachment.kindFile"));
+  const sizeBytes = attachmentSize(attachment);
+  const mime = String(attachment.mime_type || "");
+  const dataUrl = attachment.data
+    ? `data:${mime};base64,${attachment.data}`
+    : "";
+  if (kind === "image") {
+    // The picture is the message, so it carries no file name or size line.
+    const preview = attachment.thumbnail || dataUrl;
+    if (!preview) return attachmentFallbackCard(attachment, name, sizeBytes);
+    const figure = document.createElement("figure");
+    figure.className = "message-attachment-card message-attachment-image";
+    const image = document.createElement("img");
+    image.src = preview;
+    image.alt = name;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      // The browser cannot render this format, so fall back to a file card
+      // with the name visible in both the composer and the sent message.
+      figure.replaceWith(attachmentFallbackCard(attachment, name, sizeBytes));
+    });
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", name);
+    button.addEventListener("click", () =>
+      openAttachmentPreview(dataUrl || preview, name),
+    );
+    button.appendChild(image);
+    figure.appendChild(button);
+    return figure;
+  }
+  if (kind === "audio" || kind === "video") {
+    const card = document.createElement("div");
+    card.className = "message-attachment-card message-attachment-file";
+    const head = document.createElement("div");
+    head.className = "message-attachment-head";
+    head.append(...attachmentMetaParts(attachment, name, sizeBytes));
+    card.appendChild(head);
+    if (dataUrl) {
+      const media = document.createElement(kind);
+      media.controls = true;
+      media.preload = "metadata";
+      media.src = dataUrl;
+      if (kind === "video") media.playsInline = true;
+      card.appendChild(media);
+    }
+    return card;
+  }
+  if (kind === "code" || kind === "text") {
+    const details = document.createElement("details");
+    details.className = "message-attachment-card message-attachment-file";
+    const summary = document.createElement("summary");
+    summary.append(...attachmentMetaParts(attachment, name, sizeBytes));
+    const content = String(attachment.content ?? "");
+    const lines = content ? content.split(/\r?\n/).length : 0;
+    if (lines) {
+      const linesEl = document.createElement("span");
+      linesEl.className = "message-attachment-lines";
+      linesEl.textContent = t("attachment.lines", { count: lines });
+      summary.appendChild(linesEl);
+    }
+    details.appendChild(summary);
+    if (content) {
+      const code = document.createElement("pre");
+      code.className = "message-attachment-code";
+      const limit = 8000;
+      code.textContent =
+        content.length > limit ? content.slice(0, limit) : content;
+      details.appendChild(code);
+      if (content.length > limit) {
+        const note = document.createElement("span");
+        note.className = "message-attachment-note";
+        note.textContent = attachment.truncated
+          ? t("attachment.truncatedNote", {
+              shown: attachment.shown_chars,
+              total: attachment.total_chars,
+            })
+          : t("attachment.previewTruncated");
+        details.appendChild(note);
+      }
+    }
+    return details;
+  }
+  const card = document.createElement("div");
+  card.className = "message-attachment-card message-attachment-file";
+  const head = document.createElement("div");
+  head.className = "message-attachment-head";
+  head.append(...attachmentMetaParts(attachment, name, sizeBytes));
+  card.appendChild(head);
+  if (attachment.metadata_only) {
+    const note = document.createElement("span");
+    note.className = "message-attachment-note";
+    note.textContent = t("attachment.metadataOnly");
+    card.appendChild(note);
+  }
+  return card;
+}
 function addMessage(role, content, meta = null, messageIndex = null) {
   // A reply from another model is a boundary in the conversation: mark it once
   // so a new model is never mistaken for the previous one. An approval prompt
@@ -2589,10 +2864,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     el.appendChild(details);
   }
   if (role === "user" && meta?.attachment?.name) {
-    const attachment = document.createElement("small");
-    attachment.className = "message-attachment";
-    attachment.textContent = `📎 ${meta.attachment.name}`;
-    el.appendChild(attachment);
+    el.appendChild(renderMessageAttachment(meta.attachment));
   }
   if (role === "user" && meta?.skill) {
     const skill = document.createElement("small");
@@ -3188,7 +3460,7 @@ $("delete-logs").addEventListener("click", async () => {
 $("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const content = $("input").value.trim();
-  if ((!content && !pendingAttachment) || chatBusy) return;
+  if ((!content && !pendingAttachment) || chatBusy || attachmentPreparing) return;
   hideSlashMenu();
   if (content.startsWith("/") && !pendingAttachment) {
     const submittedInput = $("input").value;
@@ -3378,14 +3650,95 @@ $("slash-menu").addEventListener("mousedown", (event) => {
   applySlashSuggestion(Number(item.dataset.slashIndex));
 });
 let attachmentRequestToken = 0;
+let attachmentPreparing = false;
+let attachmentNoticeKey = "";
+let attachmentNoticeParams = null;
+function updateAttachmentChip() {
+  const chip = $("attachment-chip");
+  const thumb = $("attachment-thumb");
+  const kind = $("attachment-kind");
+  const isImage =
+    Boolean(pendingAttachment) && attachmentKind(pendingAttachment) === "image";
+  // A thumbnail that could not be generated (HEIC and other formats the
+  // browser cannot decode) has no preview; keep the type badge and file name
+  // so the chip never becomes an empty box.
+  const preview = pendingAttachment?.thumbnail || "";
+  const showImagePreview = isImage && Boolean(preview);
+  chip.classList.toggle("is-image", showImagePreview);
+  if (showImagePreview) {
+    thumb.src = preview;
+    thumb.alt = pendingAttachment.name || "";
+    thumb.hidden = false;
+  } else {
+    thumb.removeAttribute("src");
+    thumb.alt = "";
+    thumb.hidden = true;
+  }
+  if (pendingAttachment) {
+    kind.textContent = attachmentKindLabel(attachmentKind(pendingAttachment));
+    kind.hidden = showImagePreview;
+    $("attachment-name").textContent = showImagePreview
+      ? ""
+      : pendingAttachment.name +
+        (pendingAttachment.truncated
+          ? ` · ${t("attachment.truncatedShort")}`
+          : "");
+    chip.title = pendingAttachment.metadata_only
+      ? t("attachment.metadataOnly")
+      : pendingAttachment.truncated
+        ? t("attachment.truncatedChip")
+        : "";
+    chip.hidden = false;
+    return;
+  }
+  kind.hidden = true;
+  chip.title = "";
+  $("attachment-name").textContent = attachmentNoticeKey
+    ? t(attachmentNoticeKey, attachmentNoticeParams || {})
+    : "";
+  chip.hidden = !attachmentNoticeKey;
+}
 function clearAttachment() {
   // Invalidate any file read still in flight so its result cannot restore a
   // cleared attachment.
   attachmentRequestToken += 1;
+  attachmentPreparing = false;
   pendingAttachment = null;
+  attachmentNoticeKey = "";
+  attachmentNoticeParams = null;
   $("file-input").value = "";
-  $("attachment-name").textContent = "";
-  $("attachment-chip").hidden = true;
+  updateAttachmentChip();
+}
+function attachmentNotice(key, params = null) {
+  pendingAttachment = null;
+  attachmentNoticeKey = key;
+  attachmentNoticeParams = params;
+  updateAttachmentChip();
+}
+function imageThumbnail(dataUrl, maxSide = 320) {
+  // A small JPEG keeps the chat light and fits in the conversation history,
+  // unlike the full base64 image which is never written to disk.
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const width = image.naturalWidth || 1;
+        const height = image.naturalHeight || 1;
+        const scale = Math.min(1, maxSide / Math.max(width, height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) return resolve("");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      } catch (error) {
+        resolve("");
+      }
+    };
+    image.onerror = () => resolve("");
+    image.src = dataUrl;
+  });
 }
 $("attachment-cancel").addEventListener("click", clearAttachment);
 $("skill-chip").addEventListener("click", () => clearPendingSkill());
@@ -3431,18 +3784,6 @@ const TEXT_EXTENSION_TYPES = {
   ".py": "text/plain",
   ".ts": "text/plain",
 };
-// Only known text types are read as text, so a ZIP reported as
-// application/zip is not decoded into a text attachment.
-const TEXT_MIME_TYPES = new Set([
-  "application/json",
-  "application/xml",
-  "application/javascript",
-  "application/x-yaml",
-  "application/yaml",
-]);
-function isTextMimeType(type) {
-  return type.startsWith("text/") || TEXT_MIME_TYPES.has(type);
-}
 function fileMimeType(file) {
   const reported = (file.type || "").toLowerCase();
   if (reported) return reported;
@@ -3452,58 +3793,155 @@ function fileMimeType(file) {
   const extension = name.slice(dot);
   return BINARY_EXTENSION_TYPES[extension] || TEXT_EXTENSION_TYPES[extension] || "";
 }
-$("file-input").addEventListener("change", async (event) => {
-  const file = event.target.files?.[0];
+// One limit for every file, matching the browser and the server.
+const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_MAX_MB = Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024));
+// Text is embedded in the prompt, so only a context-sized slice is sent. The
+// full file stays on the machine and the user is told what was trimmed.
+const TEXT_ATTACHMENT_MAX_CHARS = 20000;
+// Text detection: valid UTF-8 without NUL bytes. Anything else is binary.
+async function readFileText(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.includes(0)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (error) {
+    return null;
+  }
+}
+function trimTextAttachment(text) {
+  if (text.length <= TEXT_ATTACHMENT_MAX_CHARS) {
+    return { content: text, truncated: false };
+  }
+  const shown = TEXT_ATTACHMENT_MAX_CHARS;
+  return {
+    content: `${text.slice(0, shown)}\n\n[Content truncated: showing ${shown} of ${text.length} characters.]`,
+    truncated: true,
+    shown_chars: shown,
+    total_chars: text.length,
+  };
+}
+function binaryMetaNote(file, type) {
+  // No provider accepts arbitrary binary inline, so the model still learns
+  // that a file was attached and what it is.
+  return [
+    `[Attached file: ${file.name} — ${type || "unknown type"}, ${file.size} bytes]`,
+    "This format is not sent to the model; only the file name, type and size are available.",
+  ].join("\n");
+}
+async function attachFile(file) {
   if (!file) return;
   attachmentRequestToken += 1;
   const requestToken = attachmentRequestToken;
   const type = fileMimeType(file);
-  // Images, audio, video and PDFs travel inline as multimodal parts; text
-  // files keep the older plain-text attachment path.
+  // Images, audio, video and PDFs travel inline as multimodal parts; every
+  // other file is read as text when it is text and kept as metadata otherwise.
   const isBinary =
     type.startsWith("image/") ||
     type.startsWith("audio/") ||
     type.startsWith("video/") ||
     type === "application/pdf";
-  if (!isBinary && !isTextMimeType(type)) {
-    pendingAttachment = null;
-    $("attachment-name").textContent = t("attachment.unsupported");
-    $("attachment-chip").hidden = false;
-    event.target.value = "";
+  if (file.size > ATTACHMENT_MAX_BYTES) {
+    attachmentNotice("attachment.tooLarge", { size: ATTACHMENT_MAX_MB });
     return;
   }
-  const maxBytes = isBinary ? 6 * 1024 * 1024 : 1024 * 1024;
-  if (file.size > maxBytes) {
-    $("attachment-name").textContent = t(
-      isBinary ? "attachment.binaryTooLarge" : "attachment.tooLarge",
-    );
-    $("attachment-chip").hidden = false;
-    event.target.value = "";
-    pendingAttachment = null;
-    return;
-  }
+  attachmentPreparing = true;
   try {
     if (isBinary) {
       const dataUrl = await readFileAsDataUrl(file);
+      if (requestToken !== attachmentRequestToken) return;
+      const thumbnail = type.startsWith("image/")
+        ? await imageThumbnail(dataUrl)
+        : "";
       if (requestToken !== attachmentRequestToken) return;
       pendingAttachment = {
         name: file.name,
         mime_type: type,
         data: dataUrl.split(",")[1] || "",
+        size: file.size,
       };
+      if (thumbnail) pendingAttachment.thumbnail = thumbnail;
     } else {
-      const content = await file.text();
+      const text = await readFileText(file);
       if (requestToken !== attachmentRequestToken) return;
-      pendingAttachment = { name: file.name, content };
+      pendingAttachment =
+        text === null
+          ? {
+              name: file.name,
+              mime_type: type || "application/octet-stream",
+              content: binaryMetaNote(file, type),
+              metadata_only: true,
+              size: file.size,
+            }
+          : {
+              name: file.name,
+              mime_type: type || "text/plain",
+              ...trimTextAttachment(text),
+              size: file.size,
+            };
     }
-    $("attachment-name").textContent = `📎 ${file.name}`;
-    $("attachment-chip").hidden = false;
+    attachmentNoticeKey = "";
+    attachmentNoticeParams = null;
+    attachmentPreparing = false;
+    updateAttachmentChip();
   } catch (error) {
     if (requestToken !== attachmentRequestToken) return;
-    pendingAttachment = null;
-    $("attachment-name").textContent = t("attachment.readFailed");
-    $("attachment-chip").hidden = false;
+    attachmentNotice("attachment.readFailed");
+    attachmentPreparing = false;
   }
+}
+$("file-input").addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  // Clear the input so picking the same file again fires a new change event.
+  event.target.value = "";
+  attachFile(file);
+});
+// Files can also arrive by dragging them anywhere onto the chat or by pasting
+// an image, so both feed the same attachFile path as the picker.
+const chatView = $("chat-view");
+function setDropActive(active) {
+  $("chat-form").classList.toggle("drop-active", active);
+}
+function droppedFiles(event) {
+  return Array.from(event.dataTransfer?.files || []);
+}
+function isChatViewActive() {
+  return chatView.classList.contains("active");
+}
+["dragenter", "dragover"].forEach((type) => {
+  chatView.addEventListener(type, (event) => {
+    if (!isChatViewActive()) return;
+    const types = Array.from(event.dataTransfer?.types || []);
+    if (!types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDropActive(true);
+  });
+});
+chatView.addEventListener("dragleave", (event) => {
+  if (!chatView.contains(event.relatedTarget)) setDropActive(false);
+});
+document.addEventListener("drop", (event) => {
+  const files = droppedFiles(event);
+  setDropActive(false);
+  if (!files.length) return;
+  // Never let a dropped file navigate the page away from the app; outside the
+  // chat it is simply ignored.
+  event.preventDefault();
+  if (!isChatViewActive()) return;
+  attachFile(files[0]);
+});
+document.addEventListener("paste", (event) => {
+  if (!isChatViewActive()) return;
+  const items = Array.from(event.clipboardData?.items || []);
+  const imageItem = items.find(
+    (item) => item.kind === "file" && item.type.startsWith("image/"),
+  );
+  const file = imageItem?.getAsFile();
+  if (!file) return;
+  // Do not paste the same picture again as text or a file name.
+  event.preventDefault();
+  attachFile(file);
 });
 function newMessageId() {
   try {
@@ -4713,6 +5151,131 @@ $("chat-model-select").addEventListener("change", (event) => {
     ? `${t("chat.modelTitle")}: ${event.target.value}`
     : t("chat.modelTitle");
 });
+// The composer shows one button that opens a menu holding the model list and
+// the thinking level, instead of two side-by-side selects. The native selects
+// stay in the page (hidden) as the source of truth the rest of the app reads.
+function chatModelDisplayName() {
+  const select = $("chat-model-select");
+  const option = select.options[select.selectedIndex];
+  return (option?.textContent || select.value || t("model.none")).trim();
+}
+function chatThinkingDisplayName() {
+  const select = $("chat-thinking-level");
+  const option = select.options[select.selectedIndex];
+  return option ? option.textContent.trim() : "";
+}
+function updateChatModelButton() {
+  const button = $("chat-model-button");
+  if (!button) return;
+  const name = chatModelDisplayName();
+  button.disabled = $("chat-model-select").disabled;
+  button.title = `${t("chat.modelTitle")}: ${name}`;
+  $("chat-model-button-label").textContent = name;
+  $("chat-thinking-current").textContent = chatThinkingDisplayName();
+}
+function modelMenuItem(label, checked, onSelect, extraClass = "") {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = `model-menu-item${extraClass ? ` ${extraClass}` : ""}`;
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", String(checked));
+  const check = document.createElement("span");
+  check.className = "model-menu-check";
+  check.setAttribute("aria-hidden", "true");
+  check.textContent = checked ? "✓" : "";
+  const text = document.createElement("span");
+  text.className = "model-menu-item-label";
+  text.textContent = label;
+  item.append(check, text);
+  item.addEventListener("click", onSelect);
+  return item;
+}
+function rebuildChatModelMenu() {
+  const list = $("chat-model-menu-list");
+  const select = $("chat-model-select");
+  list.textContent = "";
+  Array.from(select.options).forEach((option) => {
+    list.appendChild(
+      modelMenuItem(option.textContent.trim(), option.value === select.value, () =>
+        chooseChatModel(option.value),
+      ),
+    );
+  });
+  const thinking = $("chat-thinking-menu");
+  const thinkingSelect = $("chat-thinking-level");
+  thinking.textContent = "";
+  Array.from(thinkingSelect.options).forEach((option) => {
+    thinking.appendChild(
+      modelMenuItem(
+        option.textContent.trim(),
+        option.value === thinkingSelect.value,
+        () => chooseChatThinking(option.value),
+        "thinking-option",
+      ),
+    );
+  });
+  updateChatModelButton();
+}
+function chooseChatModel(value) {
+  const select = $("chat-model-select");
+  if (select.value !== value) {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  updateChatModelButton();
+  closeChatModelMenu();
+}
+function chooseChatThinking(value) {
+  const select = $("chat-thinking-level");
+  if (select.value !== value) {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  updateChatModelButton();
+  closeChatModelMenu();
+}
+function closeChatModelMenu() {
+  const menu = $("chat-model-menu");
+  if (menu.hidden) return;
+  // Choosing or dismissing a row with the keyboard must not drop focus on the
+  // body; a pointer user already has it on the trigger.
+  const focusWasInside = menu.contains(document.activeElement);
+  menu.hidden = true;
+  $("chat-thinking-menu").hidden = true;
+  $("chat-model-button").setAttribute("aria-expanded", "false");
+  $("chat-thinking-button").setAttribute("aria-expanded", "false");
+  if (focusWasInside) $("chat-model-button").focus({ preventScroll: true });
+}
+function openChatModelMenu() {
+  // Focus deliberately stays on the trigger: the menu must not paint a focus
+  // ring on the selected row the moment it opens. Tab moves into the rows.
+  rebuildChatModelMenu();
+  $("chat-thinking-menu").hidden = true;
+  $("chat-thinking-button").setAttribute("aria-expanded", "false");
+  $("chat-model-menu").hidden = false;
+  $("chat-model-button").setAttribute("aria-expanded", "true");
+}
+$("chat-model-button").addEventListener("click", (event) => {
+  event.stopPropagation();
+  if ($("chat-model-menu").hidden) openChatModelMenu();
+  else closeChatModelMenu();
+});
+$("chat-thinking-button").addEventListener("click", (event) => {
+  event.stopPropagation();
+  const list = $("chat-thinking-menu");
+  list.hidden = !list.hidden;
+  $("chat-thinking-button").setAttribute("aria-expanded", String(!list.hidden));
+});
+document.addEventListener("click", (event) => {
+  if ($("chat-model-menu").hidden) return;
+  if (event.target.closest(".model-pill")) return;
+  closeChatModelMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("chat-model-menu").hidden) return;
+  closeChatModelMenu();
+});
+updateChatModelButton();
 $("schedule-model").addEventListener("change", (event) => {
   currentScheduleSelected = event.target.value;
 });
@@ -4912,6 +5475,8 @@ function updateChatModelOptions(models, selected = "") {
     currentChatModels = [];
     currentChatSelected = selected;
     refreshModelDividers();
+    updateChatModelButton();
+    if (!$("chat-model-menu").hidden) rebuildChatModelMenu();
     return;
   }
   select.innerHTML = choices
@@ -4934,6 +5499,8 @@ function updateChatModelOptions(models, selected = "") {
   currentChatModels = choices;
   currentChatSelected = select.value;
   refreshModelDividers();
+  updateChatModelButton();
+  if (!$("chat-model-menu").hidden) rebuildChatModelMenu();
 }
 function updateSendState() {
   const isCommand = $("input").value.trim().startsWith("/");
@@ -4975,6 +5542,7 @@ function updateConnectionUi() {
     : connectionState.reason || t("status.inputDisabled");
   updateSendState();
   $("chat-model-select").disabled = !connectionState.connected;
+  updateChatModelButton();
   updateGeminiToolsVisibility();
 }
 function setConnectionState(
@@ -5013,6 +5581,7 @@ async function refreshConnectionState() {
 function applyChatMeta(settings) {
   if ("thinking_level" in settings) {
     $("chat-thinking-level").value = settings.thinking_level ?? "off";
+    updateChatModelButton();
   }
   if (Array.isArray(settings.available_skills)) {
     availableSkills = settings.available_skills.map((item) => item.name);
@@ -7399,6 +7968,7 @@ function applyTranslations() {
     liveSetPhase(liveState.phase);
   }
   if (connectionState.known) updateConnectionUi();
+  updateAttachmentChip();
   renderMessages(true);
   renderHistoryList(currentHistoryItems);
   renderSchedules(currentSchedules);
