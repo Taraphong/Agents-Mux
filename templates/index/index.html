@@ -35,6 +35,25 @@
           ></span>
           <span class="nav-label" data-i18n="sidebar.newChat">แชตใหม่</span>
         </button>
+        <button
+          class="new-chat temporary-chat"
+          id="temporary-chat"
+          title="แชตชั่วคราว"
+          aria-label="แชตชั่วคราว"
+          data-i18n-title="sidebar.temporaryChat"
+          data-i18n-aria-label="sidebar.temporaryChat"
+        >
+          <span class="new-chat-icon" aria-hidden="true"
+            ><svg viewBox="0 0 24 24">
+              <path
+                d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"
+              />
+              <path d="m3 3 18 18" /></svg
+          ></span>
+          <span class="nav-label" data-i18n="sidebar.temporaryChat"
+            >แชตชั่วคราว</span
+          >
+        </button>
         <nav>
           <button
             class="active"
@@ -198,6 +217,14 @@
             ◧
           </button>
           <h1 id="page-title" data-i18n="chat.title">แชตกับ AI</h1>
+          <span
+            class="temporary-badge"
+            id="temporary-badge"
+            data-i18n-title="chat.temporaryBadgeHint"
+            data-i18n="chat.temporaryBadge"
+            hidden
+            >ชั่วคราว</span
+          >
           <div
             class="header-tools"
             aria-label="เครื่องมือแชต"

@@ -5577,6 +5577,30 @@ body.light-theme .user {
 }
 
 /* ---- Motion and micro-interactions ------------------------------------ */
+/* Temporary chat: same rail button as New chat, marked with a dashed outline
+   and a badge while it is the active conversation. */
+.new-chat.temporary-chat {
+  border-style: dashed;
+  color: var(--muted, #94a3b8);
+}
+.new-chat.temporary-chat:hover {
+  color: var(--text, #e5e7eb);
+}
+.temporary-badge {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px dashed currentColor;
+  border-radius: 999px;
+  color: var(--muted, #94a3b8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.temporary-badge[hidden] {
+  display: none;
+}
+
 body.lg-capable :is(.card, .schedule-item, .log-row, .new-chat):hover {
   transform: translateY(-2px);
   box-shadow: var(--lg-shadow-lift), inset 0 1px 0 var(--lg-highlight);
