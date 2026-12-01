@@ -4725,8 +4725,6 @@ $("model_select").addEventListener("change", () => {
 });
 $("chat-model-select").addEventListener("change", (event) => {
   currentChatSelected = event.target.value;
-  $("header-model-name").textContent =
-    event.target.value || t("model.none");
   event.target.title = event.target.value
     ? `${t("chat.modelTitle")}: ${event.target.value}`
     : t("chat.modelTitle");
@@ -4975,9 +4973,7 @@ function updateGeminiToolsVisibility() {
 }
 function updateConnectionUi() {
   const status = document.querySelector(".status");
-  const label = $("header-model-name");
   const modelName = connectionState.model || t("model.none");
-  label.textContent = modelName;
   if (status) {
     status.textContent = connectionState.connected
       ? t("status.ready")
@@ -7452,13 +7448,7 @@ function setLanguage(language) {
     : "en";
   localStorage.setItem(LANGUAGE_STORAGE_KEY, currentLanguage);
   applyTranslations();
-  if (connectionState.known) {
-    const selectedChatModel = $("chat-model-select").value;
-    refreshConnectionState().then(() => {
-      if (selectedChatModel)
-        $("header-model-name").textContent = selectedChatModel;
-    });
-  }
+  if (connectionState.known) refreshConnectionState();
 }
 $("language-toggle").addEventListener("click", () => {
   setLanguage(currentLanguage === "th" ? "en" : "th");
