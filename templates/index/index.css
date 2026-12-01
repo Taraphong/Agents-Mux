@@ -5794,6 +5794,13 @@ body.light-theme #temporary-chat[aria-pressed="true"] {
   letter-spacing: 0.03em;
   white-space: nowrap;
 }
+/* Phones cannot fit the page title, the badge and three header icons at once;
+   while the badge is shown the title steps aside, so neither is cut short. */
+@media (max-width: 380px) {
+  .header-title:has(.temporary-badge:not([hidden])) #page-title {
+    display: none;
+  }
+}
 
 body.lg-capable :is(.card, .schedule-item, .log-row, .new-chat):hover {
   transform: translateY(-2px);
