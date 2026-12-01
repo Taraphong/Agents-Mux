@@ -116,6 +116,7 @@ from core.update_job import (
     update_script_ready,
 )
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
@@ -1902,14 +1903,48 @@ def chat():
                     tool_request["id"] = new_id
                     used_ids.add(new_id)
                     id_counter += 1
-            results = []
-            for tool_request in tool_requests:
-                result = run_local_tool(
-                    tool_request["name"],
-                    tool_request["arguments"],
-                    approved=command_mode == "auto" or bool(approval_request),
+            # Tool calls in the same turn are all based on the same assistant
+            # message, so they are independent and can run in parallel. Results
+            # stay aligned with tool_requests so each tool result matches its
+            # call id. A single call skips the thread-pool overhead.
+            approved = command_mode == "auto" or bool(approval_request)
+            results: list[Any] = [None] * len(tool_requests)
+            if len(tool_requests) == 1:
+                results[0] = run_local_tool(
+                    tool_requests[0]["name"],
+                    tool_requests[0]["arguments"],
+                    approved=approved,
                 )
-                results.append(result)
+            else:
+                with ThreadPoolExecutor(max_workers=len(tool_requests)) as pool:
+                    future_to_index: dict[Any, int] = {
+                        pool.submit(
+                            run_local_tool,
+                            tool_request["name"],
+                            tool_request["arguments"],
+                            approved=approved,
+                        ): index
+                        for index, tool_request in enumerate(tool_requests)
+                    }
+                    for future in as_completed(future_to_index):
+                        index = future_to_index[future]
+                        tool_request = tool_requests[index]
+                        try:
+                            results[index] = future.result()
+                        except Exception as exc:
+                            # One tool failing must not discard the others:
+                            # surface the error as a tool result so the model
+                            # can react to it.
+                            results[index] = {
+                                "tool": tool_request["name"],
+                                "error": str(exc),
+                            }
+                            log_event(
+                                "tool.failed",
+                                f"Tool {tool_request['name']} failed",
+                                tool=tool_request["name"],
+                                error=str(exc)[:300],
+                            )
             # Append the assistant turn with its native tool_calls, then one
             # tool result message per call. clean_messages() preserves
             # tool_calls and tool_call_id so they reach the provider. Signed
