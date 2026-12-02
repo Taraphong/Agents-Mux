@@ -560,7 +560,9 @@ def page_asset(page: str, filename: str):
 @index_bp.get("/")
 def index():
     """Render the single-page web application."""
-    return render_template("index/index.html")
+    # The approval marker is stored verbatim so the server can recognise it, and
+    # the page needs the exact text to show a translated line instead.
+    return render_template("index/index.html", approval_placeholder=APPROVAL_PLACEHOLDER)
 
 
 @index_bp.get("/api/settings")
