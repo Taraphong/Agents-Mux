@@ -574,7 +574,7 @@ const I18N = {
     "settings.agentModeHint":
       "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
     "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
-    "settings.agentToolTimeoutHint": "ค่าเริ่มต้นของทุกเครื่องมือ — ตั้งแยกต่อเครื่องมือได้ในรายการด้านบน",
+    "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group — ตั้งแยกได้ในรายการด้านบน",
     "settings.toolTimeoutPlaceholder": "ตามค่าเริ่มต้น",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
@@ -1402,7 +1402,7 @@ const I18N = {
     "settings.agentModeHint":
       "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
     "settings.agentToolTimeout": "Tool timeout (seconds)",
-    "settings.agentToolTimeoutHint": "Default for every tool — override it per tool in the list above.",
+    "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group — override it in the list above.",
     "settings.toolTimeoutPlaceholder": "Default",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
@@ -4759,6 +4759,26 @@ function attachmentProviderUnsupported() {
     : pendingAttachment;
 }
 let activeAgentTurnId = null;
+// The Settings form loads only when that view opens, so the chat keeps its own
+// copy of the saved agent-mode flag and refreshes it once at startup.
+let agentModeEnabled = false;
+
+async function refreshAgentMode() {
+  try {
+    const response = await fetch("/api/settings");
+    if (!response.ok) return;
+    const data = await response.json();
+    agentModeEnabled = data.agent_mode === true;
+    if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
+  } catch (error) {
+    // Keep the previous value; the send still works without agent mode.
+  }
+}
+
+$("agent_mode")?.addEventListener("change", () => {
+  agentModeEnabled = $("agent_mode").checked;
+});
+refreshAgentMode();
 
 function createAgentProgressCard() {
   // Tool results arrive while the turn runs; this card is the live record the
@@ -4862,15 +4882,22 @@ async function runAgentChain(payload, progress) {
     const result = await requestAgentTurn(
       attempt === 0 ? "/api/chat" : "/api/agent/continue",
       current,
-      (event) => appendAgentToolResult(progress, event),
+      (name, event) => {
+        if (name === "tool_result") appendAgentToolResult(progress, event);
+      },
     );
     last = result;
     if (
       result.status === 202 &&
       result.data?.continue_needed &&
-      Array.isArray(result.data.messages)
+      Array.isArray(result.data.new_messages)
     ) {
-      current = { ...payload, messages: result.data.messages };
+      // The server returns only this turn's new messages, so attachment bytes
+      // stay in the transcript the page already holds.
+      current = {
+        ...current,
+        messages: [...current.messages, ...result.data.new_messages],
+      };
       continue;
     }
     return result;
@@ -4965,6 +4992,9 @@ async function sendChatMessage(
   chatBusy = true;
   $("send").disabled = true;
   $("send").textContent = "…";
+  // The Stop button is the only control that matters while a turn runs; it is
+  // enabled here rather than waiting for the next updateSendState() call.
+  if ($("chat-stop")) $("chat-stop").hidden = false;
   let targetConversationId = null;
   // Generation of the record these messages belong to, captured before
   // the session can change.
@@ -5005,7 +5035,7 @@ async function sendChatMessage(
       lang: currentLanguage,
     };
     if (skills?.length) payload.skills = skills;
-    const agentMode = $("agent_mode")?.checked === true;
+    const agentMode = agentModeEnabled;
     const turnId = newMessageId();
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
@@ -6615,7 +6645,8 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
-  if ($("agent_mode")) $("agent_mode").checked = s.agent_mode === true;
+  agentModeEnabled = s.agent_mode === true;
+  if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
   if ($("agent_tool_timeout"))
     $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
   toolTimeouts = { ...(s.agent_tool_timeouts || {}) };
@@ -7044,18 +7075,22 @@ async function renderToolApprovalPolicies(policies) {
     });
     const saved = (policies || {})[tool.name];
     select.value = saved === "always" || saved === "never" ? saved : "default";
-    // Per-tool timeout: blank means "use the default" so the stored map only
-    // holds the tools the user actually overrode.
-    const timeout = document.createElement("input");
-    timeout.type = "number";
-    timeout.min = "5";
-    timeout.max = "600";
-    timeout.step = "5";
-    timeout.dataset.toolTimeout = tool.name;
-    timeout.placeholder = t("settings.toolTimeoutPlaceholder");
-    timeout.title = t("settings.agentToolTimeout");
-    timeout.value = toolTimeouts[tool.name] ?? "";
-    label.append(caption, select, timeout);
+    // Only run_command has a deadline that can actually kill work, so it is the
+    // only row that offers a per-tool override.
+    if (tool.name === "run_command") {
+      const timeout = document.createElement("input");
+      timeout.type = "number";
+      timeout.min = "5";
+      timeout.max = "600";
+      timeout.step = "5";
+      timeout.dataset.toolTimeout = tool.name;
+      timeout.placeholder = t("settings.toolTimeoutPlaceholder");
+      timeout.title = t("settings.agentToolTimeout");
+      timeout.value = toolTimeouts[tool.name] ?? "";
+      label.append(caption, select, timeout);
+    } else {
+      label.append(caption, select);
+    }
     list.appendChild(label);
   });
 }

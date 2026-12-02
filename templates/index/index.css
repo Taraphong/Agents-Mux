@@ -6357,6 +6357,10 @@ body.light-theme .usage-table td {
   background: #b42318;
   color: #fff;
 }
+/* The send button's display rule would otherwise keep this visible while idle. */
+#chat-stop[hidden] {
+  display: none;
+}
 .agent-progress {
   display: grid;
   gap: 0.35rem;
