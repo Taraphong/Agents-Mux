@@ -5,6 +5,7 @@ approval tokens, redaction-aware output capture and the shell runner. It logs
 and redacts through core.log and core.redaction directly.
 """
 
+import contextvars
 import json
 import os
 import secrets
@@ -57,6 +58,7 @@ from core.schedule_store import SCHEDULE_LOCK, load_schedules, save_schedules, v
 from core.settings import (
     SETTINGS_LOCK,
     load_settings,
+    normalize_tool_timeout,
     secret_values,
     stored_custom_api_keys,
 )
@@ -65,11 +67,35 @@ from core.settings_update import (
     apply_agent_settings,
     settings_snapshot,
 )
-from core.skills import save_skill, skill_path
+from core.skills import read_skill, save_skill, skill_path
 
 
 PENDING_TOOL_REQUESTS: dict[str, dict[str, Any]] = {}
 PENDING_APPROVAL_LOCK = threading.Lock()
+# Absolute monotonic deadline for the tool call running in this context. Only
+# run_command consumes it: it owns a child process group that can actually be
+# killed. Other tools are short local reads and writes, so they run directly on
+# the caller's thread with no wrapper and no abandoned worker.
+TOOL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "tool_deadline", default=None
+)
+# Cooperative cancellation for the current tool call. The chat route sets it to
+# the turn's cancel check, and run_command polls it so Stop kills a running
+# command instead of waiting for the deadline.
+TOOL_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar(
+    "tool_cancel", default=None
+)
+
+
+def tool_cancel_requested() -> bool:
+    """Whether the running tool call was asked to stop."""
+    check = TOOL_CANCEL.get()
+    if check is None:
+        return False
+    try:
+        return bool(check())
+    except Exception:
+        return False
 
 
 @dataclass
@@ -695,6 +721,30 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
     return result
 
 
+def _handle_use_skill(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
+    """Load one skill's SKILL.md so the model can follow it step by step.
+
+    The catalog in the system prompt only carries names and descriptions; this
+    tool is the progressive-disclosure step that loads the full instructions,
+    and calling it again with another skill chains skills in a workflow without
+    sending every SKILL.md on every turn.
+    """
+    name = str(arguments.get("name") or "").strip()
+    if not name:
+        raise ValueError("A skill name is required")
+    info = read_skill(name)
+    result = tool_ok(
+        "use_skill",
+        name=info["name"],
+        description=info["description"],
+        content=info["content"],
+        files=info["files"],
+        scope="skills",
+    )
+    log_event("tool.success", "Loaded a skill", tool="use_skill", skill=info["name"])
+    return result
+
+
 def _handle_ask_user(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
     # ask_user is intercepted by the chat route before reaching run_local_tool.
     # It never executes server-side; this handler exists only for the registry.
@@ -850,6 +900,23 @@ TOOL_REGISTRY.register(ToolSpec(
     },
     handler=_handle_update_settings,
     approval_required=True,
+))
+TOOL_REGISTRY.register(ToolSpec(
+    name="use_skill",
+    description=(
+        "Load a skill's full SKILL.md before following it. Call it again with the "
+        "next skill when a task needs several skills in order."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Skill name from the catalog"},
+        },
+        "required": ["name"],
+        "additionalProperties": False,
+    },
+    handler=_handle_use_skill,
+    approval_required=False,
 ))
 TOOL_REGISTRY.register(ToolSpec(
     name="ask_user",
@@ -1008,13 +1075,28 @@ def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False,
         effective_approval_required = False
     if effective_approval_required and not approved:
         raise PermissionError(f"{name} needs approval first")
+    # Only run_command has a killable deadline (its own process group); every
+    # other tool runs directly so no worker thread is left behind after a
+    # timeout, and no tool can still write after the turn moved on.
+    timeout = tool_timeout_seconds(name, settings) if name == "run_command" else None
+    token = TOOL_DEADLINE.set(time.monotonic() + timeout if timeout else None)
     try:
         result = spec.handler(arguments, approved)
     except Exception as exc:
         log_event("tool.failed", f"Tool {name} failed", tool=name, error=str(exc)[:300])
         raise
-    log_event("tool.success", f"Used {name}", tool=name)
+    finally:
+        TOOL_DEADLINE.reset(token)
+    log_event("tool.success", f"Used {name}", tool=name, timeout_seconds=timeout)
     return result
+
+
+def tool_timeout_seconds(name: str, settings: dict[str, Any]) -> int:
+    """Return the deadline for one tool: its override first, then the default."""
+    overrides = settings.get("agent_tool_timeouts")
+    if isinstance(overrides, dict) and name in overrides:
+        return normalize_tool_timeout(overrides[name])
+    return normalize_tool_timeout(settings.get("agent_tool_timeout"))
 
 
 def command_shell() -> str:
@@ -1140,13 +1222,34 @@ def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, boo
         )
         # The group is its own session, so its id is the leader's pid.
         pgid = process.pid
-        deadline = time.monotonic() + COMMAND_TIMEOUT_SECONDS
-        try:
-            process.wait(timeout=COMMAND_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            kill_process_group(pgid)
-            process.wait()
+        # A tool deadline (set by run_local_tool from agent_tool_timeout) is the
+        # chat limit and replaces the fixed command limit; calls outside a chat
+        # turn (scheduler, Discord) still use COMMAND_TIMEOUT_SECONDS.
+        tool_deadline = TOOL_DEADLINE.get()
+        if tool_deadline is not None:
+            timeout_seconds = max(1.0, tool_deadline - time.monotonic())
+        else:
+            timeout_seconds = COMMAND_TIMEOUT_SECONDS
+        deadline = time.monotonic() + timeout_seconds
+        # Poll instead of one long wait so a cancelled turn can kill the group
+        # immediately; the shell itself gets no chance to ignore the stop.
+        while True:
+            if tool_cancel_requested():
+                log_event("tool.cancelled", "Killed a running command on cancel", tool="run_command", pgid=pgid)
+                kill_process_group(pgid)
+                process.wait()
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                kill_process_group(pgid)
+                process.wait()
+                break
+            try:
+                process.wait(timeout=min(0.1, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
         # A shell that exits still leaves `cmd &` jobs running in the group, and
         # they keep the capture files open. They get the same deadline, then the
         # group is killed so nothing outlives the timeout.

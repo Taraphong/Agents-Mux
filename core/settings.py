@@ -11,7 +11,14 @@ import threading
 import uuid
 from typing import Any
 
-from core.config import DEFAULT_MEMORY_SETTINGS, SENSITIVE_ENV_PARTS, SETTINGS_FILE
+from core.config import (
+    AGENT_TOOL_TIMEOUT_MAX,
+    AGENT_TOOL_TIMEOUT_MIN,
+    AGENT_TOOL_TIMEOUT_SECONDS,
+    DEFAULT_MEMORY_SETTINGS,
+    SENSITIVE_ENV_PARTS,
+    SETTINGS_FILE,
+)
 from core.model_cache import forget_model_names
 
 # Idle auto-update check: the server looks for a new version only after the app
@@ -56,6 +63,12 @@ DEFAULT_SETTINGS = {
     ],
     "machine_access": True,
     "custom_api_keys": {},
+    # Agent mode lets one chat turn chain its own continuations and stream tool
+    # results. It changes no permission by itself: approvals still apply.
+    "agent_mode": False,
+    # Default deadline for one tool call, with optional per-tool overrides.
+    "agent_tool_timeout": AGENT_TOOL_TIMEOUT_SECONDS,
+    "agent_tool_timeouts": {},
     # Per-tool approval policies: tool name -> "always" | "never" | "default".
     # "always" requires user approval even in auto mode; "never" skips approval
     # even in manual mode; "default" (or missing) follows command_mode.
@@ -93,6 +106,36 @@ def normalize_update_settings(value: Any) -> dict[str, Any]:
         "auto_check": bool(current.get("auto_check", DEFAULT_UPDATE_SETTINGS["auto_check"])),
         "idle_minutes": max(5, min(1440, minutes)),
     }
+
+
+def normalize_tool_timeout(value: Any, fallback: int | None = None) -> int:
+    """Clamp one tool timeout into its supported range, in whole seconds."""
+    default = AGENT_TOOL_TIMEOUT_SECONDS if fallback is None else fallback
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(AGENT_TOOL_TIMEOUT_MIN, min(AGENT_TOOL_TIMEOUT_MAX, seconds))
+
+
+TOOL_TIMEOUT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+
+def normalize_tool_timeouts(value: Any) -> dict[str, int]:
+    """Keep only well-formed per-tool timeout overrides, clamped like the default."""
+    raw = value if isinstance(value, dict) else {}
+    cleaned: dict[str, int] = {}
+    for name, seconds in raw.items():
+        if not isinstance(name, str) or not TOOL_TIMEOUT_NAME_PATTERN.fullmatch(name):
+            continue
+        try:
+            number = float(seconds)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if number != number:  # NaN
+            continue
+        cleaned[name] = normalize_tool_timeout(number)
+    return cleaned
 
 
 def normalize_provider(value: Any) -> str:
@@ -244,12 +287,12 @@ def load_settings() -> dict[str, Any]:
                 pass
         migrated = migrate_legacy_api_key(settings)
         settings.pop("terminal_enabled", None)
-        # These were written by an earlier build: the round cap is now the
-        # AGENT_MAX_ROUNDS constant, and the tool timeout never had a reader.
-        # Dropping the stored keys keeps an unused value out of the file instead
-        # of carrying it into the next save.
+        # The round cap is the AGENT_MAX_ROUNDS constant, so an old key written
+        # by an earlier build is dropped instead of carried into the next save.
         settings.pop("agent_max_rounds", None)
-        settings.pop("agent_tool_timeout", None)
+        settings["agent_mode"] = bool(settings.get("agent_mode", False))
+        settings["agent_tool_timeout"] = normalize_tool_timeout(settings.get("agent_tool_timeout"))
+        settings["agent_tool_timeouts"] = normalize_tool_timeouts(settings.get("agent_tool_timeouts"))
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
         settings["update"] = normalize_update_settings(settings.get("update"))

@@ -5,6 +5,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 - Thai: **[README.th.md](README.th.md)**
 - Install guide: **[docs/INSTALL.md](docs/INSTALL.md)** · [docs/INSTALL.th.md](docs/INSTALL.th.md)
 - Security policy: **[docs/SECURITY.md](docs/SECURITY.md)** · [docs/SECURITY.th.md](docs/SECURITY.th.md)
+- Agent mode, streaming and the agent API: **[docs/AGENT.md](docs/AGENT.md)** · [docs/AGENT.th.md](docs/AGENT.th.md)
 
 ## Features
 
@@ -106,7 +107,8 @@ python app.py
 ## The chat page
 
 - **Provider, model, and thinking level** are chosen in Settings and can be overridden for the next message from the toolbar above the chat box.
-- **Command execution mode** sits next to them: `Manual` (default) stops for approval before every tool call, while `Auto` runs tools within the turn without that prompt. **Machine access** still decides which paths and commands the tools may reach.
+- **Command execution mode** sits next to them: `Manual` (default) asks before an approval-required tool call, while `Auto` runs tools within the turn without that prompt. Per-tool policies in Settings can always ask or never ask. **Machine access** still decides which paths and commands the tools may reach.
+- **Agent mode** (Settings → Agent) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn and kills a running command. See [docs/AGENT.md](docs/AGENT.md).
 - **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text, trimmed to the first 20,000 characters with a notice; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
 - Markdown rendering can be turned off in Settings. Messages can be copied; Enter sends and Shift+Enter adds a newline.
 
@@ -143,7 +145,7 @@ The Settings view is grouped into cards:
 
 - **Connection** — provider, API key, Base URL, model list, a connection test, custom API keys that skills or schedules can reference, and the Gemini card.
 - **Gemini** — capability report for the stored key (multimodal, Live, Decisions, agents), Decisions runner, managed-agent runner, and a Live API start button that mints a short-lived token in the browser.
-- **Agent** — agent name, role, system prompt, and the skills selected for every conversation.
+- **Agent** — agent name, role, system prompt, the skills selected for every conversation, agent mode, the command deadline, and the per-tool approval policy.
 - **Response** — response language (`auto`, Thai, English), response style, markdown, clarifying questions, temperature, top-p, max tokens, streaming, thinking level, and the fallback model.
 - **Integrations** — machine access and the Discord bot (token, prefix, allowlists).
 - **Security** — Pairing Keys and connected devices, with per-device revoke and sign-out.
@@ -162,12 +164,13 @@ With **Machine access** on (the default) the model can use these tools anywhere 
 | `list_files` | List a directory |
 | `read_file` | Read up to 200 KB of a file |
 | `write_file` | Write up to 200 KB to a file |
-| `run_command` | Run a shell command (60-second timeout, 100 KB output cap) |
+| `run_command` | Run a shell command (deadline from `agent_tool_timeout`, default 120 seconds; 100 KB output cap) |
+| `use_skill` | Load one skill's `SKILL.md` on demand so the model can follow it and then load the next one |
 | `create_skill` | Create a skill folder under `skills/`: `SKILL.md` with a name/description frontmatter and optional `scripts/`, `references/` and `assets/` files |
 | `list_schedules` | List the scheduled jobs with their ids, cron, prompt and Discord channel |
 | `create_schedule`, `update_schedule` | Create or change cron-style jobs (job ids come from `list_schedules`) |
 
-Every call — reads included — needs a single-use approval in the chat, bound to the exact tool name and arguments and valid for 15 minutes. Known API keys, tokens, and PEM private keys are redacted from tool output.
+In Manual mode every call that is not policy-`never` — reads included — needs a single-use approval in the chat, bound to the exact tool name and arguments and valid for 15 minutes; Auto mode runs it inside the turn. A per-tool policy can always ask or never ask regardless of the mode. Known API keys, tokens, and PEM private keys are redacted from tool output.
 
 Turn **Settings → Machine access** off to restrict tools to the project folder and to the `pwd` / `ls` / `git status|diff|log` allowlist (no shell).
 

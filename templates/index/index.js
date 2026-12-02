@@ -232,6 +232,16 @@ const I18N = {
     "settings.group.connection": "การเชื่อมต่อ",
     "settings.group.connectionDesc":
       "ผู้ให้บริการ โมเดล และคีย์ API ที่ใช้ตอบแชต",
+    "settings.group.appearance": "ธีม",
+    "settings.group.appearanceDesc": "เลือกธีมขาวหรือดำแบบเรียบ",
+    "settings.themeTitle": "ธีมของแอป",
+    "settings.themeHint":
+      "แอปมีสองธีม: ขาวและดำ แบบเรียบ ไม่มีกระจกหรือพื้นหลังเบลอ",
+    "settings.themeGroupAria": "เลือกธีม",
+    "settings.themeLight": "ขาว",
+    "settings.themeLightDesc": "พื้นหลังสว่าง ตัวอักษรเข้ม",
+    "settings.themeDark": "ดำ",
+    "settings.themeDarkDesc": "พื้นหลังมืด ตัวอักษรสว่าง",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc": "ตัวตน บทบาท คำสั่งประจำ และ Skill ของ Agent",
     "settings.group.response": "การตอบ",
@@ -563,6 +573,19 @@ const I18N = {
     "usage.summary": "ใช้เวลา {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "อนุมัติใช้ {name}",
+    "chat.stop": "หยุด",
+    "agent.running": "Agent กำลังทำงาน...",
+    "agent.finished": "Agent ทำงานเสร็จแล้ว",
+    "agent.stopped": "Agent หยุดแล้ว",
+    "agent.cancelling": "กำลังขอยกเลิกงานของ Agent...",
+    "agent.toolDone": "ใช้ {name} สำเร็จ ({seconds} วินาที)",
+    "agent.toolFailed": "ใช้ {name} ไม่สำเร็จ ({seconds} วินาที)",
+    "settings.agentMode": "โหมด Agent",
+    "settings.agentModeHint":
+      "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
+    "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
+    "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group — ตั้งแยกได้ในรายการด้านบน",
+    "settings.toolTimeoutPlaceholder": "ตามค่าเริ่มต้น",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
     "tool.settingsChangeLabel": "การตั้งค่าที่จะเปลี่ยน:",
@@ -1046,6 +1069,16 @@ const I18N = {
     "settings.group.connection": "Connection",
     "settings.group.connectionDesc":
       "Provider, model and the API key used for replies",
+    "settings.group.appearance": "Theme",
+    "settings.group.appearanceDesc": "Choose the plain white or black theme",
+    "settings.themeTitle": "App appearance",
+    "settings.themeHint":
+      "Two plain themes: white and black, with no glass or blurred backgrounds.",
+    "settings.themeGroupAria": "Choose a theme",
+    "settings.themeLight": "White",
+    "settings.themeLightDesc": "Light background, dark text",
+    "settings.themeDark": "Black",
+    "settings.themeDarkDesc": "Dark background, light text",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc":
       "Identity, role, standing instructions and skills",
@@ -1378,6 +1411,19 @@ const I18N = {
     "usage.summary": "Took {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "Approve {name}",
+    "chat.stop": "Stop",
+    "agent.running": "Agent is working...",
+    "agent.finished": "Agent finished",
+    "agent.stopped": "Agent stopped",
+    "agent.cancelling": "Asking the agent to stop...",
+    "agent.toolDone": "Used {name} ({seconds}s)",
+    "agent.toolFailed": "{name} failed ({seconds}s)",
+    "settings.agentMode": "Agent mode",
+    "settings.agentModeHint":
+      "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
+    "settings.agentToolTimeout": "Tool timeout (seconds)",
+    "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group — override it in the list above.",
+    "settings.toolTimeoutPlaceholder": "Default",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
     "tool.settingsChangeLabel": "Settings to change:",
@@ -1677,111 +1723,43 @@ function t(key, vars = {}) {
       : String(vars[name]),
   );
 }
-const savedTheme = localStorage.getItem("ai-control-center-theme");
-if (savedTheme === "light") document.body.classList.add("light-theme");
+// Two flat monochrome themes only: white (light) and black (dark). Every theme
+// control on the page reads and writes the same stored choice.
+const THEME_STORAGE_KEY = "ai-control-center-theme";
+const THEMES = ["light", "dark"];
+function currentTheme() {
+  return document.body.classList.contains("light-theme") ? "light" : "dark";
+}
+function applyTheme(value) {
+  const theme = THEMES.includes(value) ? value : "dark";
+  document.body.classList.toggle("light-theme", theme === "light");
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch (error) {
+    // Private mode can refuse storage; the theme still applies to this page.
+  }
+  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+    const active = button.dataset.themeChoice === theme;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-checked", String(active));
+  });
+  return theme;
+}
+let storedTheme = "dark";
+try {
+  storedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark";
+} catch (error) {
+  storedTheme = "dark";
+}
+applyTheme(storedTheme);
 $("theme-toggle").addEventListener("click", () => {
-  const light = document.body.classList.toggle("light-theme");
-  localStorage.setItem(
-    "ai-control-center-theme",
-    light ? "light" : "dark",
+  applyTheme(currentTheme() === "light" ? "dark" : "light");
+});
+document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+  button.addEventListener("click", () =>
+    applyTheme(button.dataset.themeChoice),
   );
 });
-// Liquid Glass: pick a motion tier once and only pay for effects the device can
-// afford. body.lg-capable turns on the blur, the floating blobs and the scroll
-// parallax; body.lg-reduced keeps the flat, still fallback.
-(function liquidGlass() {
-  // deviceMemory is undefined outside a secure context, which is how the app
-  // normally runs (plain HTTP on the tailnet): only a known small value counts.
-  if (
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-    (navigator.hardwareConcurrency || 2) < 4 ||
-    (navigator.deviceMemory != null && navigator.deviceMemory < 4)
-  ) {
-    document.body.classList.add("lg-reduced");
-    return;
-  }
-  document.body.classList.add("lg-capable");
-
-  const layer = document.createElement("div");
-  layer.className = "lg-bg-blobs";
-  layer.setAttribute("aria-hidden", "true");
-  layer.innerHTML =
-    '<span class="lg-blob b1"></span><span class="lg-blob b2"></span><span class="lg-blob b3"></span>';
-  document.body.prepend(layer);
-
-  // Parallax the blob layer by whichever column is scrolling right now.
-  let frame = 0;
-  const paint = () => {
-    frame = 0;
-    const list = $("messages");
-    const scroller =
-      list && list.scrollHeight > list.clientHeight
-        ? list
-        : document.querySelector(".content");
-    const top = scroller ? scroller.scrollTop : 0;
-    layer.style.transform = `translate3d(0, ${Math.min(top, 480) * -0.14}px, 0)`;
-  };
-  const onScroll = () => {
-    if (!frame) frame = requestAnimationFrame(paint);
-  };
-  const scrollTargets = [$("messages"), document.querySelector(".content")].filter(
-    Boolean,
-  );
-  scrollTargets.forEach((el) => el.addEventListener("scroll", onScroll, { passive: true }));
-
-  // Drop every effect and detach every listener. Used by the fps downgrade and
-  // by a mid-session switch to reduced motion, so neither leaves a leak behind.
-  let disabled = false;
-  const disable = () => {
-    if (disabled) return;
-    disabled = true;
-    if (frame) cancelAnimationFrame(frame);
-    scrollTargets.forEach((el) => el.removeEventListener("scroll", onScroll));
-    motionQuery.removeEventListener("change", onMotionChange);
-    document.body.classList.remove("lg-capable");
-    layer.remove();
-  };
-
-  // An OS toggle to reduced motion must stop the parallax and blur at once, not
-  // only the blob keyframes (which the CSS media query already handles).
-  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const onMotionChange = (event) => {
-    if (event.matches) disable();
-  };
-  motionQuery.addEventListener("change", onMotionChange);
-
-  // Once the page has settled, drop the effects if the compositor still cannot
-  // hold ~30fps: a busy first paint must not downgrade a device that is fine.
-  const runFpsCheck = () => {
-    const samples = [];
-    let last = performance.now();
-    const tick = (now) => {
-      if (disabled) return;
-      samples.push(now - last);
-      last = now;
-      if (samples.length < 20) {
-        requestAnimationFrame(tick);
-        return;
-      }
-      samples.sort((a, b) => a - b);
-      if (samples[10] > 34) disable();
-    };
-    requestAnimationFrame(tick);
-  };
-  window.setTimeout(() => {
-    // A background tab throttles rAF, which would skew the sample: wait until it
-    // is visible instead of skipping the check forever.
-    if (document.hidden) {
-      document.addEventListener("visibilitychange", function onVisible() {
-        if (document.hidden) return;
-        document.removeEventListener("visibilitychange", onVisible);
-        if (!disabled) runFpsCheck();
-      });
-      return;
-    }
-    runFpsCheck();
-  }, 2000);
-})();
 const messages = [];
 const PROVIDER_LABELS_WEB = {
   openai: "OpenAI / OpenAI-compatible",
@@ -2476,7 +2454,6 @@ function invalidateChatSession() {
   failedSend = null;
   chatBusy = false;
   removeTypingIndicator();
-  $("send").textContent = "↑";
   updateSendState();
 }
 function startNewChat(mode = "new", temporary = false) {
@@ -3487,6 +3464,7 @@ document.querySelectorAll("nav button").forEach((button) =>
 );
 const SETTINGS_SECTIONS = [
   "connection",
+  "appearance",
   "models",
   "agent",
   "response",
@@ -4732,6 +4710,175 @@ function attachmentProviderUnsupported() {
     ? null
     : pendingAttachment;
 }
+let activeAgentTurnId = null;
+// The Settings form loads only when that view opens, so the chat keeps its own
+// copy of the saved agent-mode flag and refreshes it once at startup.
+let agentModeEnabled = false;
+
+async function refreshAgentMode() {
+  try {
+    const response = await fetch("/api/settings");
+    if (!response.ok) return;
+    const data = await response.json();
+    agentModeEnabled = data.agent_mode === true;
+    if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
+  } catch (error) {
+    // Keep the previous value; the send still works without agent mode.
+  }
+}
+
+$("agent_mode")?.addEventListener("change", () => {
+  agentModeEnabled = $("agent_mode").checked;
+});
+refreshAgentMode();
+
+function createAgentProgressCard() {
+  // Tool results arrive while the turn runs; this card is the live record the
+  // page keeps while the answer is still being built.
+  removeTypingIndicator();
+  const card = document.createElement("div");
+  card.className = "message assistant agent-progress";
+  card.setAttribute("role", "status");
+  card.setAttribute("aria-live", "polite");
+  const title = document.createElement("div");
+  title.className = "agent-progress-title";
+  title.textContent = t("agent.running");
+  const list = document.createElement("div");
+  list.className = "agent-progress-list";
+  card.append(title, list);
+  $("messages").appendChild(card);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return { card, title, list };
+}
+
+function appendAgentToolResult(progress, event) {
+  if (!progress || !event) return;
+  const line = document.createElement("div");
+  line.className = `agent-progress-line${event.ok ? "" : " failed"}`;
+  line.textContent = t(event.ok ? "agent.toolDone" : "agent.toolFailed", {
+    name: event.tool || "tool",
+    seconds: (Number(event.duration_ms || 0) / 1000).toFixed(1),
+  });
+  progress.list.appendChild(line);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+function finishAgentProgress(progress, status) {
+  if (!progress) return;
+  const ok = status >= 200 && status < 300;
+  progress.title.textContent = t(ok ? "agent.finished" : "agent.stopped");
+  progress.card.classList.toggle("failed", !ok);
+}
+
+async function readAgentEventStream(response, onEvent) {
+  // Minimal SSE reader: events carry one JSON payload each, and the final event
+  // repeats the payload a non-streaming response would return.
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let final = null;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const chunk = buffer.slice(0, boundary).replace(/\r/g, "");
+      buffer = buffer.slice(boundary + 2);
+      let name = "message";
+      let data = "";
+      chunk.split("\n").forEach((line) => {
+        if (line.startsWith("event:")) name = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trimStart();
+      });
+      if (data) {
+        let parsed = null;
+        try {
+          parsed = JSON.parse(data);
+        } catch (error) {
+          parsed = null;
+        }
+        if (parsed) {
+          if (name === "final") final = parsed;
+          else onEvent?.(name, parsed);
+        }
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+  return final;
+}
+
+async function requestAgentTurn(url, payload, onEvent) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, stream: true }),
+  });
+  const contentType = response.headers.get("content-type") || "";
+  if (response.body && contentType.includes("text/event-stream")) {
+    const final = await readAgentEventStream(response, onEvent);
+    if (final) return { status: final.status, data: final.payload };
+    return { status: response.status, data: { error: t("chat.error") } };
+  }
+  const data = await response.json();
+  return { status: response.status, data };
+}
+
+async function runAgentChain(payload, progress) {
+  // An agent turn can hand back a continuation instead of a final answer; the
+  // page owns the transcript, so it posts the returned messages straight back.
+  let current = payload;
+  let last = { status: 500, data: { error: t("chat.error") } };
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const result = await requestAgentTurn(
+      attempt === 0 ? "/api/chat" : "/api/agent/continue",
+      current,
+      (name, event) => {
+        if (name === "tool_result") appendAgentToolResult(progress, event);
+      },
+    );
+    last = result;
+    if (
+      result.status === 202 &&
+      result.data?.continue_needed &&
+      Array.isArray(result.data.new_messages)
+    ) {
+      // The server returns only this turn's new messages, so attachment bytes
+      // stay in the transcript the page already holds.
+      current = {
+        ...current,
+        messages: [...current.messages, ...result.data.new_messages],
+      };
+      continue;
+    }
+    return result;
+  }
+  return last;
+}
+
+async function cancelActiveAgentTurn() {
+  if (!activeAgentTurnId) return;
+  showNotice(t("agent.cancelling"));
+  try {
+    await fetch("/api/agent/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ turn_id: activeAgentTurnId, lang: currentLanguage }),
+    });
+  } catch (error) {
+    // The turn keeps running; the server simply never sees the cancel.
+  }
+}
+
+// The send button doubles as Stop while a turn runs: one control, so the
+// composer never grows a second button that shifts the layout.
+$("send").addEventListener("click", (event) => {
+  if (!chatBusy) return;
+  event.preventDefault();
+  cancelActiveAgentTurn();
+});
+
 async function sendChatMessage(
   content,
   requestedSkills = null,
@@ -4760,7 +4907,7 @@ async function sendChatMessage(
     // Hold the composer while the retry save is in flight so a second submit
     // cannot start from the same unsaved message.
     chatBusy = true;
-    $("send").disabled = true;
+    updateSendState();
     const retried = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) {
       // invalidateChatSession() already reset the busy state for the new
@@ -4801,8 +4948,9 @@ async function sendChatMessage(
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
   chatBusy = true;
-  $("send").disabled = true;
-  $("send").textContent = "…";
+  // The same button is the Stop control now, so it stays enabled and switches
+  // its icon/label until the turn ends.
+  updateSendState();
   let targetConversationId = null;
   // Generation of the record these messages belong to, captured before
   // the session can change.
@@ -4843,13 +4991,30 @@ async function sendChatMessage(
       lang: currentLanguage,
     };
     if (skills?.length) payload.skills = skills;
-    const r = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || t("chat.error"));
+    const agentMode = agentModeEnabled;
+    const turnId = newMessageId();
+    payload.turn_id = turnId;
+    payload.agent_mode = agentMode;
+    if (agentMode) activeAgentTurnId = turnId;
+    let data;
+    let responseStatus;
+    if (agentMode) {
+      const progress = createAgentProgressCard();
+      const result = await runAgentChain(payload, progress);
+      responseStatus = result.status;
+      data = result.data;
+      finishAgentProgress(progress, responseStatus);
+    } else {
+      const r = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      responseStatus = r.status;
+      data = await r.json();
+    }
+    if (responseStatus < 200 || responseStatus >= 300)
+      throw new Error(data.error || t("chat.error"));
     const assistantMessage = {
       role: "assistant",
       content: data.answer,
@@ -4929,10 +5094,10 @@ async function sendChatMessage(
   } finally {
     if (sessionToken === chatSessionToken) {
       removeTypingIndicator();
+      activeAgentTurnId = null;
       chatBusy = false;
       pendingSkill = null;
       updateSkillChip();
-      $("send").textContent = "↑";
       updateSendState();
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
@@ -6032,8 +6197,17 @@ function updateChatModelOptions(models, selected = "") {
 }
 function updateSendState() {
   const isCommand = $("input").value.trim().startsWith("/");
-  $("send").disabled =
-    chatBusy || (!connectionState.connected && !isCommand);
+  const send = $("send");
+  // While a turn runs the button is Stop, not Send: it must stay clickable so
+  // the user can cancel, and it carries the stop icon and labels.
+  send.classList.toggle("stop-round", chatBusy);
+  send.disabled = chatBusy
+    ? false
+    : !connectionState.connected && !isCommand;
+  send.textContent = chatBusy ? "■" : "↑";
+  const label = chatBusy ? t("chat.stop") : t("chat.send");
+  send.title = label;
+  send.setAttribute("aria-label", label);
 }
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
@@ -6433,11 +6607,16 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
+  agentModeEnabled = s.agent_mode === true;
+  if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
+  if ($("agent_tool_timeout"))
+    $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
+  toolTimeouts = { ...(s.agent_tool_timeouts || {}) };
   // The rows come from the registry-backed endpoint, so a newly registered tool
   // appears here without a second list to maintain; a failed fetch only costs
   // this card, not the rest of the form.
   try {
-    await renderToolApprovalPolicies(s.tool_approval_policies);
+    await renderToolApprovalPolicies(s.tool_approval_policies, toolTimeouts);
   } catch (error) {
     showNotice(
       t("settings.toolApprovalsLoadFailed", { error: error.message }),
@@ -6821,6 +7000,7 @@ setUsageRangeButtons();
 // Tool approval policies: the Settings page is the only place a user can set
 // them, because the agent itself is not allowed to change its own gates.
 let toolDefinitions = [];
+let toolTimeouts = {};
 
 async function renderToolApprovalPolicies(policies) {
   const list = $("tool-approvals-list");
@@ -6857,9 +7037,37 @@ async function renderToolApprovalPolicies(policies) {
     });
     const saved = (policies || {})[tool.name];
     select.value = saved === "always" || saved === "never" ? saved : "default";
-    label.append(caption, select);
+    // Only run_command has a deadline that can actually kill work, so it is the
+    // only row that offers a per-tool override.
+    if (tool.name === "run_command") {
+      const timeout = document.createElement("input");
+      timeout.type = "number";
+      timeout.min = "5";
+      timeout.max = "600";
+      timeout.step = "5";
+      timeout.dataset.toolTimeout = tool.name;
+      timeout.placeholder = t("settings.toolTimeoutPlaceholder");
+      timeout.title = t("settings.agentToolTimeout");
+      timeout.value = toolTimeouts[tool.name] ?? "";
+      label.append(caption, select, timeout);
+    } else {
+      label.append(caption, select);
+    }
     list.appendChild(label);
   });
+}
+
+function collectToolTimeouts() {
+  const timeouts = {};
+  $("tool-approvals-list")
+    .querySelectorAll("input[data-tool-timeout]")
+    .forEach((input) => {
+      const value = Number(input.value);
+      if (Number.isFinite(value) && value > 0) {
+        timeouts[input.dataset.toolTimeout] = Math.round(value);
+      }
+    });
+  return timeouts;
 }
 
 function collectToolApprovalPolicies() {
@@ -6909,6 +7117,9 @@ function collectSettingsBody() {
     discord_allowed_users: $("discord_allowed_users").value,
     machine_access: $("machine_access").checked,
     tool_approval_policies: collectToolApprovalPolicies(),
+    agent_mode: $("agent_mode").checked,
+    agent_tool_timeout: numberValue("agent_tool_timeout", 120),
+    agent_tool_timeouts: collectToolTimeouts(),
     update: {
       auto_check: $("update_auto_check").checked,
       idle_minutes: numberValue("update_idle_minutes", 30),
@@ -8816,6 +9027,9 @@ $("gemini-live-model").addEventListener("change", () => {
 });
 function applyTranslations() {
   applyStaticTranslations();
+  // The send button's label follows its current mode (Send vs Stop), so the
+  // static translation has to be refreshed by the state-driven one.
+  updateSendState();
   updateTemporaryIndicator();
   // Refresh a visible rail tooltip so it shows the new language right away.
   if (railTooltipSource) showRailTooltip(railTooltipSource);
