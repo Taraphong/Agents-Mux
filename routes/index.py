@@ -10,6 +10,7 @@ from flask import Blueprint, abort, jsonify, render_template, request, send_from
 import memory_engine
 from core.auth import no_store
 from core.config import (
+    AGENT_MAX_ROUNDS,
     APPROVAL_PLACEHOLDER,
     APPROVAL_TTL_SECONDS,
     is_approval_placeholder,
@@ -1856,9 +1857,7 @@ def chat():
             usage = reply.usage
             fallback_used = fallback_model
         repaired = False
-        max_rounds = int(settings.get("agent_max_rounds", 6))
-        max_rounds = max(1, min(max_rounds, 50))
-        for _ in range(max_rounds):
+        for _ in range(AGENT_MAX_ROUNDS):
             # Native function calls come from reply.tool_calls (set by the
             # provider). If the provider doesn't support structured tool calls,
             # tool_calls is None and we fall through to the text-based

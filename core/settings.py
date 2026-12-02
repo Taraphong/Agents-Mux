@@ -56,10 +56,6 @@ DEFAULT_SETTINGS = {
     ],
     "machine_access": True,
     "custom_api_keys": {},
-    # Agent harness controls: how many tool-calling rounds a turn may run and
-    # how long a single tool call may block before the turn reports it.
-    "agent_max_rounds": 6,
-    "agent_tool_timeout": 30,
     # Per-tool approval policies: tool name -> "always" | "never" | "default".
     # "always" requires user approval even in auto mode; "never" skips approval
     # even in manual mode; "default" (or missing) follows command_mode.
@@ -248,23 +244,15 @@ def load_settings() -> dict[str, Any]:
                 pass
         migrated = migrate_legacy_api_key(settings)
         settings.pop("terminal_enabled", None)
+        # These were written by an earlier build: the round cap is now the
+        # AGENT_MAX_ROUNDS constant, and the tool timeout never had a reader.
+        # Dropping the stored keys keeps an unused value out of the file instead
+        # of carrying it into the next save.
+        settings.pop("agent_max_rounds", None)
+        settings.pop("agent_tool_timeout", None)
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
         settings["update"] = normalize_update_settings(settings.get("update"))
-        # Validate agent_max_rounds on load: must be an integer between 1 and 50.
-        # OverflowError counts as unusable too: a stored ``1e400`` reads back as
-        # infinity, and ``int(inf)`` raises instead of returning a number.
-        try:
-            rounds = int(settings.get("agent_max_rounds", DEFAULT_SETTINGS["agent_max_rounds"]))
-            settings["agent_max_rounds"] = max(1, min(50, rounds))
-        except (TypeError, ValueError, OverflowError):
-            settings["agent_max_rounds"] = DEFAULT_SETTINGS["agent_max_rounds"]
-        # Validate agent_tool_timeout on load: must be an integer between 1 and 300.
-        try:
-            timeout = int(settings.get("agent_tool_timeout", DEFAULT_SETTINGS["agent_tool_timeout"]))
-            settings["agent_tool_timeout"] = max(1, min(300, timeout))
-        except (TypeError, ValueError, OverflowError):
-            settings["agent_tool_timeout"] = DEFAULT_SETTINGS["agent_tool_timeout"]
         # Validate tool_approval_policies on load: must be a mapping of tool name -> policy.
         raw_policies = settings.get("tool_approval_policies")
         if not isinstance(raw_policies, dict):

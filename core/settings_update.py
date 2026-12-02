@@ -69,8 +69,6 @@ ALLOWED_SETTING_KEYS = {
     "discord_allowed_users",
     "discord_allowed_channels",
     "machine_access",
-    "agent_max_rounds",
-    "agent_tool_timeout",
     "tool_approval_policies",
 }
 # Settings that hold a credential. The page writes them; the agent only reads a
@@ -251,14 +249,6 @@ def apply_settings_payload(
     current["top_p"] = _bounded_number(current.get("top_p"), 0.0, 1.0, DEFAULT_SETTINGS["top_p"])
     current["max_tokens"] = _bounded_int(
         current.get("max_tokens"), 1, 200_000, DEFAULT_SETTINGS["max_tokens"]
-    )
-    # Validate agent_max_rounds: must be an integer between 1 and 50.
-    current["agent_max_rounds"] = _bounded_int(
-        current.get("agent_max_rounds"), 1, 50, DEFAULT_SETTINGS["agent_max_rounds"]
-    )
-    # Validate agent_tool_timeout: must be an integer between 1 and 300 seconds.
-    current["agent_tool_timeout"] = _bounded_int(
-        current.get("agent_tool_timeout"), 1, 300, DEFAULT_SETTINGS["agent_tool_timeout"]
     )
     # Validate tool_approval_policies: must be a mapping of tool name -> policy,
     # where policy is one of "always", "never", "default". Empty mapping is allowed.

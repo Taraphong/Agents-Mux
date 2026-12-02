@@ -54,6 +54,11 @@ SKILLS_ROOT_TEXT = os.path.normpath(os.path.realpath(str(PROJECT_ROOT / SKILLS_R
 HISTORY_ROOT_TEXT = os.path.normpath(os.path.realpath(str(HISTORY_ROOT)))
 TOOL_MAX_READ_BYTES = 200_000
 TOOL_MAX_WRITE_BYTES = 200_000
+# How many tool-calling rounds one chat turn may run before it stops and reports
+# the exhausted budget. A fixed cap keeps a turn's provider cost bounded, and it
+# is a constant rather than a setting because the page never offered to change
+# it: a stored value nobody could reach only invited drift.
+AGENT_MAX_ROUNDS = 6
 APPROVAL_TTL_SECONDS = 15 * 60
 MAX_PENDING_APPROVALS = 50
 APPROVAL_REQUIRED_TOOLS = {"write_file", "run_command", "create_skill", "create_schedule", "update_schedule", "update_settings"}
