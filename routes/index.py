@@ -42,6 +42,7 @@ from core.history import (
     _write_history_record,
     append_history_messages,
     find_history_file,
+    history_generation,
     load_history_record,
     read_history_file,
     save_history,
@@ -211,15 +212,20 @@ def tools_execute():
         return jsonify({"ok": False, "error": status_message(request_language(), "tool_invalid_payload")}), 400
     canonical_name = TOOL_ALIASES.get(name, name)
     # Same policy /api/tools reports: an approval token is only needed in manual
-    # mode, while auto mode executes the tool inside the turn. The page's
-    # approve button sends no mode, so it keeps redeeming its token.
+    # mode, while auto mode executes the tool inside the turn. A tool whose
+    # policy is "always" keeps its gate in auto mode too, so naming auto mode in
+    # the body cannot skip the token for it. The page's approve button sends no
+    # mode, so it keeps redeeming its token.
+    saved_settings = load_settings()
     command_mode = normalize_command_mode(
         body.get("command_mode")
         or body.get("mode")
-        or load_settings().get("command_mode", "manual")
+        or saved_settings.get("command_mode", "manual")
     )
-    approved = command_mode == "auto"
-    if not approved and canonical_name in approval_required_tools():
+    policies = saved_settings.get("tool_approval_policies", {}) or {}
+    always_required = policies.get(canonical_name) == "always"
+    approved = command_mode == "auto" and not always_required
+    if not approved and canonical_name in approval_required_tools(saved_settings):
         approved = consume_tool_approval(approval_id, name, arguments)
         if not approved:
             log_event("tool.denied", f"Denied {name} because there is no valid approval", tool=name)
@@ -1685,6 +1691,93 @@ def chat_compact():
     })
 
 
+def _pending_tool_checkpoint(reply: ProviderReply, answer: str, request_secrets: list[str]) -> dict[str, Any]:
+    """Build the history message that carries unfinished native tool calls.
+
+    The text lands in client-visible history, so it is redacted like every
+    other answer the page stores. Raw provider text is not kept anywhere else:
+    replaying the turn only needs the calls themselves.
+    """
+    return {
+        "role": "assistant",
+        "content": redact_command_output(answer, request_secrets),
+        "tool_calls": [
+            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+            for tc in reply.tool_calls or []
+        ],
+    }
+
+
+def _save_agent_checkpoint(
+    conversation_id: str,
+    message: dict[str, Any],
+    generation: str | None = None,
+) -> tuple[str, int] | None:
+    """Store one pending-call checkpoint, or return an (error, status) pair.
+
+    The page is only told to continue when the checkpoint really exists: a
+    locked, conflicting, or unwritable record would make /api/agent/continue
+    resume from a conversation that does not contain the pending calls. Nothing
+    here claims that tool effects already applied were rolled back.
+    """
+    try:
+        saved = append_history_messages(conversation_id, [message], generation)
+    except HistoryConflict:
+        return status_message(request_language(), "history_conflict"), 409
+    except HistoryLocked:
+        return status_message(request_language(), "history_locked_edit"), 423
+    except OSError:
+        log_event("agent.checkpoint_failed", "Could not save the agent checkpoint", conversation=conversation_id)
+        return status_message(request_language(), "agent_checkpoint_failed"), 500
+    if saved is None:
+        return status_message(request_language(), "history_not_found"), 404
+    return None
+
+
+def _pending_calls_response(
+    reply: ProviderReply,
+    answer: str,
+    usage: dict[str, Any] | None,
+    *,
+    provider: str,
+    model: str,
+    reasoning_parts: list[str],
+    request_secrets: list[str],
+    conversation_id: str | None,
+    generation: str | None = None,
+):
+    """Answer a turn that ended with native tool calls still pending.
+
+    Tool effects already applied are kept and never replayed; the turn is only
+    reported as unfinished. In agent mode the checkpoint is saved first and the
+    page is told to resume with /api/agent/continue, otherwise the turn fails
+    with the budget message.
+    """
+    log_event(
+        "tool.budget_exhausted",
+        "Tool-call budget exhausted with calls still pending",
+        provider=provider,
+    )
+    if conversation_id:
+        failure = _save_agent_checkpoint(
+            conversation_id,
+            _pending_tool_checkpoint(reply, answer, request_secrets),
+            generation,
+        )
+        if failure is not None:
+            error, status = failure
+            return jsonify({"error": error}), status
+        return jsonify({
+            "continue_needed": True,
+            "conversation_id": conversation_id,
+            "provider": provider,
+            "model": model,
+            "usage": usage,
+            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+        }), 202
+    return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
+
+
 @index_bp.post("/api/chat")
 def chat():
     """Answer one chat turn, retrying once with the configured fallback."""
@@ -1798,7 +1891,6 @@ def chat():
             usage = reply.usage
             fallback_used = fallback_model
         repaired = False
-        turn_broke = False
         max_rounds = int(settings.get("agent_max_rounds", 6))
         max_rounds = max(1, min(max_rounds, 50))
         for _ in range(max_rounds):
@@ -1830,7 +1922,6 @@ def chat():
                     usage = reply.usage
                     continue
             if not tool_requests:
-                turn_broke = True
                 break
             # ask_user is not a tool that runs on the server: it pauses the
             # turn and hands the question to the page, which shows the choices.
@@ -1867,7 +1958,6 @@ def chat():
                         "model": settings["model"],
                     })
                 if not tool_requests:
-                    turn_broke = True
                     break
             # Refresh required-tool set using the current settings snapshot
             # so machine access enabled during call_provider includes
@@ -1978,50 +2068,6 @@ def chat():
             reply = ask_provider(settings)
             answer = reply.text
             usage = reply.usage
-        if not turn_broke and reply.tool_calls:
-            # The iteration budget ran out with native calls still pending.
-            # Tool effects already applied are kept (never replayed), but the
-            # turn is not complete: report it instead of letting the marker
-            # check below treat the unfinished reply as a final answer.
-            log_event(
-                "tool.budget_exhausted",
-                "Tool-call budget exhausted with calls still pending",
-                provider=provider,
-            )
-            if agent_mode and conversation_id:
-                # In agent mode, tell the client to resume with /api/agent/continue
-                # instead of failing the turn. The client replays the saved
-                # conversation to pick up where this turn left off.
-                # Persist the current state as a checkpoint so /api/agent/continue
-                # can resume from it.
-                checkpoint_messages = list(messages)
-                checkpoint_messages.append({
-                    "role": "assistant",
-                    "content": answer,
-                    "tool_calls": [
-                        {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                        for tc in reply.tool_calls
-                    ],
-                })
-                try:
-                    append_history_messages(
-                        conversation_id,
-                        checkpoint_messages[-1:],  # Only append the latest assistant message
-                        generation=None,  # No generation check for checkpoint
-                    )
-                except (HistoryConflict, HistoryLocked, OSError):
-                    # If we can't save the checkpoint, proceed anyway - the client
-                    # will retry with the full conversation.
-                    pass
-                return jsonify({
-                    "continue_needed": True,
-                    "conversation_id": conversation_id,
-                    "provider": provider,
-                    "model": settings["model"],
-                    "usage": usage,
-                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                }), 202
-            return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
         # If we exhausted rounds but the final response has text-based tool calls
         # (no native tool_calls), try to parse and execute them once as a final attempt.
         if not reply.tool_calls and has_tool_marker(answer):
@@ -2030,7 +2076,38 @@ def chat():
             except ValueError:
                 final_tool_requests = []
             if final_tool_requests:
-                # Execute the parsed tool calls
+                # Same per-tool gate as the tool loop: reaching the round cap
+                # must not dispatch a call that still needs an approval.
+                # "always" tools keep their gate in auto mode, and manual mode
+                # hands the call back as an approval card instead of running it.
+                required_tools = approval_required_tools(settings)
+                policies = settings.get("tool_approval_policies", {}) or {}
+                gated_call = next(
+                    (
+                        item
+                        for item in final_tool_requests
+                        if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools
+                        and (
+                            command_mode == "manual"
+                            or policies.get(TOOL_ALIASES.get(item["name"], item["name"])) == "always"
+                        )
+                    ),
+                    None,
+                )
+                if gated_call is not None:
+                    approval_id, approval_expires_at = request_tool_approval(gated_call["name"], gated_call["arguments"])
+                    return jsonify({
+                        "answer": APPROVAL_PLACEHOLDER,
+                        "provider": provider,
+                        "tool_request": gated_call,
+                        "approval_id": approval_id,
+                        "approval_expires_at": approval_expires_at,
+                        "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
+                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                        "usage": usage,
+                        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                        "model": settings["model"],
+                    })
                 approved = command_mode == "auto"
                 final_results: list[Any] = []
                 for tool_request in final_tool_requests:
@@ -2080,6 +2157,20 @@ def chat():
                 reply = ask_provider(settings)
                 answer = reply.text
                 usage = reply.usage
+        if reply.tool_calls:
+            # Native calls are still pending: the round cap ended the turn, or
+            # this last text-protocol attempt was answered with native calls.
+            # Either way the reply text is not a finished answer.
+            return _pending_calls_response(
+                reply,
+                answer,
+                usage,
+                provider=provider,
+                model=settings["model"],
+                reasoning_parts=reasoning_parts,
+                request_secrets=request_secrets,
+                conversation_id=conversation_id if agent_mode and conversation_id else None,
+            )
         if has_tool_marker(answer):
             # Nothing usable came out of the tool protocol in this turn: never
             # show the raw block (it carries a command and can carry a key).
@@ -2170,6 +2261,9 @@ def agent_continue():
     record = load_history_record(conversation_id)
     if not record or not isinstance(record.get("messages"), list):
         return jsonify({"error": status_message(request_language(), "agent_conversation_not_found")}), 404
+    # Captured now so a checkpoint write is rejected instead of appending to a
+    # record that another device replaced in the meantime.
+    record_generation = history_generation(record)
 
     # Atomically claim the saved turn identified by conversation_id before
     # dispatching any tools. This prevents duplicate execution if multiple
@@ -2213,6 +2307,29 @@ def agent_continue():
     # Must run before clean_messages(), which keeps only role and content.
     messages = prepare_tool_result_turns(messages)
     messages = clean_messages(messages, settings)
+    # Same limit as /api/chat: an OpenAI-compatible payload only maps images, so
+    # a saved file of another type is rejected before the first provider call
+    # instead of being quietly dropped from the prompt.
+    unsupported = None
+    if normalize_provider(provider) in {"openai", "hf", "or", "groq"}:
+        unsupported = next(
+            (
+                item["attachment"]
+                for item in messages
+                if isinstance(item.get("attachment"), dict)
+                and not str(item["attachment"].get("mime_type") or "").startswith("image/")
+            ),
+            None,
+        )
+    if unsupported:
+        return jsonify({
+            "error": status_message(
+                normalize_language(body.get("lang")),
+                "attachment_unsupported",
+                name=unsupported.get("name", ""),
+                mime=unsupported.get("mime_type", ""),
+            )
+        }), 400
 
     started_at = time.perf_counter()
     fallback_used = None
@@ -2257,7 +2374,6 @@ def agent_continue():
             fallback_used = fallback_model
 
         repaired = False
-        turn_broke = False
         max_rounds = int(settings.get("agent_max_rounds", 6))
         max_rounds = max(1, min(max_rounds, 50))
         for _ in range(max_rounds):
@@ -2280,7 +2396,6 @@ def agent_continue():
                     usage = reply.usage
                     continue
             if not tool_requests:
-                turn_broke = True
                 break
 
             question_request = next(
@@ -2313,7 +2428,6 @@ def agent_continue():
                         "model": settings["model"],
                     })
                 if not tool_requests:
-                    turn_broke = True
                     break
 
             _machine_access = machine_access_enabled(settings)
@@ -2396,41 +2510,6 @@ def agent_continue():
             answer = reply.text
             usage = reply.usage
 
-        if not turn_broke and reply.tool_calls:
-            log_event(
-                "tool.budget_exhausted",
-                "Tool-call budget exhausted with calls still pending",
-                provider=provider,
-            )
-            if agent_mode and conversation_id:
-                # Persist the current state as a checkpoint so subsequent
-                # /api/agent/continue calls can resume from it.
-                checkpoint_messages = list(messages)
-                checkpoint_messages.append({
-                    "role": "assistant",
-                    "content": answer,
-                    "tool_calls": [
-                        {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                        for tc in reply.tool_calls
-                    ],
-                })
-                try:
-                    append_history_messages(
-                        conversation_id,
-                        checkpoint_messages[-1:],
-                        generation=None,
-                    )
-                except (HistoryConflict, HistoryLocked, OSError):
-                    pass
-                return jsonify({
-                    "continue_needed": True,
-                    "conversation_id": conversation_id,
-                    "provider": provider,
-                    "model": settings["model"],
-                    "usage": usage,
-                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                }), 202
-            return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
         # If we exhausted rounds but the final response has text-based tool calls,
         # try to parse and execute them once as a final attempt.
         if not reply.tool_calls and has_tool_marker(answer):
@@ -2439,6 +2518,38 @@ def agent_continue():
             except ValueError:
                 final_tool_requests = []
             if final_tool_requests:
+                # Same per-tool gate as the tool loop: reaching the round cap
+                # must not dispatch a call that still needs an approval.
+                # "always" tools keep their gate in auto mode, and manual mode
+                # hands the call back as an approval card instead of running it.
+                required_tools = approval_required_tools(settings)
+                policies = settings.get("tool_approval_policies", {}) or {}
+                gated_call = next(
+                    (
+                        item
+                        for item in final_tool_requests
+                        if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools
+                        and (
+                            command_mode == "manual"
+                            or policies.get(TOOL_ALIASES.get(item["name"], item["name"])) == "always"
+                        )
+                    ),
+                    None,
+                )
+                if gated_call is not None:
+                    approval_id, approval_expires_at = request_tool_approval(gated_call["name"], gated_call["arguments"])
+                    return jsonify({
+                        "answer": APPROVAL_PLACEHOLDER,
+                        "provider": provider,
+                        "tool_request": gated_call,
+                        "approval_id": approval_id,
+                        "approval_expires_at": approval_expires_at,
+                        "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
+                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                        "usage": usage,
+                        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                        "model": settings["model"],
+                    })
                 approved = command_mode == "auto"
                 final_results: list[Any] = []
                 for tool_request in final_tool_requests:
@@ -2486,6 +2597,22 @@ def agent_continue():
                 reply = ask_provider(settings)
                 answer = reply.text
                 usage = reply.usage
+
+        if reply.tool_calls:
+            # Native calls are still pending: the round cap ended the turn, or
+            # this last text-protocol attempt was answered with native calls.
+            # Either way the reply text is not a finished answer.
+            return _pending_calls_response(
+                reply,
+                answer,
+                usage,
+                provider=provider,
+                model=settings["model"],
+                reasoning_parts=reasoning_parts,
+                request_secrets=request_secrets,
+                conversation_id=conversation_id if agent_mode and conversation_id else None,
+                generation=record_generation,
+            )
 
         if has_tool_marker(answer):
             answer = strip_tool_markers(answer)

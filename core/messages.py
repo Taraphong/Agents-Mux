@@ -104,6 +104,7 @@ STATUS_MESSAGES = {
         "rate_limited": "ทำรายการถี่เกินไป กรุณารอสักครู่แล้วลองใหม่",
         "agent_setting_locked": "AI แก้ไข \"{field}\" ไม่ได้ เพราะเป็นการตั้งค่าที่เก็บข้อมูลลับหรือควบคุมสิทธิ์ของเครื่องมือ — เปลี่ยนได้จากหน้า Settings เท่านั้น",
         "agent_setting_unknown": "ไม่รู้จักการตั้งค่า \"{field}\" — ใช้ get_settings เพื่อดูรายชื่อที่แก้ไขได้",
+        "agent_checkpoint_failed": "บันทึกจุดพักของเอเจนต์ไม่สำเร็จ เทิร์นนี้จึงไม่ถูกสั่งให้ทำงานต่อ — เครื่องมือที่รันไปแล้วยังคงผลลัพธ์อยู่",
     },
     "en": {
         "invalid_key": "{label} API key is invalid or unauthorized",
@@ -199,6 +200,7 @@ STATUS_MESSAGES = {
         "rate_limited": "Too many requests; wait a moment and try again",
         "agent_setting_locked": "The AI cannot change \"{field}\": it stores a secret or controls tool permissions. Change it on the Settings page",
         "agent_setting_unknown": "Unknown setting \"{field}\" — call get_settings for the names it may change",
+        "agent_checkpoint_failed": "Could not save the agent checkpoint, so this turn was not resumed; tools that already ran keep their effects",
     },
 }
 
