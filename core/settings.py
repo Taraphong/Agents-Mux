@@ -56,6 +56,10 @@ DEFAULT_SETTINGS = {
     ],
     "machine_access": True,
     "custom_api_keys": {},
+    # Per-tool approval policies: tool name -> "always" | "never" | "default".
+    # "always" requires user approval even in auto mode; "never" skips approval
+    # even in manual mode; "default" (or missing) follows command_mode.
+    "tool_approval_policies": {},
 }
 PROVIDERS = ("openai", "gemini", "anthropic", "hf", "or", "groq")
 PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic", "hf": "Hugging Face", "or": "OpenRouter", "groq": "Groq"}
@@ -240,9 +244,26 @@ def load_settings() -> dict[str, Any]:
                 pass
         migrated = migrate_legacy_api_key(settings)
         settings.pop("terminal_enabled", None)
+        # These were written by an earlier build: the round cap is now the
+        # AGENT_MAX_ROUNDS constant, and the tool timeout never had a reader.
+        # Dropping the stored keys keeps an unused value out of the file instead
+        # of carrying it into the next save.
+        settings.pop("agent_max_rounds", None)
+        settings.pop("agent_tool_timeout", None)
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
         settings["update"] = normalize_update_settings(settings.get("update"))
+        # Validate tool_approval_policies on load: must be a mapping of tool name -> policy.
+        raw_policies = settings.get("tool_approval_policies")
+        if not isinstance(raw_policies, dict):
+            settings["tool_approval_policies"] = {}
+        else:
+            valid_policies = {"always", "never", "default"}
+            cleaned_policies: dict[str, str] = {}
+            for tool_name, policy in raw_policies.items():
+                if isinstance(tool_name, str) and isinstance(policy, str) and policy in valid_policies:
+                    cleaned_policies[tool_name] = policy
+            settings["tool_approval_policies"] = cleaned_policies
         if migrated:
             # Persist the migrated key only now that the rest is normalized.
             try:

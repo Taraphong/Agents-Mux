@@ -9,7 +9,7 @@
     <title>AI Control Center</title>
     <link rel="stylesheet" href="{{ asset_url('index', 'index.css') }}" />
   </head>
-  <body>
+  <body data-approval-placeholder="{{ approval_placeholder }}">
     <div class="app">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside>
@@ -1089,6 +1089,17 @@
                         </button>
                       </div>
                     </div>
+                  </div>
+                  <div class="card">
+                    <h2 data-i18n="settings.toolApprovalsTitle">
+                      การอนุมัติเครื่องมือ
+                    </h2>
+                    <p class="hint" data-i18n="settings.toolApprovalsHint">
+                      ตั้งรายเครื่องมือ: “ถามทุกครั้ง” บังคับถามแม้อยู่ในโหมดอัตโนมัติ,
+                      “ไม่ต้องถาม” ข้ามการอนุมัติแม้อยู่ในโหมดถาม, และ “ตามโหมด”
+                      ใช้กฎของโหมดที่เลือก
+                    </p>
+                    <div class="grid" id="tool-approvals-list"></div>
                   </div>
                 </div>
                 <div

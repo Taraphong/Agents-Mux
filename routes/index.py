@@ -10,6 +10,7 @@ from flask import Blueprint, abort, jsonify, render_template, request, send_from
 import memory_engine
 from core.auth import no_store
 from core.config import (
+    AGENT_MAX_ROUNDS,
     APPROVAL_PLACEHOLDER,
     APPROVAL_TTL_SECONDS,
     is_approval_placeholder,
@@ -42,6 +43,7 @@ from core.history import (
     _write_history_record,
     append_history_messages,
     find_history_file,
+    load_history_record,
     read_history_file,
     save_history,
 )
@@ -104,6 +106,7 @@ from core.tools import (
     run_local_tool,
     strip_tool_markers,
     tool_definitions,
+    tool_error,
 )
 from core.update_job import (
     UpdateJobError,
@@ -116,6 +119,7 @@ from core.update_job import (
     update_script_ready,
 )
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
@@ -156,10 +160,11 @@ def normalize_command_mode(value: Any) -> str:
 def tools_get():
     """List the local tools, their scope, and the approval policy of a mode.
 
-    ``approval_required`` follows the command mode, not machine access alone:
-    manual mode asks before a tool that can change the machine, auto mode never
-    asks. Pass ``?mode=auto`` (or ``command_mode=auto``) to describe another
-    mode; without it the saved ``command_mode`` applies.
+    ``approval_required`` follows :func:`_tool_needs_approval`, the same rule the
+    tool endpoints enforce: manual mode asks before a tool that can change the
+    machine, auto mode only asks for a tool whose policy is "always". Pass
+    ``?mode=auto`` (or ``command_mode=auto``) to describe another mode; without
+    it the saved ``command_mode`` applies.
     """
     settings = load_settings()
     command_mode = normalize_command_mode(
@@ -169,7 +174,11 @@ def tools_get():
     )
     machine_access = machine_access_enabled(settings)
     # Auto mode runs a tool inside the turn, so nothing stops for an approval.
-    required = approval_required_tools(settings) if command_mode == "manual" else set()
+    required = {
+        name
+        for name in approval_required_tools(settings)
+        if _tool_needs_approval(name, settings, command_mode)
+    }
     return jsonify({
         "scope": "machine" if machine_access else str(PROJECT_ROOT),
         "machine_access": machine_access,
@@ -193,6 +202,61 @@ def tools_get():
     })
 
 
+def _tool_needs_approval(name: str, settings: dict[str, Any], command_mode: str) -> bool:
+    """Whether one tool call still needs a fresh approval in this mode.
+
+    Manual mode gates every tool in the approval set, while auto mode only stops
+    for a tool whose policy is "always". The tool endpoints and both chat routes
+    share this rule, so a request cannot pick the cheaper of two behaviours.
+    """
+    canonical_name = TOOL_ALIASES.get(name, name)
+    if canonical_name not in approval_required_tools(settings):
+        return False
+    policies = settings.get("tool_approval_policies", {}) or {}
+    return command_mode == "manual" or policies.get(canonical_name) == "always"
+
+
+def _gated_tool_call(
+    tool_requests: list[dict[str, Any]],
+    settings: dict[str, Any],
+    command_mode: str,
+) -> dict[str, Any] | None:
+    """Return the first call in a batch that still needs an approval."""
+    return next(
+        (item for item in tool_requests if _tool_needs_approval(item["name"], settings, command_mode)),
+        None,
+    )
+
+
+def _approval_response(
+    tool_request: dict[str, Any],
+    *,
+    provider: str,
+    model: str,
+    usage: dict[str, Any] | None,
+    reasoning_parts: list[str],
+    request_secrets: list[str],
+    started_at: float,
+):
+    """Return the page's approval card for one tool call, with a fresh token."""
+    approval_id, approval_expires_at = request_tool_approval(tool_request["name"], tool_request["arguments"])
+    return jsonify({
+        "answer": APPROVAL_PLACEHOLDER,
+        "provider": provider,
+        "tool_request": tool_request,
+        "approval_id": approval_id,
+        # The client needs the expiry to only offer the button while the token
+        # can still be redeemed (e.g. after a reload), and the matching server
+        # clock reading lets a browser whose clock is off compute that lifetime.
+        "approval_expires_at": approval_expires_at,
+        "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
+        "duration_ms": round((time.perf_counter() - started_at) * 1000),
+        "usage": usage,
+        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+        "model": model,
+    })
+
+
 @index_bp.post("/api/tools/execute")
 def tools_execute():
     """Execute a local tool call after validating its approval token."""
@@ -206,17 +270,17 @@ def tools_execute():
     if not isinstance(name, str) or not isinstance(arguments, dict):
         log_event("tool.invalid", "Invalid tool payload")
         return jsonify({"ok": False, "error": status_message(request_language(), "tool_invalid_payload")}), 400
-    canonical_name = TOOL_ALIASES.get(name, name)
-    # Same policy /api/tools reports: an approval token is only needed in manual
-    # mode, while auto mode executes the tool inside the turn. The page's
-    # approve button sends no mode, so it keeps redeeming its token.
+    # The page's approve button sends no mode, so it keeps redeeming its token;
+    # a body that names auto mode still needs one for an "always" tool.
+    saved_settings = load_settings()
     command_mode = normalize_command_mode(
         body.get("command_mode")
         or body.get("mode")
-        or load_settings().get("command_mode", "manual")
+        or saved_settings.get("command_mode", "manual")
     )
-    approved = command_mode == "auto"
-    if not approved and canonical_name in approval_required_tools():
+    needs_approval = _tool_needs_approval(name, saved_settings, command_mode)
+    approved = command_mode == "auto" and not needs_approval
+    if needs_approval:
         approved = consume_tool_approval(approval_id, name, arguments)
         if not approved:
             log_event("tool.denied", f"Denied {name} because there is no valid approval", tool=name)
@@ -497,7 +561,9 @@ def page_asset(page: str, filename: str):
 @index_bp.get("/")
 def index():
     """Render the single-page web application."""
-    return render_template("index/index.html")
+    # The approval marker is stored verbatim so the server can recognise it, and
+    # the page needs the exact text to show a translated line instead.
+    return render_template("index/index.html", approval_placeholder=APPROVAL_PLACEHOLDER)
 
 
 @index_bp.get("/api/settings")
@@ -1784,13 +1850,14 @@ def chat():
                 settings["base_url"] = ""
             settings["provider"] = fallback_provider
             settings["model"] = fallback_model
+            # Update the provider variable so the final response reports the correct provider.
+            provider = fallback_provider
             reply = ask_provider(settings)
             answer = reply.text
             usage = reply.usage
             fallback_used = fallback_model
         repaired = False
-        turn_broke = False
-        for _ in range(6):
+        for _ in range(AGENT_MAX_ROUNDS):
             # Native function calls come from reply.tool_calls (set by the
             # provider). If the provider doesn't support structured tool calls,
             # tool_calls is None and we fall through to the text-based
@@ -1819,7 +1886,6 @@ def chat():
                     usage = reply.usage
                     continue
             if not tool_requests:
-                turn_broke = True
                 break
             # ask_user is not a tool that runs on the server: it pauses the
             # turn and hands the question to the page, which shows the choices.
@@ -1856,37 +1922,18 @@ def chat():
                         "model": settings["model"],
                     })
                 if not tool_requests:
-                    turn_broke = True
                     break
-            # Refresh required-tool set using both policy observations
-            # so machine access enabled during call_provider includes
-            # read_file and list_files in the approval decision.
-            _machine_access = machine_access_enabled(settings) or machine_access_enabled(load_settings())
-            required_tools = approval_required_tools({"machine_access": _machine_access})
-            approval_request = next(
-                (item for item in tool_requests if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools),
-                None,
-            )
-            # Manual mode stops for an approval; auto mode runs the tool in
-            # this turn, whatever the machine-access setting says.
-            if approval_request and command_mode == "manual":
-                approval_id, approval_expires_at = request_tool_approval(approval_request["name"], approval_request["arguments"])
-                return jsonify({
-                    "answer": APPROVAL_PLACEHOLDER,
-                    "provider": provider,
-                    "tool_request": approval_request,
-                    "approval_id": approval_id,
-                    # The client needs the expiry to only offer the button while
-                    # the token can still be redeemed (e.g. after a reload).
-                    "approval_expires_at": approval_expires_at,
-                    # The matching server clock reading lets a browser whose
-                    # clock is off still compute the real remaining lifetime.
-                    "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
-                    "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                    "usage": usage,
-                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                    "model": settings["model"],
-                })
+            gated_call = _gated_tool_call(tool_requests, settings, command_mode)
+            if gated_call is not None:
+                return _approval_response(
+                    gated_call,
+                    provider=provider,
+                    model=settings["model"],
+                    usage=usage,
+                    reasoning_parts=reasoning_parts,
+                    request_secrets=request_secrets,
+                    started_at=started_at,
+                )
             # Every tool call needs a non-empty id, unique within the turn, so
             # the assistant tool_calls entry and its tool result match. The
             # text-protocol path produces calls without an id; keep any id the
@@ -1902,13 +1949,28 @@ def chat():
                     tool_request["id"] = new_id
                     used_ids.add(new_id)
                     id_counter += 1
-            results = []
+            # Tool calls in the same turn are executed sequentially to preserve
+            # input order for calls that read or modify shared state. This ensures
+            # later dependent calls cannot complete before earlier ones.
+            # A gated call returned above, so auto mode is the only mode that
+            # reaches this point with approval to run the batch.
+            approved = command_mode == "auto"
+            results: list[Any] = []
             for tool_request in tool_requests:
-                result = run_local_tool(
-                    tool_request["name"],
-                    tool_request["arguments"],
-                    approved=command_mode == "auto" or bool(approval_request),
-                )
+                try:
+                    result = run_local_tool(
+                        tool_request["name"],
+                        tool_request["arguments"],
+                        approved=approved,
+                    )
+                except Exception as exc:
+                    result = tool_error(tool_request["name"], str(exc))
+                    log_event(
+                        "tool.failed",
+                        f"Tool {tool_request['name']} failed",
+                        tool=tool_request["name"],
+                        error=str(exc)[:300],
+                    )
                 results.append(result)
             # Append the assistant turn with its native tool_calls, then one
             # tool result message per call. clean_messages() preserves
@@ -1937,11 +1999,81 @@ def chat():
             reply = ask_provider(settings)
             answer = reply.text
             usage = reply.usage
-        if not turn_broke and reply.tool_calls:
-            # The six-iteration budget ran out with native calls still pending.
+        # If we exhausted rounds but the final response has text-based tool calls
+        # (no native tool_calls), try to parse and execute them once as a final attempt.
+        if not reply.tool_calls and has_tool_marker(answer):
+            try:
+                final_tool_requests = parse_tool_requests(answer)
+            except ValueError:
+                final_tool_requests = []
+            if final_tool_requests:
+                # The round cap is not an approval: a call that still needs one
+                # is handed back as a card instead of being dispatched here.
+                gated_call = _gated_tool_call(final_tool_requests, settings, command_mode)
+                if gated_call is not None:
+                    return _approval_response(
+                        gated_call,
+                        provider=provider,
+                        model=settings["model"],
+                        usage=usage,
+                        reasoning_parts=reasoning_parts,
+                        request_secrets=request_secrets,
+                        started_at=started_at,
+                    )
+                approved = command_mode == "auto"
+                final_results: list[Any] = []
+                for tool_request in final_tool_requests:
+                    try:
+                        result = run_local_tool(
+                            tool_request["name"],
+                            tool_request["arguments"],
+                            approved=approved,
+                        )
+                    except Exception as exc:
+                        result = tool_error(tool_request["name"], str(exc))
+                        log_event(
+                            "tool.failed",
+                            f"Tool {tool_request['name']} failed",
+                            tool=tool_request["name"],
+                            error=str(exc)[:300],
+                        )
+                    final_results.append(result)
+                # Append results to messages and get final response
+                assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
+                if final_tool_requests:
+                    used_ids = {str(tc.get("id")) for tc in final_tool_requests if tc.get("id")}
+                    id_counter = 0
+                    for tool_request in final_tool_requests:
+                        if not tool_request.get("id"):
+                            new_id = f"call_{id_counter}"
+                            while new_id in used_ids:
+                                id_counter += 1
+                                new_id = f"call_{id_counter}"
+                            tool_request["id"] = new_id
+                            used_ids.add(new_id)
+                            id_counter += 1
+                    assistant_msg["tool_calls"] = [
+                        {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+                        for tc in final_tool_requests
+                    ]
+                tool_result_msgs = []
+                for tc, result in zip(final_tool_requests, final_results):
+                    tool_result_msgs.append({
+                        "role": "tool",
+                        "tool_call_id": tc.get("id", ""),
+                        "tool_call_name": tc["name"],
+                        "content": json.dumps(result, ensure_ascii=False),
+                    })
+                messages.extend([assistant_msg] + tool_result_msgs)
+                # Get final response from provider
+                reply = ask_provider(settings)
+                answer = reply.text
+                usage = reply.usage
+        if reply.tool_calls:
+            # Native calls are still pending: the round cap ended the turn, or
+            # this last text-protocol attempt was answered with native calls.
             # Tool effects already applied are kept (never replayed), but the
-            # turn is not complete: report it instead of letting the marker
-            # check below treat the unfinished reply as a final answer.
+            # turn is not complete, so the reply text is not a finished answer.
             log_event(
                 "tool.budget_exhausted",
                 "Tool-call budget exhausted with calls still pending",

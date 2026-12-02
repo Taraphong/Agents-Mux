@@ -340,6 +340,13 @@ const I18N = {
     "settings.providerTitle": "ผู้ให้บริการและโมเดล",
     "settings.agentProfileTitle": "โปรไฟล์ Agent",
     "settings.agentProfileHint": "กำหนดตัวตน บทบาท ภาษา และรูปแบบการตอบของ Agent",
+    "settings.toolApprovalsTitle": "การอนุมัติเครื่องมือ",
+    "settings.toolApprovalsHint":
+      "ตั้งรายเครื่องมือ: “ถามทุกครั้ง” บังคับถามแม้อยู่ในโหมดอัตโนมัติ, “ไม่ต้องถาม” ข้ามการอนุมัติแม้อยู่ในโหมดถาม, และ “ตามโหมด” ใช้กฎของโหมดที่เลือก",
+    "settings.toolPolicyDefault": "ตามโหมด",
+    "settings.toolPolicyAlways": "ถามทุกครั้ง",
+    "settings.toolPolicyNever": "ไม่ต้องถาม",
+    "settings.toolApprovalsLoadFailed": "โหลดรายการเครื่องมือไม่สำเร็จ: {error}",
     "settings.agentName": "ชื่อ Agent",
     "settings.agentRole": "บทบาท",
     "settings.responseLanguage": "ภาษาคำตอบ",
@@ -556,6 +563,7 @@ const I18N = {
     "usage.summary": "ใช้เวลา {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "อนุมัติใช้ {name}",
+    "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
     "tool.settingsChangeLabel": "การตั้งค่าที่จะเปลี่ยน:",
     "tool.working": "กำลังทำงาน...",
@@ -1148,6 +1156,13 @@ const I18N = {
     "settings.providerTitle": "Provider and model",
     "settings.agentProfileTitle": "Agent profile",
     "settings.agentProfileHint": "Define the agent identity, role, language, and response style.",
+    "settings.toolApprovalsTitle": "Tool approvals",
+    "settings.toolApprovalsHint":
+      "Per tool: “Always ask” prompts even in auto mode, “Never ask” skips the approval even in ask mode, and “Follow the mode” uses the selected mode's rule.",
+    "settings.toolPolicyDefault": "Follow the mode",
+    "settings.toolPolicyAlways": "Always ask",
+    "settings.toolPolicyNever": "Never ask",
+    "settings.toolApprovalsLoadFailed": "Could not load the tool list: {error}",
     "settings.agentName": "Agent name",
     "settings.agentRole": "Role",
     "settings.responseLanguage": "Response language",
@@ -1363,6 +1378,7 @@ const I18N = {
     "usage.summary": "Took {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "Approve {name}",
+    "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
     "tool.settingsChangeLabel": "Settings to change:",
     "tool.working": "Working...",
@@ -2980,6 +2996,18 @@ function renderMessageAttachment(attachment) {
   }
   return card;
 }
+function messageDisplayText(role, content) {
+  // The approval marker is stored exactly as the server wrote it, because the
+  // server compares that text to tell which turns must never be replayed to the
+  // model. The page shows it in the reader's language instead of the raw
+  // English marker, so a Thai chat does not switch language mid-bubble.
+  const marker = String(
+    (document.body && document.body.dataset.approvalPlaceholder) || "",
+  ).trim();
+  const value = String(content ?? "");
+  if (role !== "assistant" || !marker || value.trim() !== marker) return value;
+  return t("tool.approvalPlaceholder");
+}
 function addMessage(role, content, meta = null, messageIndex = null) {
   // A reply from another model is a boundary in the conversation: mark it once
   // so a new model is never mistaken for the previous one. An approval prompt
@@ -2994,7 +3022,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   el.className = `message ${role}`;
   const text = document.createElement("div");
   text.className = "message-text";
-  text.textContent = content;
+  text.textContent = messageDisplayText(role, content);
   if (role === "user" && meta?.tool_result) {
     // An approved tool result is context for the model, not a prompt the user
     // typed: show a short card instead of a wall of JSON.
@@ -6405,6 +6433,17 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
+  // The rows come from the registry-backed endpoint, so a newly registered tool
+  // appears here without a second list to maintain; a failed fetch only costs
+  // this card, not the rest of the form.
+  try {
+    await renderToolApprovalPolicies(s.tool_approval_policies);
+  } catch (error) {
+    showNotice(
+      t("settings.toolApprovalsLoadFailed", { error: error.message }),
+      true,
+    );
+  }
   visibleModels =
     s.visible_models && typeof s.visible_models === "object"
       ? { ...s.visible_models }
@@ -6779,6 +6818,64 @@ document.querySelectorAll("[data-usage-days]").forEach((button) => {
 });
 setUsageRangeButtons();
 
+// Tool approval policies: the Settings page is the only place a user can set
+// them, because the agent itself is not allowed to change its own gates.
+let toolDefinitions = [];
+
+async function renderToolApprovalPolicies(policies) {
+  const list = $("tool-approvals-list");
+  if (!list) return;
+  if (!toolDefinitions.length) {
+    const response = await fetch("/api/tools");
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json();
+    // An alias answers for its canonical tool and ask_user only pauses the
+    // chat, so a policy for either would never be consulted.
+    toolDefinitions = (data.tools || []).filter(
+      (tool) => tool && tool.name && !tool.alias_for && tool.name !== "ask_user",
+    );
+  }
+  list.innerHTML = "";
+  toolDefinitions.forEach((tool) => {
+    const label = document.createElement("label");
+    const caption = document.createElement("span");
+    caption.textContent = tool.name;
+    const select = document.createElement("select");
+    select.dataset.toolPolicy = tool.name;
+    [
+      ["default", "settings.toolPolicyDefault"],
+      ["always", "settings.toolPolicyAlways"],
+      ["never", "settings.toolPolicyNever"],
+    ].forEach(([value, key]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      // Tagged so a language switch relabels the options without rebuilding the
+      // rows, which would discard a choice the user has not saved yet.
+      option.dataset.i18n = key;
+      option.textContent = t(key);
+      select.appendChild(option);
+    });
+    const saved = (policies || {})[tool.name];
+    select.value = saved === "always" || saved === "never" ? saved : "default";
+    label.append(caption, select);
+    list.appendChild(label);
+  });
+}
+
+function collectToolApprovalPolicies() {
+  const policies = {};
+  $("tool-approvals-list")
+    .querySelectorAll("select[data-tool-policy]")
+    .forEach((select) => {
+      // "default" is the absence of a policy, so it is not written back and the
+      // stored map stays limited to the tools the user actually changed.
+      if (select.value !== "default") {
+        policies[select.dataset.toolPolicy] = select.value;
+      }
+    });
+  return policies;
+}
+
 function collectSettingsBody() {
   return {
     agent_name: $("agent_name").value,
@@ -6811,6 +6908,7 @@ function collectSettingsBody() {
     discord_allowed_channels: $("discord_allowed_channels").value,
     discord_allowed_users: $("discord_allowed_users").value,
     machine_access: $("machine_access").checked,
+    tool_approval_policies: collectToolApprovalPolicies(),
     update: {
       auto_check: $("update_auto_check").checked,
       idle_minutes: numberValue("update_idle_minutes", 30),
