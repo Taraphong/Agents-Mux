@@ -563,6 +563,19 @@ const I18N = {
     "usage.summary": "ใช้เวลา {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "อนุมัติใช้ {name}",
+    "chat.stop": "หยุด",
+    "agent.running": "Agent กำลังทำงาน...",
+    "agent.finished": "Agent ทำงานเสร็จแล้ว",
+    "agent.stopped": "Agent หยุดแล้ว",
+    "agent.cancelling": "กำลังขอยกเลิกงานของ Agent...",
+    "agent.toolDone": "ใช้ {name} สำเร็จ ({seconds} วินาที)",
+    "agent.toolFailed": "ใช้ {name} ไม่สำเร็จ ({seconds} วินาที)",
+    "settings.agentMode": "โหมด Agent",
+    "settings.agentModeHint":
+      "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
+    "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
+    "settings.agentToolTimeoutHint": "ค่าเริ่มต้นของทุกเครื่องมือ — ตั้งแยกต่อเครื่องมือได้ในรายการด้านบน",
+    "settings.toolTimeoutPlaceholder": "ตามค่าเริ่มต้น",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
     "tool.settingsChangeLabel": "การตั้งค่าที่จะเปลี่ยน:",
@@ -1378,6 +1391,19 @@ const I18N = {
     "usage.summary": "Took {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "Approve {name}",
+    "chat.stop": "Stop",
+    "agent.running": "Agent is working...",
+    "agent.finished": "Agent finished",
+    "agent.stopped": "Agent stopped",
+    "agent.cancelling": "Asking the agent to stop...",
+    "agent.toolDone": "Used {name} ({seconds}s)",
+    "agent.toolFailed": "{name} failed ({seconds}s)",
+    "settings.agentMode": "Agent mode",
+    "settings.agentModeHint":
+      "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
+    "settings.agentToolTimeout": "Tool timeout (seconds)",
+    "settings.agentToolTimeoutHint": "Default for every tool — override it per tool in the list above.",
+    "settings.toolTimeoutPlaceholder": "Default",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
     "tool.settingsChangeLabel": "Settings to change:",
@@ -4732,6 +4758,142 @@ function attachmentProviderUnsupported() {
     ? null
     : pendingAttachment;
 }
+let activeAgentTurnId = null;
+
+function createAgentProgressCard() {
+  // Tool results arrive while the turn runs; this card is the live record the
+  // page keeps while the answer is still being built.
+  removeTypingIndicator();
+  const card = document.createElement("div");
+  card.className = "message assistant agent-progress";
+  card.setAttribute("role", "status");
+  card.setAttribute("aria-live", "polite");
+  const title = document.createElement("div");
+  title.className = "agent-progress-title";
+  title.textContent = t("agent.running");
+  const list = document.createElement("div");
+  list.className = "agent-progress-list";
+  card.append(title, list);
+  $("messages").appendChild(card);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return { card, title, list };
+}
+
+function appendAgentToolResult(progress, event) {
+  if (!progress || !event) return;
+  const line = document.createElement("div");
+  line.className = `agent-progress-line${event.ok ? "" : " failed"}`;
+  line.textContent = t(event.ok ? "agent.toolDone" : "agent.toolFailed", {
+    name: event.tool || "tool",
+    seconds: (Number(event.duration_ms || 0) / 1000).toFixed(1),
+  });
+  progress.list.appendChild(line);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+function finishAgentProgress(progress, status) {
+  if (!progress) return;
+  const ok = status >= 200 && status < 300;
+  progress.title.textContent = t(ok ? "agent.finished" : "agent.stopped");
+  progress.card.classList.toggle("failed", !ok);
+}
+
+async function readAgentEventStream(response, onEvent) {
+  // Minimal SSE reader: events carry one JSON payload each, and the final event
+  // repeats the payload a non-streaming response would return.
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let final = null;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const chunk = buffer.slice(0, boundary).replace(/\r/g, "");
+      buffer = buffer.slice(boundary + 2);
+      let name = "message";
+      let data = "";
+      chunk.split("\n").forEach((line) => {
+        if (line.startsWith("event:")) name = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trimStart();
+      });
+      if (data) {
+        let parsed = null;
+        try {
+          parsed = JSON.parse(data);
+        } catch (error) {
+          parsed = null;
+        }
+        if (parsed) {
+          if (name === "final") final = parsed;
+          else onEvent?.(name, parsed);
+        }
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+  return final;
+}
+
+async function requestAgentTurn(url, payload, onEvent) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, stream: true }),
+  });
+  const contentType = response.headers.get("content-type") || "";
+  if (response.body && contentType.includes("text/event-stream")) {
+    const final = await readAgentEventStream(response, onEvent);
+    if (final) return { status: final.status, data: final.payload };
+    return { status: response.status, data: { error: t("chat.error") } };
+  }
+  const data = await response.json();
+  return { status: response.status, data };
+}
+
+async function runAgentChain(payload, progress) {
+  // An agent turn can hand back a continuation instead of a final answer; the
+  // page owns the transcript, so it posts the returned messages straight back.
+  let current = payload;
+  let last = { status: 500, data: { error: t("chat.error") } };
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const result = await requestAgentTurn(
+      attempt === 0 ? "/api/chat" : "/api/agent/continue",
+      current,
+      (event) => appendAgentToolResult(progress, event),
+    );
+    last = result;
+    if (
+      result.status === 202 &&
+      result.data?.continue_needed &&
+      Array.isArray(result.data.messages)
+    ) {
+      current = { ...payload, messages: result.data.messages };
+      continue;
+    }
+    return result;
+  }
+  return last;
+}
+
+async function cancelActiveAgentTurn() {
+  if (!activeAgentTurnId) return;
+  showNotice(t("agent.cancelling"));
+  try {
+    await fetch("/api/agent/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ turn_id: activeAgentTurnId, lang: currentLanguage }),
+    });
+  } catch (error) {
+    // The turn keeps running; the server simply never sees the cancel.
+  }
+}
+
+$("chat-stop")?.addEventListener("click", cancelActiveAgentTurn);
+
 async function sendChatMessage(
   content,
   requestedSkills = null,
@@ -4843,13 +5005,30 @@ async function sendChatMessage(
       lang: currentLanguage,
     };
     if (skills?.length) payload.skills = skills;
-    const r = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || t("chat.error"));
+    const agentMode = $("agent_mode")?.checked === true;
+    const turnId = newMessageId();
+    payload.turn_id = turnId;
+    payload.agent_mode = agentMode;
+    if (agentMode) activeAgentTurnId = turnId;
+    let data;
+    let responseStatus;
+    if (agentMode) {
+      const progress = createAgentProgressCard();
+      const result = await runAgentChain(payload, progress);
+      responseStatus = result.status;
+      data = result.data;
+      finishAgentProgress(progress, responseStatus);
+    } else {
+      const r = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      responseStatus = r.status;
+      data = await r.json();
+    }
+    if (responseStatus < 200 || responseStatus >= 300)
+      throw new Error(data.error || t("chat.error"));
     const assistantMessage = {
       role: "assistant",
       content: data.answer,
@@ -4929,6 +5108,8 @@ async function sendChatMessage(
   } finally {
     if (sessionToken === chatSessionToken) {
       removeTypingIndicator();
+      activeAgentTurnId = null;
+      if ($("chat-stop")) $("chat-stop").hidden = true;
       chatBusy = false;
       pendingSkill = null;
       updateSkillChip();
@@ -6034,6 +6215,7 @@ function updateSendState() {
   const isCommand = $("input").value.trim().startsWith("/");
   $("send").disabled =
     chatBusy || (!connectionState.connected && !isCommand);
+  if ($("chat-stop")) $("chat-stop").hidden = !chatBusy;
 }
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
@@ -6433,11 +6615,15 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
+  if ($("agent_mode")) $("agent_mode").checked = s.agent_mode === true;
+  if ($("agent_tool_timeout"))
+    $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
+  toolTimeouts = { ...(s.agent_tool_timeouts || {}) };
   // The rows come from the registry-backed endpoint, so a newly registered tool
   // appears here without a second list to maintain; a failed fetch only costs
   // this card, not the rest of the form.
   try {
-    await renderToolApprovalPolicies(s.tool_approval_policies);
+    await renderToolApprovalPolicies(s.tool_approval_policies, toolTimeouts);
   } catch (error) {
     showNotice(
       t("settings.toolApprovalsLoadFailed", { error: error.message }),
@@ -6821,6 +7007,7 @@ setUsageRangeButtons();
 // Tool approval policies: the Settings page is the only place a user can set
 // them, because the agent itself is not allowed to change its own gates.
 let toolDefinitions = [];
+let toolTimeouts = {};
 
 async function renderToolApprovalPolicies(policies) {
   const list = $("tool-approvals-list");
@@ -6857,9 +7044,33 @@ async function renderToolApprovalPolicies(policies) {
     });
     const saved = (policies || {})[tool.name];
     select.value = saved === "always" || saved === "never" ? saved : "default";
-    label.append(caption, select);
+    // Per-tool timeout: blank means "use the default" so the stored map only
+    // holds the tools the user actually overrode.
+    const timeout = document.createElement("input");
+    timeout.type = "number";
+    timeout.min = "5";
+    timeout.max = "600";
+    timeout.step = "5";
+    timeout.dataset.toolTimeout = tool.name;
+    timeout.placeholder = t("settings.toolTimeoutPlaceholder");
+    timeout.title = t("settings.agentToolTimeout");
+    timeout.value = toolTimeouts[tool.name] ?? "";
+    label.append(caption, select, timeout);
     list.appendChild(label);
   });
+}
+
+function collectToolTimeouts() {
+  const timeouts = {};
+  $("tool-approvals-list")
+    .querySelectorAll("input[data-tool-timeout]")
+    .forEach((input) => {
+      const value = Number(input.value);
+      if (Number.isFinite(value) && value > 0) {
+        timeouts[input.dataset.toolTimeout] = Math.round(value);
+      }
+    });
+  return timeouts;
 }
 
 function collectToolApprovalPolicies() {
@@ -6909,6 +7120,9 @@ function collectSettingsBody() {
     discord_allowed_users: $("discord_allowed_users").value,
     machine_access: $("machine_access").checked,
     tool_approval_policies: collectToolApprovalPolicies(),
+    agent_mode: $("agent_mode").checked,
+    agent_tool_timeout: numberValue("agent_tool_timeout", 120),
+    agent_tool_timeouts: collectToolTimeouts(),
     update: {
       auto_check: $("update_auto_check").checked,
       idle_minutes: numberValue("update_idle_minutes", 30),

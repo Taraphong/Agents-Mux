@@ -59,6 +59,18 @@ TOOL_MAX_WRITE_BYTES = 200_000
 # is a constant rather than a setting because the page never offered to change
 # it: a stored value nobody could reach only invited drift.
 AGENT_MAX_ROUNDS = 6
+# Every tool call runs under a deadline. agent_tool_timeout is the default for
+# all tools and agent_tool_timeouts overrides it per tool; a tool that passes
+# the deadline is abandoned and reported to the model as a failed result. The
+# command runner also kills its process group at the deadline, so a stuck
+# command cannot outlive the call.
+AGENT_TOOL_TIMEOUT_SECONDS = 120
+AGENT_TOOL_TIMEOUT_MIN = 5
+AGENT_TOOL_TIMEOUT_MAX = 600
+# Bound on one continuation body: the page sends the conversation back so the
+# server can resume the turn without a saved checkpoint.
+AGENT_CONTINUE_MAX_MESSAGES = 2_000
+AGENT_CONTINUE_MAX_CHARS = 4_000_000
 APPROVAL_TTL_SECONDS = 15 * 60
 MAX_PENDING_APPROVALS = 50
 APPROVAL_REQUIRED_TOOLS = {"write_file", "run_command", "create_skill", "create_schedule", "update_schedule", "update_settings"}
@@ -115,6 +127,7 @@ Every call is one JSON object with a "name" and an "arguments" object, and the b
 Use write_file to write files, run_command (the older name execute_command also works) to run commands, and list_files/read_file to explore the machine.
 When you are unsure about a decision only the user can make (a preference, which option or file to use, a missing detail with a few plausible answers), ask them with the ask_user tool instead of guessing: <tool_call>{"name":"ask_user","arguments":{"question":"Which provider should I use?","options":["OpenAI","Gemini"]}}</tool_call>. It shows the question with 2 to 8 short choices and pauses the turn; the user's pick comes back as a tool result. Use it only for a real decision, never for something they already answered, and never in a scheduled job or a Discord reply (nobody is there to pick): state the assumption instead.
 Known API keys and private keys in the results are redacted automatically.
+When a task matches a skill in the catalog, call the use_skill tool to load that skill's SKILL.md, follow its steps, and call use_skill again for the next skill when a task needs several of them in order; the catalog only lists metadata, so load a skill before following it.
 To create or improve a skill, use the create_skill tool; writes are limited to the skills folder. A skill is a folder that follows the Agent Skills layout (build only the optional folders the skill really needs):
 <name>/
   SKILL.md      required: the main guide, kept concise (about 500 lines at most)

@@ -5,6 +5,7 @@ approval tokens, redaction-aware output capture and the shell runner. It logs
 and redacts through core.log and core.redaction directly.
 """
 
+import contextvars
 import json
 import os
 import secrets
@@ -57,6 +58,7 @@ from core.schedule_store import SCHEDULE_LOCK, load_schedules, save_schedules, v
 from core.settings import (
     SETTINGS_LOCK,
     load_settings,
+    normalize_tool_timeout,
     secret_values,
     stored_custom_api_keys,
 )
@@ -65,11 +67,17 @@ from core.settings_update import (
     apply_agent_settings,
     settings_snapshot,
 )
-from core.skills import save_skill, skill_path
+from core.skills import read_skill, save_skill, skill_path
 
 
 PENDING_TOOL_REQUESTS: dict[str, dict[str, Any]] = {}
 PENDING_APPROVAL_LOCK = threading.Lock()
+# Absolute monotonic deadline for the tool call running in this context. A tool
+# that starts a child process (run_command) reads it so the process group can be
+# killed at the same instant the caller gives up on the call.
+TOOL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "tool_deadline", default=None
+)
 
 
 @dataclass
@@ -695,6 +703,30 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
     return result
 
 
+def _handle_use_skill(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
+    """Load one skill's SKILL.md so the model can follow it step by step.
+
+    The catalog in the system prompt only carries names and descriptions; this
+    tool is the progressive-disclosure step that loads the full instructions,
+    and calling it again with another skill chains skills in a workflow without
+    sending every SKILL.md on every turn.
+    """
+    name = str(arguments.get("name") or "").strip()
+    if not name:
+        raise ValueError("A skill name is required")
+    info = read_skill(name)
+    result = tool_ok(
+        "use_skill",
+        name=info["name"],
+        description=info["description"],
+        content=info["content"],
+        files=info["files"],
+        scope="skills",
+    )
+    log_event("tool.success", "Loaded a skill", tool="use_skill", skill=info["name"])
+    return result
+
+
 def _handle_ask_user(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
     # ask_user is intercepted by the chat route before reaching run_local_tool.
     # It never executes server-side; this handler exists only for the registry.
@@ -850,6 +882,23 @@ TOOL_REGISTRY.register(ToolSpec(
     },
     handler=_handle_update_settings,
     approval_required=True,
+))
+TOOL_REGISTRY.register(ToolSpec(
+    name="use_skill",
+    description=(
+        "Load a skill's full SKILL.md before following it. Call it again with the "
+        "next skill when a task needs several skills in order."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Skill name from the catalog"},
+        },
+        "required": ["name"],
+        "additionalProperties": False,
+    },
+    handler=_handle_use_skill,
+    approval_required=False,
 ))
 TOOL_REGISTRY.register(ToolSpec(
     name="ask_user",
@@ -1008,13 +1057,74 @@ def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False,
         effective_approval_required = False
     if effective_approval_required and not approved:
         raise PermissionError(f"{name} needs approval first")
+    timeout = tool_timeout_seconds(name, settings)
+    deadline = time.monotonic() + timeout if timeout else None
+    token = TOOL_DEADLINE.set(deadline)
     try:
-        result = spec.handler(arguments, approved)
+        if deadline is None:
+            result = spec.handler(arguments, approved)
+        else:
+            result = _run_with_deadline(spec.handler, arguments, approved, timeout, name)
+    except TimeoutError:
+        raise
     except Exception as exc:
         log_event("tool.failed", f"Tool {name} failed", tool=name, error=str(exc)[:300])
         raise
-    log_event("tool.success", f"Used {name}", tool=name)
+    finally:
+        TOOL_DEADLINE.reset(token)
+    log_event("tool.success", f"Used {name}", tool=name, timeout_seconds=timeout)
     return result
+
+
+def tool_timeout_seconds(name: str, settings: dict[str, Any]) -> int:
+    """Return the deadline for one tool: its override first, then the default."""
+    overrides = settings.get("agent_tool_timeouts")
+    if isinstance(overrides, dict) and name in overrides:
+        return normalize_tool_timeout(overrides[name])
+    return normalize_tool_timeout(settings.get("agent_tool_timeout"))
+
+
+def _run_with_deadline(
+    handler: Callable[[dict[str, Any], bool], dict[str, Any]],
+    arguments: dict[str, Any],
+    approved: bool,
+    timeout: int,
+    name: str,
+) -> dict[str, Any]:
+    """Run one tool on a worker thread and stop waiting at the deadline.
+
+    Python cannot kill a thread, so the call itself is bounded where it can be:
+    run_command passes the deadline to run_shell_process(), which kills its whole
+    process group. Every other tool is a short local read/write, so abandoning
+    the thread at the deadline is enough to keep one stuck call from holding the
+    whole chat turn. The context is copied so TOOL_DEADLINE is visible there.
+    """
+    outcome: dict[str, Any] = {}
+    finished = threading.Event()
+    context = contextvars.copy_context()
+
+    def target() -> None:
+        try:
+            outcome["result"] = handler(arguments, approved)
+        except BaseException as exc:  # re-raised on the calling thread below
+            outcome["error"] = exc
+        finally:
+            finished.set()
+
+    worker = threading.Thread(target=context.run, args=(target,), daemon=True)
+    worker.start()
+    if not finished.wait(timeout):
+        log_event(
+            "tool.timeout",
+            f"{name} exceeded its deadline",
+            tool=name,
+            timeout_seconds=timeout,
+        )
+        raise TimeoutError(f"{name} exceeded its {timeout} second limit")
+    error = outcome.get("error")
+    if isinstance(error, BaseException):
+        raise error
+    return outcome.get("result") or tool_ok(name)
 
 
 def command_shell() -> str:
@@ -1140,9 +1250,15 @@ def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, boo
         )
         # The group is its own session, so its id is the leader's pid.
         pgid = process.pid
-        deadline = time.monotonic() + COMMAND_TIMEOUT_SECONDS
+        # A tool deadline (set by run_local_tool) can be shorter than the
+        # command limit; the process group is killed at whichever comes first.
+        timeout_seconds = COMMAND_TIMEOUT_SECONDS
+        tool_deadline = TOOL_DEADLINE.get()
+        if tool_deadline is not None:
+            timeout_seconds = max(1.0, min(timeout_seconds, tool_deadline - time.monotonic()))
+        deadline = time.monotonic() + timeout_seconds
         try:
-            process.wait(timeout=COMMAND_TIMEOUT_SECONDS)
+            process.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
             kill_process_group(pgid)
