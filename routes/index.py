@@ -131,8 +131,8 @@ from core.update_job import (
     update_log_tail,
     update_script_ready,
 )
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import queue
@@ -155,7 +155,6 @@ import subprocess
 import threading
 import time
 from typing import Any
-import uuid
 
 index_bp = Blueprint("index", __name__)
 
@@ -1857,20 +1856,50 @@ def _assign_tool_call_ids(tool_requests: list[dict[str, Any]]) -> None:
         counter += 1
 
 
-def _execute_tool_batch(
+@dataclass
+class _AgentContext:
+    """Everything a tool round needs from its turn.
+
+    Grouping these keeps the batch runner from taking a dozen arguments, and the
+    provider/model fields are updated when a fallback answers instead.
+    """
+
+    turn_id: str
+    settings: dict[str, Any]
+    command_mode: str
+    provider: str
+    model: str
+    request_secrets: list[str]
+    reasoning_parts: list[str]
+    started_at: float
+    emit: Any
+
+
+def _assistant_tool_message(
+    answer: str,
     tool_requests: list[dict[str, Any]],
-    settings: dict[str, Any],
-    command_mode: str,
+    reply: ProviderReply,
+) -> dict[str, Any]:
+    """Build the assistant turn that carries tool calls (and signed replay data)."""
+    message: dict[str, Any] = {"role": "assistant", "content": answer}
+    if tool_requests:
+        message["tool_calls"] = [
+            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+            for tc in tool_requests
+        ]
+    if reply.thinking_blocks:
+        message["thinking_blocks"] = reply.thinking_blocks
+    if reply.signed_parts:
+        message["signed_parts"] = reply.signed_parts
+    return message
+
+
+def _execute_tool_batch(
+    context: _AgentContext,
+    tool_requests: list[dict[str, Any]],
     *,
-    provider: str,
-    model: str,
     usage: dict[str, Any] | None,
-    reasoning_parts: list[str],
-    request_secrets: list[str],
-    started_at: float,
-    turn_id: str,
     round_index: int,
-    emit: Any,
 ) -> tuple[str, Any]:
     """Run one round's tool calls.
 
@@ -1879,35 +1908,35 @@ def _execute_tool_batch(
     calls ran. Each finished call is reported through ``emit`` (SSE) and logged
     with the turn id, round, call id and duration so a chain is traceable.
     """
-    gated_call = _gated_tool_call(tool_requests, settings, command_mode)
+    gated_call = _gated_tool_call(tool_requests, context.settings, context.command_mode)
     if gated_call is not None:
         return "halt", (
             _approval_response(
                 gated_call,
-                provider=provider,
-                model=model,
+                provider=context.provider,
+                model=context.model,
                 usage=usage,
-                reasoning_parts=reasoning_parts,
-                request_secrets=request_secrets,
-                started_at=started_at,
-                turn_id=turn_id,
+                reasoning_parts=context.reasoning_parts,
+                request_secrets=context.request_secrets,
+                started_at=context.started_at,
+                turn_id=context.turn_id,
             ),
             200,
         )
     _assign_tool_call_ids(tool_requests)
     # A gated call returned above, so auto mode is the only mode that reaches
     # this point with approval to run the batch.
-    approved = command_mode == "auto"
+    approved = context.command_mode == "auto"
     tool_messages: list[dict[str, Any]] = []
     for index, tool_request in enumerate(tool_requests, start=1):
-        if _agent_turn_cancelled(turn_id):
+        if _agent_turn_cancelled(context.turn_id):
             return "halt", (
-                _cancelled_agent_payload(turn_id, request_language()),
+                _cancelled_agent_payload(context.turn_id, request_language()),
                 409,
             )
         call_started = time.perf_counter()
         # run_command polls this so Stop kills the child group immediately.
-        cancel_token = TOOL_CANCEL.set(lambda: _agent_turn_cancelled(turn_id))
+        cancel_token = TOOL_CANCEL.set(lambda: _agent_turn_cancelled(context.turn_id))
         try:
             result = run_local_tool(
                 tool_request["name"],
@@ -1924,19 +1953,22 @@ def _execute_tool_batch(
             )
         finally:
             TOOL_CANCEL.reset(cancel_token)
-        if _agent_turn_cancelled(turn_id):
+        if _agent_turn_cancelled(context.turn_id):
             log_event(
                 "agent.cancelled",
                 "Stopped after a tool call was cancelled",
-                turn_id=turn_id,
+                turn_id=context.turn_id,
                 tool=tool_request["name"],
             )
-            return "halt", (_cancelled_agent_payload(turn_id, request_language()), 409)
+            return "halt", (
+                _cancelled_agent_payload(context.turn_id, request_language()),
+                409,
+            )
         duration_ms = round((time.perf_counter() - call_started) * 1000)
         log_event(
             "tool.call",
             f"Finished {tool_request['name']}",
-            turn_id=turn_id,
+            turn_id=context.turn_id,
             parent="chat",
             round=round_index,
             index=index,
@@ -1945,10 +1977,10 @@ def _execute_tool_batch(
             duration_ms=duration_ms,
             ok=bool(result.get("ok", True)),
         )
-        emit(
+        context.emit(
             "tool_result",
             {
-                "turn_id": turn_id,
+                "turn_id": context.turn_id,
                 "round": round_index,
                 "index": index,
                 "call_id": tool_request["id"],
@@ -2185,24 +2217,25 @@ def _run_agent_turn(
                 log_event("agent.cancelled", "Stopped an agent turn on request", turn_id=turn_id)
                 return _cancelled_agent_payload(turn_id, language), 409
 
+            context = _AgentContext(
+                turn_id=turn_id,
+                settings=settings,
+                command_mode=command_mode,
+                provider=provider,
+                model=str(settings.get("model") or ""),
+                request_secrets=request_secrets,
+                reasoning_parts=reasoning_parts,
+                started_at=started_at,
+                emit=emit,
+            )
+
             # A continuation starts with the previous reply's pending calls: run
             # them before asking the model for the next step.
             if continuation:
                 pending = _pending_tool_calls(messages)
                 if pending:
                     outcome, value = _execute_tool_batch(
-                        pending,
-                        settings,
-                        command_mode,
-                        provider=provider,
-                        model=str(settings.get("model") or ""),
-                        usage=None,
-                        reasoning_parts=reasoning_parts,
-                        request_secrets=request_secrets,
-                        started_at=started_at,
-                        turn_id=turn_id,
-                        round_index=1,
-                        emit=emit,
+                        context, pending, usage=None, round_index=1
                     )
                     if outcome == "halt":
                         return value
@@ -2235,13 +2268,14 @@ def _run_agent_turn(
                 settings["model"] = fallback_model
                 # Report the provider that actually answered the turn.
                 provider = fallback_provider
+                context.provider = fallback_provider
+                context.model = str(settings["model"])
                 reply = ask_provider(settings)
                 answer = reply.text
                 usage = reply.usage
                 fallback_used = fallback_model
 
             repaired = False
-            turn_open = True
             for round_index in range(1, AGENT_MAX_ROUNDS + 1):
                 cancelled = stop_for_cancel()
                 if cancelled:
@@ -2274,7 +2308,6 @@ def _run_agent_turn(
                         usage = reply.usage
                         continue
                 if not tool_requests:
-                    turn_open = False
                     break
                 # ask_user is not a tool that runs on the server: it pauses the
                 # turn and hands the question to the page, which shows the
@@ -2312,21 +2345,9 @@ def _run_agent_turn(
                             "turn_id": turn_id,
                         }, 200
                     if not tool_requests:
-                        turn_open = False
                         break
                 outcome, value = _execute_tool_batch(
-                    tool_requests,
-                    settings,
-                    command_mode,
-                    provider=provider,
-                    model=str(settings["model"]),
-                    usage=usage,
-                    reasoning_parts=reasoning_parts,
-                    request_secrets=request_secrets,
-                    started_at=started_at,
-                    turn_id=turn_id,
-                    round_index=round_index,
-                    emit=emit,
+                    context, tool_requests, usage=usage, round_index=round_index
                 )
                 if outcome == "halt":
                     return value
@@ -2335,17 +2356,7 @@ def _run_agent_turn(
                 # tool_calls and tool_call_id so they reach the provider. Signed
                 # replay data (Anthropic thinking blocks, Gemini signed parts)
                 # rides along so the continuation reconstructs the model turn.
-                assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
-                if tool_requests:
-                    assistant_msg["tool_calls"] = [
-                        {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                        for tc in tool_requests
-                    ]
-                if reply.thinking_blocks:
-                    assistant_msg["thinking_blocks"] = reply.thinking_blocks
-                if reply.signed_parts:
-                    assistant_msg["signed_parts"] = reply.signed_parts
-                messages.extend([assistant_msg] + value)
+                messages.extend([_assistant_tool_message(answer, tool_requests, reply)] + value)
                 cancelled = stop_for_cancel()
                 if cancelled:
                     return cancelled
@@ -2354,41 +2365,7 @@ def _run_agent_turn(
                 usage = reply.usage
 
             # The round cap ended the turn while the model still wanted tools.
-            if reply.tool_calls or has_tool_marker(answer):
-                if not reply.tool_calls and turn_open:
-                    # A final text-protocol attempt after the cap: parse and run
-                    # it once so one last valid <tool_call> is not thrown away.
-                    try:
-                        final_requests = parse_tool_requests(answer)
-                    except ValueError:
-                        final_requests = []
-                    if final_requests:
-                        outcome, value = _execute_tool_batch(
-                            final_requests,
-                            settings,
-                            command_mode,
-                            provider=provider,
-                            model=str(settings["model"]),
-                            usage=usage,
-                            reasoning_parts=reasoning_parts,
-                            request_secrets=request_secrets,
-                            started_at=started_at,
-                            turn_id=turn_id,
-                            round_index=AGENT_MAX_ROUNDS + 1,
-                            emit=emit,
-                        )
-                        if outcome == "halt":
-                            return value
-                        assistant_msg = {"role": "assistant", "content": answer}
-                        assistant_msg["tool_calls"] = [
-                            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                            for tc in final_requests
-                        ]
-                        messages.extend([assistant_msg] + value)
-                        reply = ask_provider(settings)
-                        answer = reply.text
-                        usage = reply.usage
-                if reply.tool_calls:
+            if reply.tool_calls:
                     log_event(
                         "tool.budget_exhausted",
                         "Tool-call budget exhausted with calls still pending",
@@ -2400,16 +2377,9 @@ def _run_agent_turn(
                         # Hand the pending turn back to the page, which resumes
                         # it through /api/agent/continue. All applied tool effects
                         # are already in the transcript, so nothing is replayed.
-                        assistant_msg = {"role": "assistant", "content": answer}
-                        assistant_msg["tool_calls"] = [
-                            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                            for tc in reply.tool_calls
+                        messages = list(messages) + [
+                            _assistant_tool_message(answer, reply.tool_calls, reply)
                         ]
-                        if reply.thinking_blocks:
-                            assistant_msg["thinking_blocks"] = reply.thinking_blocks
-                        if reply.signed_parts:
-                            assistant_msg["signed_parts"] = reply.signed_parts
-                        messages = list(messages) + [assistant_msg]
                         return {
                             "answer": redact_command_output(answer, request_secrets),
                             "continue_needed": True,
@@ -2537,8 +2507,14 @@ def _stream_agent_response(
 
     The page reads ``tool_result`` events while the turn runs and the final
     ``final`` event carries the same payload a non-streaming request returns.
+    If the client drops the stream, the turn is cancelled at its next checkpoint
+    so a closed tab does not keep running commands.
     """
+    turn_id = str(body.get("turn_id") or "").strip()[:100] or uuid.uuid4().hex
+    body = {**body, "turn_id": turn_id}
     events: "queue.Queue[tuple[str, Any] | None]" = queue.Queue()
+    delivered_final = threading.Event()
+    worker_done = threading.Event()
 
     @copy_current_request_context
     def work() -> None:
@@ -2563,17 +2539,32 @@ def _stream_agent_response(
                 )
             )
         finally:
+            worker_done.set()
             events.put(None)
 
     threading.Thread(target=work, daemon=True).start()
 
     def generate():
-        while True:
-            item = events.get()
-            if item is None:
-                return
-            name, data = item
-            yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        try:
+            while True:
+                item = events.get()
+                if item is None:
+                    return
+                name, data = item
+                if name == "final":
+                    delivered_final.set()
+                yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        finally:
+            # GeneratorExit means the client went away (closed tab, aborted
+            # fetch). Stop the turn instead of letting it run for a listener
+            # that no longer exists.
+            if not delivered_final.is_set() and not worker_done.is_set():
+                _cancel_agent_turn(turn_id)
+                log_event(
+                    "agent.client_disconnected",
+                    "Stream client disconnected; cancelling the turn",
+                    turn_id=turn_id,
+                )
 
     response = Response(stream_with_context(generate()), mimetype="text/event-stream")
     response.headers["Cache-Control"] = "no-store"
