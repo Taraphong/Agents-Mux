@@ -160,10 +160,11 @@ def normalize_command_mode(value: Any) -> str:
 def tools_get():
     """List the local tools, their scope, and the approval policy of a mode.
 
-    ``approval_required`` follows the command mode, not machine access alone:
-    manual mode asks before a tool that can change the machine, auto mode never
-    asks. Pass ``?mode=auto`` (or ``command_mode=auto``) to describe another
-    mode; without it the saved ``command_mode`` applies.
+    ``approval_required`` follows :func:`_tool_needs_approval`, the same rule the
+    tool endpoints enforce: manual mode asks before a tool that can change the
+    machine, auto mode only asks for a tool whose policy is "always". Pass
+    ``?mode=auto`` (or ``command_mode=auto``) to describe another mode; without
+    it the saved ``command_mode`` applies.
     """
     settings = load_settings()
     command_mode = normalize_command_mode(
@@ -173,7 +174,11 @@ def tools_get():
     )
     machine_access = machine_access_enabled(settings)
     # Auto mode runs a tool inside the turn, so nothing stops for an approval.
-    required = approval_required_tools(settings) if command_mode == "manual" else set()
+    required = {
+        name
+        for name in approval_required_tools(settings)
+        if _tool_needs_approval(name, settings, command_mode)
+    }
     return jsonify({
         "scope": "machine" if machine_access else str(PROJECT_ROOT),
         "machine_access": machine_access,
@@ -197,6 +202,61 @@ def tools_get():
     })
 
 
+def _tool_needs_approval(name: str, settings: dict[str, Any], command_mode: str) -> bool:
+    """Whether one tool call still needs a fresh approval in this mode.
+
+    Manual mode gates every tool in the approval set, while auto mode only stops
+    for a tool whose policy is "always". The tool endpoints and both chat routes
+    share this rule, so a request cannot pick the cheaper of two behaviours.
+    """
+    canonical_name = TOOL_ALIASES.get(name, name)
+    if canonical_name not in approval_required_tools(settings):
+        return False
+    policies = settings.get("tool_approval_policies", {}) or {}
+    return command_mode == "manual" or policies.get(canonical_name) == "always"
+
+
+def _gated_tool_call(
+    tool_requests: list[dict[str, Any]],
+    settings: dict[str, Any],
+    command_mode: str,
+) -> dict[str, Any] | None:
+    """Return the first call in a batch that still needs an approval."""
+    return next(
+        (item for item in tool_requests if _tool_needs_approval(item["name"], settings, command_mode)),
+        None,
+    )
+
+
+def _approval_response(
+    tool_request: dict[str, Any],
+    *,
+    provider: str,
+    model: str,
+    usage: dict[str, Any] | None,
+    reasoning_parts: list[str],
+    request_secrets: list[str],
+    started_at: float,
+):
+    """Return the page's approval card for one tool call, with a fresh token."""
+    approval_id, approval_expires_at = request_tool_approval(tool_request["name"], tool_request["arguments"])
+    return jsonify({
+        "answer": APPROVAL_PLACEHOLDER,
+        "provider": provider,
+        "tool_request": tool_request,
+        "approval_id": approval_id,
+        # The client needs the expiry to only offer the button while the token
+        # can still be redeemed (e.g. after a reload), and the matching server
+        # clock reading lets a browser whose clock is off compute that lifetime.
+        "approval_expires_at": approval_expires_at,
+        "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
+        "duration_ms": round((time.perf_counter() - started_at) * 1000),
+        "usage": usage,
+        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+        "model": model,
+    })
+
+
 @index_bp.post("/api/tools/execute")
 def tools_execute():
     """Execute a local tool call after validating its approval token."""
@@ -210,22 +270,17 @@ def tools_execute():
     if not isinstance(name, str) or not isinstance(arguments, dict):
         log_event("tool.invalid", "Invalid tool payload")
         return jsonify({"ok": False, "error": status_message(request_language(), "tool_invalid_payload")}), 400
-    canonical_name = TOOL_ALIASES.get(name, name)
-    # Same policy /api/tools reports: an approval token is only needed in manual
-    # mode, while auto mode executes the tool inside the turn. A tool whose
-    # policy is "always" keeps its gate in auto mode too, so naming auto mode in
-    # the body cannot skip the token for it. The page's approve button sends no
-    # mode, so it keeps redeeming its token.
+    # The page's approve button sends no mode, so it keeps redeeming its token;
+    # a body that names auto mode still needs one for an "always" tool.
     saved_settings = load_settings()
     command_mode = normalize_command_mode(
         body.get("command_mode")
         or body.get("mode")
         or saved_settings.get("command_mode", "manual")
     )
-    policies = saved_settings.get("tool_approval_policies", {}) or {}
-    always_required = policies.get(canonical_name) == "always"
-    approved = command_mode == "auto" and not always_required
-    if not approved and canonical_name in approval_required_tools(saved_settings):
+    needs_approval = _tool_needs_approval(name, saved_settings, command_mode)
+    approved = command_mode == "auto" and not needs_approval
+    if needs_approval:
         approved = consume_tool_approval(approval_id, name, arguments)
         if not approved:
             log_event("tool.denied", f"Denied {name} because there is no valid approval", tool=name)
@@ -1691,49 +1746,6 @@ def chat_compact():
     })
 
 
-def _pending_tool_checkpoint(reply: ProviderReply, answer: str, request_secrets: list[str]) -> dict[str, Any]:
-    """Build the history message that carries unfinished native tool calls.
-
-    The text lands in client-visible history, so it is redacted like every
-    other answer the page stores. Raw provider text is not kept anywhere else:
-    replaying the turn only needs the calls themselves.
-    """
-    return {
-        "role": "assistant",
-        "content": redact_command_output(answer, request_secrets),
-        "tool_calls": [
-            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-            for tc in reply.tool_calls or []
-        ],
-    }
-
-
-def _save_agent_checkpoint(
-    conversation_id: str,
-    message: dict[str, Any],
-    generation: str | None = None,
-) -> tuple[str, int] | None:
-    """Store one pending-call checkpoint, or return an (error, status) pair.
-
-    The page is only told to continue when the checkpoint really exists: a
-    locked, conflicting, or unwritable record would make /api/agent/continue
-    resume from a conversation that does not contain the pending calls. Nothing
-    here claims that tool effects already applied were rolled back.
-    """
-    try:
-        saved = append_history_messages(conversation_id, [message], generation)
-    except HistoryConflict:
-        return status_message(request_language(), "history_conflict"), 409
-    except HistoryLocked:
-        return status_message(request_language(), "history_locked_edit"), 423
-    except OSError:
-        log_event("agent.checkpoint_failed", "Could not save the agent checkpoint", conversation=conversation_id)
-        return status_message(request_language(), "agent_checkpoint_failed"), 500
-    if saved is None:
-        return status_message(request_language(), "history_not_found"), 404
-    return None
-
-
 def _pending_calls_response(
     reply: ProviderReply,
     answer: str,
@@ -1743,39 +1755,54 @@ def _pending_calls_response(
     model: str,
     reasoning_parts: list[str],
     request_secrets: list[str],
+    agent_mode: bool,
     conversation_id: str | None,
     generation: str | None = None,
 ):
     """Answer a turn that ended with native tool calls still pending.
 
-    Tool effects already applied are kept and never replayed; the turn is only
-    reported as unfinished. In agent mode the checkpoint is saved first and the
-    page is told to resume with /api/agent/continue, otherwise the turn fails
-    with the budget message.
+    The checkpoint text is redacted like every other answer that reaches
+    client-visible history, and it carries only the calls a resume needs. Tool
+    effects already applied are kept and never replayed. In agent mode the
+    checkpoint is saved first and the page is told to resume with
+    /api/agent/continue; a checkpoint that cannot be stored is reported instead
+    of being skipped, so the page never resumes from stale history. Outside
+    agent mode the turn fails with the budget message.
     """
     log_event(
         "tool.budget_exhausted",
         "Tool-call budget exhausted with calls still pending",
         provider=provider,
     )
-    if conversation_id:
-        failure = _save_agent_checkpoint(
-            conversation_id,
-            _pending_tool_checkpoint(reply, answer, request_secrets),
-            generation,
-        )
-        if failure is not None:
-            error, status = failure
-            return jsonify({"error": error}), status
-        return jsonify({
-            "continue_needed": True,
-            "conversation_id": conversation_id,
-            "provider": provider,
-            "model": model,
-            "usage": usage,
-            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-        }), 202
-    return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
+    if not (agent_mode and conversation_id):
+        return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
+    checkpoint = {
+        "role": "assistant",
+        "content": redact_command_output(answer, request_secrets),
+        "tool_calls": [
+            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+            for tc in reply.tool_calls or []
+        ],
+    }
+    try:
+        saved = append_history_messages(conversation_id, [checkpoint], generation)
+    except HistoryConflict:
+        return jsonify({"error": status_message(request_language(), "history_conflict")}), 409
+    except HistoryLocked:
+        return jsonify({"error": status_message(request_language(), "history_locked_edit")}), 423
+    except OSError:
+        log_event("agent.checkpoint_failed", "Could not save the agent checkpoint", conversation=conversation_id)
+        return jsonify({"error": status_message(request_language(), "agent_checkpoint_failed")}), 500
+    if saved is None:
+        return jsonify({"error": status_message(request_language(), "history_not_found")}), 404
+    return jsonify({
+        "continue_needed": True,
+        "conversation_id": conversation_id,
+        "provider": provider,
+        "model": model,
+        "usage": usage,
+        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+    }), 202
 
 
 @index_bp.post("/api/chat")
@@ -1959,52 +1986,17 @@ def chat():
                     })
                 if not tool_requests:
                     break
-            # Refresh required-tool set using the current settings snapshot
-            # so machine access enabled during call_provider includes
-            # read_file and list_files in the approval decision.
-            _machine_access = machine_access_enabled(settings)
-            required_tools = approval_required_tools(settings)
-            # Find the first tool request that requires approval, checking
-            # the canonical tool name against required_tools.
-            approval_request = next(
-                (item for item in tool_requests if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools),
-                None,
-            )
-            # Manual mode stops for an approval; auto mode runs the tool in
-            # this turn unless the tool has an "always" approval policy.
-            # Check the full batch for any tool with an "always" policy.
-            policies = settings.get("tool_approval_policies", {}) or {}
-            always_required_tool = None
-            for tool_request in tool_requests:
-                canonical_name = TOOL_ALIASES.get(tool_request["name"], tool_request["name"])
-                if policies.get(canonical_name) == "always":
-                    always_required_tool = tool_request
-                    break
-            # In auto mode, only require approval for tools with "always" policy.
-            # In manual mode, require approval for the first tool that requires it.
-            if command_mode == "auto":
-                if always_required_tool:
-                    approval_request = always_required_tool
-                else:
-                    approval_request = None
-            if approval_request and (command_mode == "manual" or always_required_tool):
-                approval_id, approval_expires_at = request_tool_approval(approval_request["name"], approval_request["arguments"])
-                return jsonify({
-                    "answer": APPROVAL_PLACEHOLDER,
-                    "provider": provider,
-                    "tool_request": approval_request,
-                    "approval_id": approval_id,
-                    # The client needs the expiry to only offer the button while
-                    # the token can still be redeemed (e.g. after a reload).
-                    "approval_expires_at": approval_expires_at,
-                    # The matching server clock reading lets a browser whose
-                    # clock is off still compute the real remaining lifetime.
-                    "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
-                    "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                    "usage": usage,
-                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                    "model": settings["model"],
-                })
+            gated_call = _gated_tool_call(tool_requests, settings, command_mode)
+            if gated_call is not None:
+                return _approval_response(
+                    gated_call,
+                    provider=provider,
+                    model=settings["model"],
+                    usage=usage,
+                    reasoning_parts=reasoning_parts,
+                    request_secrets=request_secrets,
+                    started_at=started_at,
+                )
             # Every tool call needs a non-empty id, unique within the turn, so
             # the assistant tool_calls entry and its tool result match. The
             # text-protocol path produces calls without an id; keep any id the
@@ -2023,7 +2015,9 @@ def chat():
             # Tool calls in the same turn are executed sequentially to preserve
             # input order for calls that read or modify shared state. This ensures
             # later dependent calls cannot complete before earlier ones.
-            approved = command_mode == "auto" or bool(approval_request)
+            # A gated call returned above, so auto mode is the only mode that
+            # reaches this point with approval to run the batch.
+            approved = command_mode == "auto"
             results: list[Any] = []
             for tool_request in tool_requests:
                 try:
@@ -2076,38 +2070,19 @@ def chat():
             except ValueError:
                 final_tool_requests = []
             if final_tool_requests:
-                # Same per-tool gate as the tool loop: reaching the round cap
-                # must not dispatch a call that still needs an approval.
-                # "always" tools keep their gate in auto mode, and manual mode
-                # hands the call back as an approval card instead of running it.
-                required_tools = approval_required_tools(settings)
-                policies = settings.get("tool_approval_policies", {}) or {}
-                gated_call = next(
-                    (
-                        item
-                        for item in final_tool_requests
-                        if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools
-                        and (
-                            command_mode == "manual"
-                            or policies.get(TOOL_ALIASES.get(item["name"], item["name"])) == "always"
-                        )
-                    ),
-                    None,
-                )
+                # The round cap is not an approval: a call that still needs one
+                # is handed back as a card instead of being dispatched here.
+                gated_call = _gated_tool_call(final_tool_requests, settings, command_mode)
                 if gated_call is not None:
-                    approval_id, approval_expires_at = request_tool_approval(gated_call["name"], gated_call["arguments"])
-                    return jsonify({
-                        "answer": APPROVAL_PLACEHOLDER,
-                        "provider": provider,
-                        "tool_request": gated_call,
-                        "approval_id": approval_id,
-                        "approval_expires_at": approval_expires_at,
-                        "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
-                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                        "usage": usage,
-                        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                        "model": settings["model"],
-                    })
+                    return _approval_response(
+                        gated_call,
+                        provider=provider,
+                        model=settings["model"],
+                        usage=usage,
+                        reasoning_parts=reasoning_parts,
+                        request_secrets=request_secrets,
+                        started_at=started_at,
+                    )
                 approved = command_mode == "auto"
                 final_results: list[Any] = []
                 for tool_request in final_tool_requests:
@@ -2169,7 +2144,8 @@ def chat():
                 model=settings["model"],
                 reasoning_parts=reasoning_parts,
                 request_secrets=request_secrets,
-                conversation_id=conversation_id if agent_mode and conversation_id else None,
+                agent_mode=agent_mode,
+                conversation_id=conversation_id,
             )
         if has_tool_marker(answer):
             # Nothing usable came out of the tool protocol in this turn: never
@@ -2430,31 +2406,17 @@ def agent_continue():
                 if not tool_requests:
                     break
 
-            _machine_access = machine_access_enabled(settings)
-            required_tools = approval_required_tools(settings)
-            approval_request = next(
-                (item for item in tool_requests if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools),
-                None,
-            )
-            policies = settings.get("tool_approval_policies", {}) or {}
-            always_required = False
-            if approval_request:
-                canonical_name = TOOL_ALIASES.get(approval_request["name"], approval_request["name"])
-                always_required = policies.get(canonical_name) == "always"
-            if approval_request and (command_mode == "manual" or always_required):
-                approval_id, approval_expires_at = request_tool_approval(approval_request["name"], approval_request["arguments"])
-                return jsonify({
-                    "answer": APPROVAL_PLACEHOLDER,
-                    "provider": provider,
-                    "tool_request": approval_request,
-                    "approval_id": approval_id,
-                    "approval_expires_at": approval_expires_at,
-                    "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
-                    "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                    "usage": usage,
-                    "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                    "model": settings["model"],
-                })
+            gated_call = _gated_tool_call(tool_requests, settings, command_mode)
+            if gated_call is not None:
+                return _approval_response(
+                    gated_call,
+                    provider=provider,
+                    model=settings["model"],
+                    usage=usage,
+                    reasoning_parts=reasoning_parts,
+                    request_secrets=request_secrets,
+                    started_at=started_at,
+                )
 
             used_ids = {str(tc.get("id")) for tc in tool_requests if tc.get("id")}
             id_counter = 0
@@ -2468,7 +2430,9 @@ def agent_continue():
                     used_ids.add(new_id)
                     id_counter += 1
 
-            approved = command_mode == "auto" or bool(approval_request)
+            # A gated call returned above, so auto mode is the only mode that
+            # reaches this point with approval to run the batch.
+            approved = command_mode == "auto"
             results: list[Any] = []
             for tool_request in tool_requests:
                 try:
@@ -2518,38 +2482,19 @@ def agent_continue():
             except ValueError:
                 final_tool_requests = []
             if final_tool_requests:
-                # Same per-tool gate as the tool loop: reaching the round cap
-                # must not dispatch a call that still needs an approval.
-                # "always" tools keep their gate in auto mode, and manual mode
-                # hands the call back as an approval card instead of running it.
-                required_tools = approval_required_tools(settings)
-                policies = settings.get("tool_approval_policies", {}) or {}
-                gated_call = next(
-                    (
-                        item
-                        for item in final_tool_requests
-                        if TOOL_ALIASES.get(item["name"], item["name"]) in required_tools
-                        and (
-                            command_mode == "manual"
-                            or policies.get(TOOL_ALIASES.get(item["name"], item["name"])) == "always"
-                        )
-                    ),
-                    None,
-                )
+                # The round cap is not an approval: a call that still needs one
+                # is handed back as a card instead of being dispatched here.
+                gated_call = _gated_tool_call(final_tool_requests, settings, command_mode)
                 if gated_call is not None:
-                    approval_id, approval_expires_at = request_tool_approval(gated_call["name"], gated_call["arguments"])
-                    return jsonify({
-                        "answer": APPROVAL_PLACEHOLDER,
-                        "provider": provider,
-                        "tool_request": gated_call,
-                        "approval_id": approval_id,
-                        "approval_expires_at": approval_expires_at,
-                        "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
-                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                        "usage": usage,
-                        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                        "model": settings["model"],
-                    })
+                    return _approval_response(
+                        gated_call,
+                        provider=provider,
+                        model=settings["model"],
+                        usage=usage,
+                        reasoning_parts=reasoning_parts,
+                        request_secrets=request_secrets,
+                        started_at=started_at,
+                    )
                 approved = command_mode == "auto"
                 final_results: list[Any] = []
                 for tool_request in final_tool_requests:
