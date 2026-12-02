@@ -1222,12 +1222,14 @@ def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, boo
         )
         # The group is its own session, so its id is the leader's pid.
         pgid = process.pid
-        # A tool deadline (set by run_local_tool) can be shorter than the
-        # command limit; the process group is killed at whichever comes first.
-        timeout_seconds = COMMAND_TIMEOUT_SECONDS
+        # A tool deadline (set by run_local_tool from agent_tool_timeout) is the
+        # chat limit and replaces the fixed command limit; calls outside a chat
+        # turn (scheduler, Discord) still use COMMAND_TIMEOUT_SECONDS.
         tool_deadline = TOOL_DEADLINE.get()
         if tool_deadline is not None:
-            timeout_seconds = max(1.0, min(timeout_seconds, tool_deadline - time.monotonic()))
+            timeout_seconds = max(1.0, tool_deadline - time.monotonic())
+        else:
+            timeout_seconds = COMMAND_TIMEOUT_SECONDS
         deadline = time.monotonic() + timeout_seconds
         # Poll instead of one long wait so a cancelled turn can kill the group
         # immediately; the shell itself gets no chance to ignore the stop.

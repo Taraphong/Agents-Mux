@@ -227,6 +227,39 @@ def test_streaming_reports_each_tool_result_before_the_final_answer(engine, monk
     assert body.index("event: tool_result") < body.index("event: final")
     assert '"tool": "read_file"' in body
     assert '"answer": "finished"' in body
+    # A stream that runs to the final event is not mistaken for a disconnect.
+    assert index_routes._agent_turn_cancelled("turn-stream") is False
+
+
+def test_closing_the_stream_cancels_the_running_turn(engine, monkeypatch):
+    import app as app_module
+    from routes import index as index_routes
+
+    def slow_turn(body, emit=None, continuation=False):
+        if emit:
+            emit("tool_result", {"tool": "run_command", "ok": True})
+        # Still running when the client closes the stream below.
+        time.sleep(1.0)
+        return {"answer": "late", "turn_id": body.get("turn_id")}, 200
+
+    monkeypatch.setattr(index_routes, "_run_agent_turn", slow_turn)
+    body = {
+        "messages": [{"role": "user", "content": "go"}],
+        "stream": True,
+        "turn_id": "turn-disconnect",
+    }
+    with app_module.app.test_request_context(
+        "/api/chat", method="POST", json=body
+    ):
+        response = index_routes._stream_agent_response(body)
+        iterator = iter(response.response)
+        first = next(iterator)
+        assert "tool_result" in first
+        # Closing the SSE iterator is what Werkzeug does when the tab goes away.
+        iterator.close()
+
+    assert index_routes._agent_turn_cancelled("turn-disconnect") is True
+    index_routes.ACTIVE_AGENT_TURNS.pop("turn-disconnect", None)
 
 
 def test_per_tool_timeout_overrides_the_default():
