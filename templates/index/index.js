@@ -25,7 +25,6 @@ const I18N = {
     "app.title": "AI Control Center",
     "sidebar.newChat": "แชตใหม่",
     "sidebar.temporaryChat": "แชตชั่วคราว",
-    "chat.temporaryBadge": "ชั่วคราว",
     "chat.tempStart": "เริ่มแชทชั่วคราว",
     "chat.tempStop": "ปิดแชทชั่วคราว",
     "chat.temporaryStarted": "แชทชั่วคราว — ข้อความจะไม่ถูกบันทึกในประวัติ",
@@ -863,7 +862,6 @@ const I18N = {
     "app.title": "AI Control Center",
     "sidebar.newChat": "New chat",
     "sidebar.temporaryChat": "Temporary chat",
-    "chat.temporaryBadge": "Temporary",
     "chat.tempStart": "Start temporary chat",
     "chat.tempStop": "Turn off temporary chat",
     "chat.temporaryStarted": "Temporary chat — messages are not saved to history",
@@ -1936,8 +1934,6 @@ function updateTemporaryIndicator() {
   button.setAttribute("aria-pressed", String(temporaryChat));
   button.title = label;
   button.setAttribute("aria-label", label);
-  // The badge belongs to the chat page, like the button that starts the mode.
-  $("temporary-badge").hidden = !temporaryChat || activeView() !== "chat";
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
