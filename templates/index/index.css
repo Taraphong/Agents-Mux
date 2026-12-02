@@ -6353,3 +6353,26 @@ body.light-theme .usage-table td {
     display: none;
   }
 }
+#chat-stop {
+  background: #b42318;
+  color: #fff;
+}
+.agent-progress {
+  display: grid;
+  gap: 0.35rem;
+}
+.agent-progress-title {
+  font-weight: 600;
+}
+.agent-progress-list {
+  display: grid;
+  gap: 0.2rem;
+}
+.agent-progress-line {
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+.agent-progress-line.failed,
+.agent-progress.failed .agent-progress-title {
+  color: #d92d20;
+}

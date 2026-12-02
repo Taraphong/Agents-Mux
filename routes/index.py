@@ -5,11 +5,23 @@ place; shared helpers, settings, history and the Flask app remain in app.py,
 which registers this blueprint.
 """
 
-from flask import Blueprint, abort, jsonify, render_template, request, send_from_directory
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    copy_current_request_context,
+    jsonify,
+    render_template,
+    request,
+    send_from_directory,
+    stream_with_context,
+)
 
 import memory_engine
 from core.auth import no_store
 from core.config import (
+    AGENT_CONTINUE_MAX_CHARS,
+    AGENT_CONTINUE_MAX_MESSAGES,
     AGENT_MAX_ROUNDS,
     APPROVAL_PLACEHOLDER,
     APPROVAL_TTL_SECONDS,
@@ -122,6 +134,8 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
+import queue
+import uuid
 from pathlib import Path
 import re
 import requests
@@ -237,10 +251,11 @@ def _approval_response(
     reasoning_parts: list[str],
     request_secrets: list[str],
     started_at: float,
-):
-    """Return the page's approval card for one tool call, with a fresh token."""
+    turn_id: str = "",
+) -> dict[str, Any]:
+    """Build the page's approval card for one tool call, with a fresh token."""
     approval_id, approval_expires_at = request_tool_approval(tool_request["name"], tool_request["arguments"])
-    return jsonify({
+    return {
         "answer": APPROVAL_PLACEHOLDER,
         "provider": provider,
         "tool_request": tool_request,
@@ -254,7 +269,8 @@ def _approval_response(
         "usage": usage,
         "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
         "model": model,
-    })
+        "turn_id": turn_id,
+    }
 
 
 @index_bp.post("/api/tools/execute")
@@ -1748,6 +1764,819 @@ def chat_compact():
     })
 
 
+# ---------------------------------------------------------------------------
+# Agent turn runtime
+#
+# One chat turn may run several tool-calling rounds. An agent turn can chain
+# further rounds through /api/agent/continue, stream every tool result over
+# Server-Sent Events, and be cancelled with /api/agent/cancel. The server keeps
+# no conversation checkpoint: the page owns the transcript and posts it back,
+# so a continuation can never rewrite a saved history file.
+# ---------------------------------------------------------------------------
+
+AGENT_TURN_TTL_SECONDS = 3600
+ACTIVE_AGENT_TURNS: dict[str, dict[str, Any]] = {}
+ACTIVE_AGENT_TURNS_LOCK = threading.Lock()
+
+
+def _prune_agent_turns(now: float) -> None:
+    """Drop turns nothing has touched for an hour (caller holds the lock)."""
+    for key, item in list(ACTIVE_AGENT_TURNS.items()):
+        if now - float(item.get("seen_at", 0)) > AGENT_TURN_TTL_SECONDS:
+            ACTIVE_AGENT_TURNS.pop(key, None)
+
+
+def _register_agent_turn(turn_id: str) -> None:
+    """Mark a turn as running, keeping a cancel flag set before it started."""
+    now = time.time()
+    with ACTIVE_AGENT_TURNS_LOCK:
+        _prune_agent_turns(now)
+        state = ACTIVE_AGENT_TURNS.setdefault(
+            turn_id, {"cancelled": False, "seen_at": now}
+        )
+        state["seen_at"] = now
+
+
+def _finish_agent_turn(turn_id: str) -> None:
+    """Forget a finished turn, but keep a cancelled marker for its TTL."""
+    with ACTIVE_AGENT_TURNS_LOCK:
+        state = ACTIVE_AGENT_TURNS.get(turn_id)
+        if state is None:
+            return
+        if state.get("cancelled"):
+            state["seen_at"] = time.time()
+        else:
+            ACTIVE_AGENT_TURNS.pop(turn_id, None)
+
+
+def _cancel_agent_turn(turn_id: str) -> None:
+    """Flag a turn for cancellation, even if its request has not started yet."""
+    now = time.time()
+    with ACTIVE_AGENT_TURNS_LOCK:
+        _prune_agent_turns(now)
+        state = ACTIVE_AGENT_TURNS.setdefault(
+            turn_id, {"cancelled": False, "seen_at": now}
+        )
+        state["cancelled"] = True
+        state["seen_at"] = now
+
+
+def _agent_turn_cancelled(turn_id: str) -> bool:
+    """Whether the page asked to cancel this turn."""
+    with ACTIVE_AGENT_TURNS_LOCK:
+        state = ACTIVE_AGENT_TURNS.get(turn_id)
+        return bool(state and state.get("cancelled"))
+
+
+def _cancelled_agent_payload(turn_id: str, language: str) -> dict[str, Any]:
+    return {
+        "cancelled": True,
+        "turn_id": turn_id,
+        "error": status_message(language, "agent_cancelled"),
+    }
+
+
+def _ignore_agent_event(_event: str, _data: dict[str, Any]) -> None:
+    """Default event sink for a turn that answers with one JSON body."""
+
+
+def _assign_tool_call_ids(tool_requests: list[dict[str, Any]]) -> None:
+    """Give every call a non-empty id, unique within the turn."""
+    used_ids = {str(tc.get("id")) for tc in tool_requests if tc.get("id")}
+    counter = 0
+    for tool_request in tool_requests:
+        if tool_request.get("id"):
+            continue
+        new_id = f"call_{counter}"
+        while new_id in used_ids:
+            counter += 1
+            new_id = f"call_{counter}"
+        tool_request["id"] = new_id
+        used_ids.add(new_id)
+        counter += 1
+
+
+def _execute_tool_batch(
+    tool_requests: list[dict[str, Any]],
+    settings: dict[str, Any],
+    command_mode: str,
+    *,
+    provider: str,
+    model: str,
+    usage: dict[str, Any] | None,
+    reasoning_parts: list[str],
+    request_secrets: list[str],
+    started_at: float,
+    turn_id: str,
+    round_index: int,
+    emit: Any,
+) -> tuple[str, Any]:
+    """Run one round's tool calls.
+
+    Returns ``("halt", (payload, status))`` when the turn must stop for an
+    approval or a cancellation, or ``("done", [tool result messages])`` when the
+    calls ran. Each finished call is reported through ``emit`` (SSE) and logged
+    with the turn id, round, call id and duration so a chain is traceable.
+    """
+    gated_call = _gated_tool_call(tool_requests, settings, command_mode)
+    if gated_call is not None:
+        return "halt", (
+            _approval_response(
+                gated_call,
+                provider=provider,
+                model=model,
+                usage=usage,
+                reasoning_parts=reasoning_parts,
+                request_secrets=request_secrets,
+                started_at=started_at,
+                turn_id=turn_id,
+            ),
+            200,
+        )
+    _assign_tool_call_ids(tool_requests)
+    # A gated call returned above, so auto mode is the only mode that reaches
+    # this point with approval to run the batch.
+    approved = command_mode == "auto"
+    tool_messages: list[dict[str, Any]] = []
+    for index, tool_request in enumerate(tool_requests, start=1):
+        if _agent_turn_cancelled(turn_id):
+            return "halt", (
+                _cancelled_agent_payload(turn_id, request_language()),
+                409,
+            )
+        call_started = time.perf_counter()
+        try:
+            result = run_local_tool(
+                tool_request["name"],
+                tool_request["arguments"],
+                approved=approved,
+            )
+        except Exception as exc:
+            result = tool_error(tool_request["name"], str(exc))
+            log_event(
+                "tool.failed",
+                f"Tool {tool_request['name']} failed",
+                tool=tool_request["name"],
+                error=str(exc)[:300],
+            )
+        duration_ms = round((time.perf_counter() - call_started) * 1000)
+        log_event(
+            "tool.call",
+            f"Finished {tool_request['name']}",
+            turn_id=turn_id,
+            parent="chat",
+            round=round_index,
+            index=index,
+            call_id=tool_request["id"],
+            tool=tool_request["name"],
+            duration_ms=duration_ms,
+            ok=bool(result.get("ok", True)),
+        )
+        emit(
+            "tool_result",
+            {
+                "turn_id": turn_id,
+                "round": round_index,
+                "index": index,
+                "call_id": tool_request["id"],
+                "tool": tool_request["name"],
+                "ok": bool(result.get("ok", True)),
+                "duration_ms": duration_ms,
+                "result": result,
+            },
+        )
+        tool_messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tool_request["id"],
+                "tool_call_name": tool_request["name"],
+                "content": json.dumps(result, ensure_ascii=False),
+            }
+        )
+    return "done", tool_messages
+
+
+def _continuation_messages(raw: Any) -> list[dict[str, Any]]:
+    """Validate the transcript a continuation posts back.
+
+    The page owns the conversation, so the body can carry tool calls, tool
+    results and signed replay parts. Only the known keys are kept, and the size
+    is bounded so one request cannot grow without limit.
+    """
+    if not isinstance(raw, list) or not raw or len(raw) > AGENT_CONTINUE_MAX_MESSAGES:
+        raise ValueError("invalid message list")
+    total_chars = 0
+    messages: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("invalid message")
+        role = str(item.get("role") or "").strip().lower()
+        if role not in {"user", "assistant", "system", "tool"}:
+            raise ValueError("invalid role")
+        content = item.get("content")
+        if content is None:
+            content = ""
+        if not isinstance(content, str):
+            raise ValueError("invalid content")
+        total_chars += len(content)
+        if total_chars > AGENT_CONTINUE_MAX_CHARS:
+            raise ValueError("continuation too large")
+        message: dict[str, Any] = {"role": role, "content": content}
+        tool_calls = item.get("tool_calls")
+        if isinstance(tool_calls, list):
+            calls = []
+            for call in tool_calls[:32]:
+                if not isinstance(call, dict):
+                    continue
+                name = str(call.get("name") or "").strip()[:100]
+                arguments = call.get("arguments")
+                if not name or not isinstance(arguments, dict):
+                    continue
+                calls.append(
+                    {
+                        "id": str(call.get("id") or "")[:100],
+                        "name": name,
+                        "arguments": arguments,
+                    }
+                )
+            if calls:
+                message["tool_calls"] = calls
+        for key in ("tool_call_id", "tool_call_name"):
+            value = item.get(key)
+            if isinstance(value, str) and value:
+                message[key] = value[:200]
+        for key in ("thinking_blocks", "signed_parts"):
+            value = item.get(key)
+            if isinstance(value, list):
+                message[key] = value[:64]
+        attachment = item.get("attachment")
+        if isinstance(attachment, dict) and attachment.get("name"):
+            message["attachment"] = {
+                "name": str(attachment["name"])[:200],
+                "mime_type": str(attachment.get("mime_type") or "")[:100],
+            }
+            data = attachment.get("data")
+            if isinstance(data, str):
+                message["attachment"]["data"] = data
+        messages.append(message)
+    return messages
+
+
+def _pending_tool_calls(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the assistant turn's pending tool calls, if it ends the transcript."""
+    if not messages:
+        return []
+    last = messages[-1]
+    if not isinstance(last, dict) or last.get("role") != "assistant":
+        return []
+    raw = last.get("tool_calls")
+    if not isinstance(raw, list) or not raw:
+        return []
+    requests: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return []
+        name = str(item.get("name") or "").strip()
+        arguments = item.get("arguments")
+        if not name or not isinstance(arguments, dict):
+            return []
+        requests.append(
+            {
+                "id": str(item.get("id") or ""),
+                "name": name,
+                "arguments": arguments,
+            }
+        )
+    return requests
+
+
+def _run_agent_turn(
+    body: dict[str, Any],
+    emit: Any = None,
+    continuation: bool = False,
+) -> tuple[dict[str, Any], int]:
+    """Answer one chat turn, running its tool rounds.
+
+    ``continuation`` resumes a transcript that already ends with the assistant
+    turn's pending tool calls: those calls run first, then the model answers.
+    """
+    emit = emit or _ignore_agent_event
+    turn_id = str(body.get("turn_id") or "").strip()[:100] or uuid.uuid4().hex
+    _register_agent_turn(turn_id)
+    language = request_language()
+    try:
+        if _agent_turn_cancelled(turn_id):
+            return _cancelled_agent_payload(turn_id, language), 409
+        raw_messages = body.get("messages")
+        if continuation:
+            try:
+                messages = _continuation_messages(raw_messages)
+            except ValueError:
+                return {
+                    "error": status_message(language, "agent_continue_invalid"),
+                    "turn_id": turn_id,
+                }, 400
+        else:
+            messages = raw_messages
+            if not messages or not isinstance(messages, list):
+                return {
+                    "error": status_message(language, "chat_message_required")
+                }, 400
+
+        provider = "openai"
+        # Bound before the try block: the error handlers below must never raise
+        # a NameError that hides the real cause.
+        settings: dict[str, Any] = {}
+        try:
+            log_event(
+                "chat.start",
+                "Started processing a message",
+                message_count=len(messages),
+                turn_id=turn_id,
+                continuation=continuation,
+            )
+            settings = load_settings()
+            provider = str(settings.get("provider", "openai")).lower()
+            request_skills = body.get("skills")
+            if isinstance(request_skills, list):
+                # Slash commands can apply a skill to one turn without changing
+                # the skills saved in Settings.
+                available_skills = {item["name"] for item in list_skills()}
+                settings["skills"] = list(dict.fromkeys(
+                    name for name in map(str, request_skills) if name in available_skills
+                ))
+            requested_thinking = body.get("thinking_level")
+            if requested_thinking in {"off", "low", "medium", "high"}:
+                settings["thinking_level"] = requested_thinking
+            requested_model = body.get("model")
+            if isinstance(requested_model, str) and requested_model.strip():
+                settings["model"] = requested_model.strip()
+            command_mode = normalize_command_mode(
+                body.get("command_mode", settings.get("command_mode", "manual"))
+            )
+            agent_mode = bool(body.get("agent_mode", settings.get("agent_mode", False)))
+            # Native function-calling schemas for the provider. Passed on every
+            # provider call so models that support structured tool calls can use
+            # them instead of the text-based <tool_call> protocol.
+            tool_schemas = tool_definitions()
+            settings["system_prompt"] = build_system_prompt(settings, messages)
+            provider = str(settings.get("provider", "openai")).lower()
+            if not continuation:
+                # Must run before clean_messages(), which keeps only role and
+                # content for a normal turn.
+                messages = prepare_tool_result_turns(messages)
+            messages = clean_messages(messages, settings)
+            unsupported = None
+            if normalize_provider(provider) in {"openai", "hf", "or", "groq"}:
+                unsupported = next(
+                    (
+                        item["attachment"]
+                        for item in messages
+                        if isinstance(item.get("attachment"), dict)
+                        and not str(item["attachment"].get("mime_type") or "").startswith("image/")
+                    ),
+                    None,
+                )
+            if unsupported:
+                # An OpenAI-compatible payload only maps images, so say the file
+                # cannot be sent instead of quietly dropping it from the prompt.
+                return {
+                    "error": status_message(
+                        normalize_language(body.get("lang")),
+                        "attachment_unsupported",
+                        name=unsupported.get("name", ""),
+                        mime=unsupported.get("mime_type", ""),
+                    ),
+                    "turn_id": turn_id,
+                }, 400
+            started_at = time.perf_counter()
+            fallback_used = None
+            # Capture secret values once before any provider call so the same
+            # snapshot redacts reasoning, tool output, and the final answer.
+            request_secrets = secret_values()
+            # Every provider call in this turn contributes its thinking text, so
+            # a tool round-trip shows the whole reasoning, not only the last one.
+            reasoning_parts: list[str] = []
+
+            def ask_provider(active_settings: dict[str, Any]) -> ProviderReply:
+                reply = call_provider_reply(messages, active_settings, tools=tool_schemas)
+                if reply.reasoning:
+                    reasoning_parts.append(reply.reasoning)
+                return reply
+
+            def stop_for_cancel() -> tuple[dict[str, Any], int] | None:
+                if not _agent_turn_cancelled(turn_id):
+                    return None
+                log_event("agent.cancelled", "Stopped an agent turn on request", turn_id=turn_id)
+                return _cancelled_agent_payload(turn_id, language), 409
+
+            # A continuation starts with the previous reply's pending calls: run
+            # them before asking the model for the next step.
+            if continuation:
+                pending = _pending_tool_calls(messages)
+                if pending:
+                    outcome, value = _execute_tool_batch(
+                        pending,
+                        settings,
+                        command_mode,
+                        provider=provider,
+                        model=str(settings.get("model") or ""),
+                        usage=None,
+                        reasoning_parts=reasoning_parts,
+                        request_secrets=request_secrets,
+                        started_at=started_at,
+                        turn_id=turn_id,
+                        round_index=1,
+                        emit=emit,
+                    )
+                    if outcome == "halt":
+                        return value
+                    messages.extend(value)
+
+            cancelled = stop_for_cancel()
+            if cancelled:
+                return cancelled
+            try:
+                reply = ask_provider(settings)
+                answer = reply.text
+                usage = reply.usage
+            except requests.HTTPError as primary_error:
+                fallback_provider = normalize_provider(settings.get("fallback_provider"))
+                fallback_model = str(settings.get("fallback_model") or "").strip()
+                primary_provider = normalize_provider(settings.get("provider"))
+                status_code = primary_error.response.status_code if primary_error.response is not None else None
+                same_target = fallback_provider == primary_provider and fallback_model == settings["model"]
+                can_fallback = (
+                    bool(settings.get("fallback_enabled"))
+                    and fallback_model
+                    and not same_target
+                    and status_code in {400, 404, 429, 500, 502, 503, 504}
+                )
+                if not can_fallback:
+                    raise
+                if fallback_provider != primary_provider:
+                    settings["base_url"] = ""
+                settings["provider"] = fallback_provider
+                settings["model"] = fallback_model
+                # Report the provider that actually answered the turn.
+                provider = fallback_provider
+                reply = ask_provider(settings)
+                answer = reply.text
+                usage = reply.usage
+                fallback_used = fallback_model
+
+            repaired = False
+            turn_open = True
+            for round_index in range(1, AGENT_MAX_ROUNDS + 1):
+                cancelled = stop_for_cancel()
+                if cancelled:
+                    return cancelled
+                # Native function calls come from reply.tool_calls (set by the
+                # provider). If the provider doesn't support structured tool
+                # calls, tool_calls is None and we fall through to the text-based
+                # <tool_call> parsing below for backward compatibility.
+                tool_requests = reply.tool_calls or []
+                if not tool_requests and has_tool_marker(answer):
+                    # Text-based protocol fallback: a model that doesn't support
+                    # native function calling may still emit <tool_call> blocks.
+                    # Parse whenever no native calls are present (even after a
+                    # repair) so valid text calls in a repair reply still run;
+                    # ``repaired`` only limits issuing another repair request.
+                    try:
+                        tool_requests = parse_tool_requests(answer)
+                    except ValueError as exc:
+                        log_event("tool.parse_failed", "Skipped an unreadable tool_call", error=str(exc))
+                        tool_requests = []
+                    if not tool_requests and not repaired:
+                        repaired = True
+                        log_event("tool.repair_requested", "Asked the model to resend an unreadable tool_call")
+                        messages.extend([
+                            {"role": "assistant", "content": answer},
+                            {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
+                        ])
+                        reply = ask_provider(settings)
+                        answer = reply.text
+                        usage = reply.usage
+                        continue
+                if not tool_requests:
+                    turn_open = False
+                    break
+                # ask_user is not a tool that runs on the server: it pauses the
+                # turn and hands the question to the page, which shows the
+                # choices. The pick comes back as a question_answer turn and the
+                # model continues from it, in auto mode as well.
+                question_request = next(
+                    (
+                        item
+                        for item in tool_requests
+                        if TOOL_ALIASES.get(item["name"], item["name"]) == "ask_user"
+                    ),
+                    None,
+                )
+                if question_request is not None:
+                    try:
+                        question = normalize_question_request(question_request.get("arguments"))
+                    except ValueError as exc:
+                        log_event(
+                            "tool.question_invalid",
+                            "Skipped an unreadable ask_user call",
+                            error=str(exc),
+                        )
+                        question = None
+                    tool_requests = [item for item in tool_requests if item is not question_request]
+                    if question is not None:
+                        # The bubble is the question itself; choices render under it.
+                        return {
+                            "answer": redact_command_output(question["question"], request_secrets),
+                            "provider": provider,
+                            "question_request": question,
+                            "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                            "usage": usage,
+                            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                            "model": settings["model"],
+                            "turn_id": turn_id,
+                        }, 200
+                    if not tool_requests:
+                        turn_open = False
+                        break
+                outcome, value = _execute_tool_batch(
+                    tool_requests,
+                    settings,
+                    command_mode,
+                    provider=provider,
+                    model=str(settings["model"]),
+                    usage=usage,
+                    reasoning_parts=reasoning_parts,
+                    request_secrets=request_secrets,
+                    started_at=started_at,
+                    turn_id=turn_id,
+                    round_index=round_index,
+                    emit=emit,
+                )
+                if outcome == "halt":
+                    return value
+                # Append the assistant turn with its native tool_calls, then one
+                # tool result message per call. clean_messages() preserves
+                # tool_calls and tool_call_id so they reach the provider. Signed
+                # replay data (Anthropic thinking blocks, Gemini signed parts)
+                # rides along so the continuation reconstructs the model turn.
+                assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
+                if tool_requests:
+                    assistant_msg["tool_calls"] = [
+                        {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+                        for tc in tool_requests
+                    ]
+                if reply.thinking_blocks:
+                    assistant_msg["thinking_blocks"] = reply.thinking_blocks
+                if reply.signed_parts:
+                    assistant_msg["signed_parts"] = reply.signed_parts
+                messages.extend([assistant_msg] + value)
+                cancelled = stop_for_cancel()
+                if cancelled:
+                    return cancelled
+                reply = ask_provider(settings)
+                answer = reply.text
+                usage = reply.usage
+
+            # The round cap ended the turn while the model still wanted tools.
+            if reply.tool_calls or has_tool_marker(answer):
+                if not reply.tool_calls and turn_open:
+                    # A final text-protocol attempt after the cap: parse and run
+                    # it once so one last valid <tool_call> is not thrown away.
+                    try:
+                        final_requests = parse_tool_requests(answer)
+                    except ValueError:
+                        final_requests = []
+                    if final_requests:
+                        outcome, value = _execute_tool_batch(
+                            final_requests,
+                            settings,
+                            command_mode,
+                            provider=provider,
+                            model=str(settings["model"]),
+                            usage=usage,
+                            reasoning_parts=reasoning_parts,
+                            request_secrets=request_secrets,
+                            started_at=started_at,
+                            turn_id=turn_id,
+                            round_index=AGENT_MAX_ROUNDS + 1,
+                            emit=emit,
+                        )
+                        if outcome == "halt":
+                            return value
+                        assistant_msg = {"role": "assistant", "content": answer}
+                        assistant_msg["tool_calls"] = [
+                            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+                            for tc in final_requests
+                        ]
+                        messages.extend([assistant_msg] + value)
+                        reply = ask_provider(settings)
+                        answer = reply.text
+                        usage = reply.usage
+                if reply.tool_calls:
+                    log_event(
+                        "tool.budget_exhausted",
+                        "Tool-call budget exhausted with calls still pending",
+                        provider=provider,
+                        turn_id=turn_id,
+                        agent_mode=agent_mode,
+                    )
+                    if agent_mode:
+                        # Hand the pending turn back to the page, which resumes
+                        # it through /api/agent/continue. All applied tool effects
+                        # are already in the transcript, so nothing is replayed.
+                        assistant_msg = {"role": "assistant", "content": answer}
+                        assistant_msg["tool_calls"] = [
+                            {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
+                            for tc in reply.tool_calls
+                        ]
+                        if reply.thinking_blocks:
+                            assistant_msg["thinking_blocks"] = reply.thinking_blocks
+                        if reply.signed_parts:
+                            assistant_msg["signed_parts"] = reply.signed_parts
+                        messages = list(messages) + [assistant_msg]
+                        return {
+                            "answer": redact_command_output(answer, request_secrets),
+                            "continue_needed": True,
+                            "turn_id": turn_id,
+                            "messages": messages,
+                            "provider": provider,
+                            "model": settings["model"],
+                            "usage": usage,
+                            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                            "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                            "fallback_used": fallback_used,
+                        }, 202
+                    return {
+                        "error": status_message(language, "tool_budget_exhausted"),
+                        "turn_id": turn_id,
+                    }, 502
+            if has_tool_marker(answer):
+                # Nothing usable came out of the tool protocol in this turn:
+                # never show the raw block (it carries a command and can carry a
+                # key). Text around the block is still delivered; a reply that
+                # was only the unreadable call becomes a clear reason instead.
+                answer = strip_tool_markers(answer)
+                if not answer:
+                    log_event(
+                        "tool.unreadable",
+                        "The final answer was only an unreadable tool_call",
+                        provider=provider,
+                        turn_id=turn_id,
+                    )
+                    return {
+                        "error": status_message(language, "tool_call_unreadable"),
+                        "turn_id": turn_id,
+                    }, 502
+            # A provider can stop before the reply is complete (token budget, a
+            # safety or recitation block). The partial text is still delivered,
+            # but it must never look like a finished answer.
+            finish_reason = str((usage or {}).get("finish_reason") or "").strip()
+            if finish_reason.upper() in CUT_FINISH_REASONS:
+                log_event("chat.reply_cut", "The provider stopped the reply early", provider=provider, reason=finish_reason)
+                answer = f"{answer}\n\n{status_message(language, 'chat_reply_cut', reason=finish_reason)}"
+            duration_ms = round((time.perf_counter() - started_at) * 1000)
+            log_event(
+                "chat.success",
+                "Replied successfully",
+                provider=provider,
+                model=settings["model"],
+                duration_ms=duration_ms,
+                turn_id=turn_id,
+            )
+            # The model can echo a key it was given (a skill that embeds one, for
+            # example), so what reaches the page - and the saved history - is
+            # redacted here as well as in tool output.
+            return {
+                "answer": redact_command_output(answer, request_secrets),
+                "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                "provider": provider,
+                "model": settings["model"],
+                "fallback_used": fallback_used,
+                "duration_ms": duration_ms,
+                "usage": usage,
+                "turn_id": turn_id,
+            }, 200
+        except requests.HTTPError as exc:
+            log_event("provider.error", "The provider answered with an HTTP error", status=exc.response.status_code if exc.response is not None else "unknown")
+            api_key = safe_stored_api_key(provider, settings)
+            if exc.response is not None and exc.response.status_code in {429, 503}:
+                provider_label = PROVIDER_LABELS.get(provider, "The provider")
+                return {
+                    "error": status_message(language, "chat_busy", label=provider_label),
+                    "turn_id": turn_id,
+                }, 503
+            fallback_detail = status_message(language, "chat_provider_error")
+            detail = redact_secrets(exc.response.text if exc.response is not None else fallback_detail, api_key=api_key)[:500]
+            return {
+                "error": status_message(language, "chat_api_failed", detail=detail),
+                "turn_id": turn_id,
+            }, 502
+        except PROVIDER_NETWORK_ERRORS as exc:
+            # requests timeouts and connection failures are OSError subclasses,
+            # so they must be reported here before the generic handler turns
+            # them into "could not process the message".
+            log_event("provider.network_error", "Could not reach the provider", provider=provider, error=str(exc)[:300])
+            status = 504 if isinstance(exc, requests.Timeout) else 502
+            return {
+                "error": status_message(
+                    language,
+                    "chat_network_failed",
+                    label=PROVIDER_LABELS.get(provider, provider),
+                ),
+                "turn_id": turn_id,
+            }, status
+        except ProviderEmptyResponse as exc:
+            log_event("provider.empty_response", "The provider returned no text", provider=provider, reason=exc.finish_reason)
+            return {
+                "error": status_message(
+                    language,
+                    "chat_empty_response",
+                    label=PROVIDER_LABELS.get(provider, provider),
+                    reason=exc.finish_reason or "unknown",
+                ),
+                "turn_id": turn_id,
+            }, 502
+        except (KeyError, IndexError, RuntimeError, ValueError, FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
+            log_event("chat.error", "Could not process the message", error=str(exc), turn_id=turn_id)
+            return {
+                "error": status_message(language, "chat_failed"),
+                "turn_id": turn_id,
+            }, 500
+    finally:
+        _finish_agent_turn(turn_id)
+
+
+def _wants_stream(body: dict[str, Any]) -> bool:
+    return body.get("stream") is True
+
+
+def _stream_agent_response(
+    body: dict[str, Any],
+    continuation: bool = False,
+) -> Response:
+    """Run one turn on a worker thread and stream each tool result as SSE.
+
+    The page reads ``tool_result`` events while the turn runs and the final
+    ``final`` event carries the same payload a non-streaming request returns.
+    """
+    events: "queue.Queue[tuple[str, Any] | None]" = queue.Queue()
+
+    @copy_current_request_context
+    def work() -> None:
+        try:
+            payload, status = _run_agent_turn(
+                body,
+                emit=lambda name, data: events.put((name, data)),
+                continuation=continuation,
+            )
+            events.put(("final", {"payload": payload, "status": status}))
+        except Exception as exc:  # a stream must always end with an event
+            log_event("chat.stream_failed", "The agent stream failed", error=str(exc)[:300])
+            events.put(
+                (
+                    "final",
+                    {
+                        "payload": {
+                            "error": status_message(request_language(), "chat_failed")
+                        },
+                        "status": 500,
+                    },
+                )
+            )
+        finally:
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def generate():
+        while True:
+            item = events.get()
+            if item is None:
+                return
+            name, data = item
+            yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    response = Response(stream_with_context(generate()), mimetype="text/event-stream")
+    response.headers["Cache-Control"] = "no-store"
+    # A reverse proxy must not buffer the stream, or tool results arrive at the
+    # end and streaming has no effect.
+    response.headers["X-Accel-Buffering"] = "no"
+    return response
+
+
+def _json_status(payload: dict[str, Any], status: int) -> Response:
+    """Return one JSON body with an explicit status as a single Response.
+
+    Flask accepts a ``(body, status)`` tuple, but the tests and some callers
+    invoke the view directly and expect a response object with ``status_code``,
+    so the status is set on the response instead.
+    """
+    response = jsonify(payload)
+    response.status_code = status
+    return response
+
+
 @index_bp.post("/api/chat")
 def chat():
     """Answer one chat turn, retrying once with the configured fallback."""
@@ -1755,393 +2584,51 @@ def chat():
     if limited:
         return limited
     body = request.get_json(silent=True) or {}
-    messages = body.get("messages", [])
+    messages = body.get("messages")
     if not messages or not isinstance(messages, list):
-        return jsonify({"error": status_message(request_language(), "chat_message_required")}), 400
+        return _json_status(
+            {"error": status_message(request_language(), "chat_message_required")},
+            400,
+        )
+    if _wants_stream(body):
+        return _stream_agent_response(body)
+    payload, status = _run_agent_turn(body)
+    return _json_status(payload, status)
 
-    provider = "openai"
-    # Bound before the try block: the error handlers below must never raise a
-    # NameError that hides the real cause.
-    settings: dict[str, Any] = {}
-    try:
-        log_event("chat.start", "Started processing a message", message_count=len(messages))
-        settings = load_settings()
-        provider = str(settings.get("provider", "openai")).lower()
-        request_skills = body.get("skills")
-        if isinstance(request_skills, list):
-            # Slash commands can apply a skill to one turn without changing
-            # the skills saved in Settings.
-            available_skills = {item["name"] for item in list_skills()}
-            settings["skills"] = list(dict.fromkeys(
-                name for name in map(str, request_skills) if name in available_skills
-            ))
-        requested_thinking = body.get("thinking_level")
-        if requested_thinking in {"off", "low", "medium", "high"}:
-            settings["thinking_level"] = requested_thinking
-        requested_model = body.get("model")
-        if isinstance(requested_model, str) and requested_model.strip():
-            settings["model"] = requested_model.strip()
-        command_mode = normalize_command_mode(body.get("command_mode", settings.get("command_mode", "manual")))
-        # Native function-calling schemas for the provider. Passed on every
-        # provider call so models that support structured tool calls can use
-        # them instead of the text-based  protocol.
-        tool_schemas = tool_definitions()
-        settings["system_prompt"] = build_system_prompt(settings, messages)
-        provider = str(settings.get("provider", "openai")).lower()
-        # Must run before clean_messages(), which keeps only role and content.
-        messages = prepare_tool_result_turns(messages)
-        messages = clean_messages(messages, settings)
-        unsupported = None
-        if normalize_provider(provider) in {"openai", "hf", "or", "groq"}:
-            unsupported = next(
-                (
-                    item["attachment"]
-                    for item in messages
-                    if isinstance(item.get("attachment"), dict)
-                    and not str(item["attachment"].get("mime_type") or "").startswith("image/")
-                ),
-                None,
-            )
-        if unsupported:
-            # An OpenAI-compatible payload only maps images, so say the file
-            # cannot be sent instead of quietly dropping it from the prompt.
-            return jsonify({
-                "error": status_message(
-                    normalize_language(body.get("lang")),
-                    "attachment_unsupported",
-                    name=unsupported.get("name", ""),
-                    mime=unsupported.get("mime_type", ""),
-                )
-            }), 400
-        started_at = time.perf_counter()
-        fallback_used = None
-        # Capture secret values once before any provider call so the same
-        # snapshot redacts reasoning, tool output, and the final answer.
-        request_secrets = secret_values()
-        # Every provider call in this turn contributes its thinking text, so a
-        # tool round-trip shows the whole reasoning instead of only the last one.
-        reasoning_parts: list[str] = []
 
-        def ask_provider(active_settings: dict[str, Any]) -> ProviderReply:
-            reply = call_provider_reply(messages, active_settings, tools=tool_schemas)
-            if reply.reasoning:
-                reasoning_parts.append(reply.reasoning)
-            return reply
+@index_bp.post("/api/agent/continue")
+def agent_continue():
+    """Resume an agent turn whose tool-call budget ran out.
 
-        try:
-            reply = ask_provider(settings)
-            answer = reply.text
-            usage = reply.usage
-        except requests.HTTPError as primary_error:
-            fallback_provider = normalize_provider(settings.get("fallback_provider"))
-            fallback_model = str(settings.get("fallback_model") or "").strip()
-            primary_provider = normalize_provider(settings.get("provider"))
-            status_code = primary_error.response.status_code if primary_error.response is not None else None
-            same_target = fallback_provider == primary_provider and fallback_model == settings["model"]
-            can_fallback = (
-                bool(settings.get("fallback_enabled"))
-                and fallback_model
-                and not same_target
-                and status_code in {400, 404, 429, 500, 502, 503, 504}
-            )
-            if not can_fallback:
-                raise
-            if fallback_provider != primary_provider:
-                settings["base_url"] = ""
-            settings["provider"] = fallback_provider
-            settings["model"] = fallback_model
-            # Update the provider variable so the final response reports the correct provider.
-            provider = fallback_provider
-            reply = ask_provider(settings)
-            answer = reply.text
-            usage = reply.usage
-            fallback_used = fallback_model
-        repaired = False
-        for _ in range(AGENT_MAX_ROUNDS):
-            # Native function calls come from reply.tool_calls (set by the
-            # provider). If the provider doesn't support structured tool calls,
-            # tool_calls is None and we fall through to the text-based
-            #  parsing below for backward compatibility.
-            tool_requests = reply.tool_calls or []
-            if not tool_requests and has_tool_marker(answer):
-                # Text-based protocol fallback: a model that doesn't support
-                # native function calling may still emit  blocks.
-                # Parse whenever no native calls are present (even after a
-                # repair) so valid text calls in a repair reply still run;
-                # ``repaired`` only limits issuing another repair request.
-                try:
-                    tool_requests = parse_tool_requests(answer)
-                except ValueError as exc:
-                    log_event("tool.parse_failed", "Skipped an unreadable tool_call", error=str(exc))
-                    tool_requests = []
-                if not tool_requests and not repaired:
-                    repaired = True
-                    log_event("tool.repair_requested", "Asked the model to resend an unreadable tool_call")
-                    messages.extend([
-                        {"role": "assistant", "content": answer},
-                        {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
-                    ])
-                    reply = ask_provider(settings)
-                    answer = reply.text
-                    usage = reply.usage
-                    continue
-            if not tool_requests:
-                break
-            # ask_user is not a tool that runs on the server: it pauses the
-            # turn and hands the question to the page, which shows the choices.
-            # The user's pick comes back as a question_answer turn and the model
-            # continues from it, in auto mode as well.
-            question_request = next(
-                (
-                    item
-                    for item in tool_requests
-                    if TOOL_ALIASES.get(item["name"], item["name"]) == "ask_user"
-                ),
-                None,
-            )
-            if question_request is not None:
-                try:
-                    question = normalize_question_request(question_request.get("arguments"))
-                except ValueError as exc:
-                    log_event(
-                        "tool.question_invalid",
-                        "Skipped an unreadable ask_user call",
-                        error=str(exc),
-                    )
-                    question = None
-                tool_requests = [item for item in tool_requests if item is not question_request]
-                if question is not None:
-                    # The bubble is the question itself; the choices render under it.
-                    return jsonify({
-                        "answer": redact_command_output(question["question"], request_secrets),
-                        "provider": provider,
-                        "question_request": question,
-                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                        "usage": usage,
-                        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                        "model": settings["model"],
-                    })
-                if not tool_requests:
-                    break
-            gated_call = _gated_tool_call(tool_requests, settings, command_mode)
-            if gated_call is not None:
-                return _approval_response(
-                    gated_call,
-                    provider=provider,
-                    model=settings["model"],
-                    usage=usage,
-                    reasoning_parts=reasoning_parts,
-                    request_secrets=request_secrets,
-                    started_at=started_at,
-                )
-            # Every tool call needs a non-empty id, unique within the turn, so
-            # the assistant tool_calls entry and its tool result match. The
-            # text-protocol path produces calls without an id; keep any id the
-            # provider already set.
-            used_ids = {str(tc.get("id")) for tc in tool_requests if tc.get("id")}
-            id_counter = 0
-            for tool_request in tool_requests:
-                if not tool_request.get("id"):
-                    new_id = f"call_{id_counter}"
-                    while new_id in used_ids:
-                        id_counter += 1
-                        new_id = f"call_{id_counter}"
-                    tool_request["id"] = new_id
-                    used_ids.add(new_id)
-                    id_counter += 1
-            # Tool calls in the same turn are executed sequentially to preserve
-            # input order for calls that read or modify shared state. This ensures
-            # later dependent calls cannot complete before earlier ones.
-            # A gated call returned above, so auto mode is the only mode that
-            # reaches this point with approval to run the batch.
-            approved = command_mode == "auto"
-            results: list[Any] = []
-            for tool_request in tool_requests:
-                try:
-                    result = run_local_tool(
-                        tool_request["name"],
-                        tool_request["arguments"],
-                        approved=approved,
-                    )
-                except Exception as exc:
-                    result = tool_error(tool_request["name"], str(exc))
-                    log_event(
-                        "tool.failed",
-                        f"Tool {tool_request['name']} failed",
-                        tool=tool_request["name"],
-                        error=str(exc)[:300],
-                    )
-                results.append(result)
-            # Append the assistant turn with its native tool_calls, then one
-            # tool result message per call. clean_messages() preserves
-            # tool_calls and tool_call_id so they reach the provider. Signed
-            # replay data (Anthropic thinking blocks, Gemini signed parts) rides
-            # along so the continuation reconstructs the original model turn.
-            assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
-            if tool_requests:
-                assistant_msg["tool_calls"] = [
-                    {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                    for tc in tool_requests
-                ]
-            if reply.thinking_blocks:
-                assistant_msg["thinking_blocks"] = reply.thinking_blocks
-            if reply.signed_parts:
-                assistant_msg["signed_parts"] = reply.signed_parts
-            tool_result_msgs = []
-            for tc, result in zip(tool_requests, results):
-                tool_result_msgs.append({
-                    "role": "tool",
-                    "tool_call_id": tc.get("id", ""),
-                    "tool_call_name": tc["name"],
-                    "content": json.dumps(result, ensure_ascii=False),
-                })
-            messages.extend([assistant_msg] + tool_result_msgs)
-            reply = ask_provider(settings)
-            answer = reply.text
-            usage = reply.usage
-        # If we exhausted rounds but the final response has text-based tool calls
-        # (no native tool_calls), try to parse and execute them once as a final attempt.
-        if not reply.tool_calls and has_tool_marker(answer):
-            try:
-                final_tool_requests = parse_tool_requests(answer)
-            except ValueError:
-                final_tool_requests = []
-            if final_tool_requests:
-                # The round cap is not an approval: a call that still needs one
-                # is handed back as a card instead of being dispatched here.
-                gated_call = _gated_tool_call(final_tool_requests, settings, command_mode)
-                if gated_call is not None:
-                    return _approval_response(
-                        gated_call,
-                        provider=provider,
-                        model=settings["model"],
-                        usage=usage,
-                        reasoning_parts=reasoning_parts,
-                        request_secrets=request_secrets,
-                        started_at=started_at,
-                    )
-                approved = command_mode == "auto"
-                final_results: list[Any] = []
-                for tool_request in final_tool_requests:
-                    try:
-                        result = run_local_tool(
-                            tool_request["name"],
-                            tool_request["arguments"],
-                            approved=approved,
-                        )
-                    except Exception as exc:
-                        result = tool_error(tool_request["name"], str(exc))
-                        log_event(
-                            "tool.failed",
-                            f"Tool {tool_request['name']} failed",
-                            tool=tool_request["name"],
-                            error=str(exc)[:300],
-                        )
-                    final_results.append(result)
-                # Append results to messages and get final response
-                assistant_msg: dict[str, Any] = {"role": "assistant", "content": answer}
-                if final_tool_requests:
-                    used_ids = {str(tc.get("id")) for tc in final_tool_requests if tc.get("id")}
-                    id_counter = 0
-                    for tool_request in final_tool_requests:
-                        if not tool_request.get("id"):
-                            new_id = f"call_{id_counter}"
-                            while new_id in used_ids:
-                                id_counter += 1
-                                new_id = f"call_{id_counter}"
-                            tool_request["id"] = new_id
-                            used_ids.add(new_id)
-                            id_counter += 1
-                    assistant_msg["tool_calls"] = [
-                        {"id": tc.get("id", ""), "name": tc["name"], "arguments": tc["arguments"]}
-                        for tc in final_tool_requests
-                    ]
-                tool_result_msgs = []
-                for tc, result in zip(final_tool_requests, final_results):
-                    tool_result_msgs.append({
-                        "role": "tool",
-                        "tool_call_id": tc.get("id", ""),
-                        "tool_call_name": tc["name"],
-                        "content": json.dumps(result, ensure_ascii=False),
-                    })
-                messages.extend([assistant_msg] + tool_result_msgs)
-                # Get final response from provider
-                reply = ask_provider(settings)
-                answer = reply.text
-                usage = reply.usage
-        if reply.tool_calls:
-            # Native calls are still pending: the round cap ended the turn, or
-            # this last text-protocol attempt was answered with native calls.
-            # Tool effects already applied are kept (never replayed), but the
-            # turn is not complete, so the reply text is not a finished answer.
-            log_event(
-                "tool.budget_exhausted",
-                "Tool-call budget exhausted with calls still pending",
-                provider=provider,
-            )
-            return jsonify({"error": status_message(request_language(), "tool_budget_exhausted")}), 502
-        if has_tool_marker(answer):
-            # Nothing usable came out of the tool protocol in this turn: never
-            # show the raw block (it carries a command and can carry a key).
-            # Text around the block is still delivered; a reply that was only
-            # the unreadable call becomes a clear reason instead.
-            answer = strip_tool_markers(answer)
-            if not answer:
-                log_event("tool.unreadable", "The final answer was only an unreadable tool_call", provider=provider)
-                return jsonify({"error": status_message(request_language(), "tool_call_unreadable")}), 502
-        # A provider can stop before the reply is complete (token budget, a
-        # safety or recitation block). The partial text is still delivered, but
-        # it must never look like a finished answer.
-        finish_reason = str((usage or {}).get("finish_reason") or "").strip()
-        if finish_reason.upper() in CUT_FINISH_REASONS:
-            log_event("chat.reply_cut", "The provider stopped the reply early", provider=provider, reason=finish_reason)
-            answer = f"{answer}\n\n{status_message(request_language(), 'chat_reply_cut', reason=finish_reason)}"
-        duration_ms = round((time.perf_counter() - started_at) * 1000)
-        log_event("chat.success", "Replied successfully", provider=provider, model=settings["model"], duration_ms=duration_ms)
-        # The model can echo a key it was given (a skill that embeds one, for
-        # example), so what reaches the page - and the saved history - is
-        # redacted here as well as in tool output.
+    The page posts the transcript back (it owns the history), so the server never
+    needs a saved checkpoint and a continuation cannot overwrite a conversation
+    the client is still editing.
+    """
+    limited = rate_limit_response("chat")
+    if limited:
+        return limited
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body.get("messages"), list) or not body.get("messages"):
+        return _json_status(
+            {"error": status_message(request_language(), "agent_continue_invalid")},
+            400,
+        )
+    if _wants_stream(body):
+        return _stream_agent_response(body, continuation=True)
+    payload, status = _run_agent_turn(body, continuation=True)
+    return _json_status(payload, status)
+
+
+@index_bp.post("/api/agent/cancel")
+def agent_cancel():
+    """Ask a running agent turn to stop at its next checkpoint."""
+    body = request.get_json(silent=True) or {}
+    turn_id = str(body.get("turn_id") or "").strip()[:100]
+    if not turn_id:
         return jsonify({
-            "answer": redact_command_output(answer, request_secrets),
-            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-            "provider": provider,
-            "model": settings["model"],
-            "fallback_used": fallback_used,
-            "duration_ms": duration_ms,
-            "usage": usage,
-        })
-    except requests.HTTPError as exc:
-        log_event("provider.error", "The provider answered with an HTTP error", status=exc.response.status_code if exc.response is not None else "unknown")
-        api_key = safe_stored_api_key(provider, settings)
-        if exc.response is not None and exc.response.status_code in {429, 503}:
-            provider_label = PROVIDER_LABELS.get(provider, "The provider")
-            return jsonify({"error": status_message(request_language(), "chat_busy", label=provider_label)}), 503
-        fallback_detail = status_message(request_language(), "chat_provider_error")
-        detail = redact_secrets(exc.response.text if exc.response is not None else fallback_detail, api_key=api_key)[:500]
-        return jsonify({"error": status_message(request_language(), "chat_api_failed", detail=detail)}), 502
-    except PROVIDER_NETWORK_ERRORS as exc:
-        # requests timeouts and connection failures are OSError subclasses, so
-        # they must be reported here before the generic handler turns them into
-        # "could not process the message": the provider or the network failed.
-        log_event("provider.network_error", "Could not reach the provider", provider=provider, error=str(exc)[:300])
-        status = 504 if isinstance(exc, requests.Timeout) else 502
-        return jsonify({
-            "error": status_message(
-                request_language(),
-                "chat_network_failed",
-                label=PROVIDER_LABELS.get(provider, provider),
-            )
-        }), status
-    except ProviderEmptyResponse as exc:
-        log_event("provider.empty_response", "The provider returned no text", provider=provider, reason=exc.finish_reason)
-        return jsonify({
-            "error": status_message(
-                request_language(),
-                "chat_empty_response",
-                label=PROVIDER_LABELS.get(provider, provider),
-                reason=exc.finish_reason or "unknown",
-            )
-        }), 502
-    except (KeyError, IndexError, RuntimeError, ValueError, FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
-        log_event("chat.error", "Could not process the message", error=str(exc))
-        return jsonify({"error": status_message(request_language(), "chat_failed")}), 500
+            "ok": False,
+            "error": status_message(request_language(), "agent_turn_required"),
+        }), 400
+    _cancel_agent_turn(turn_id)
+    log_event("agent.cancel_requested", "Cancel requested for an agent turn", turn_id=turn_id)
+    return jsonify({"ok": True, "turn_id": turn_id, "cancelled": True})

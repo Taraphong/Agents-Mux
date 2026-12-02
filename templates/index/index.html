@@ -496,6 +496,18 @@
                       </div>
                     </span>
                     <button
+                      class="send-round stop-round"
+                      id="chat-stop"
+                      type="button"
+                      title="หยุด"
+                      aria-label="หยุด"
+                      data-i18n-title="chat.stop"
+                      data-i18n-aria-label="chat.stop"
+                      hidden
+                    >
+                      ■
+                    </button>
+                    <button
                       class="send-round"
                       id="send"
                       type="submit"
@@ -1098,6 +1110,27 @@
                       ตั้งรายเครื่องมือ: “ถามทุกครั้ง” บังคับถามแม้อยู่ในโหมดอัตโนมัติ,
                       “ไม่ต้องถาม” ข้ามการอนุมัติแม้อยู่ในโหมดถาม, และ “ตามโหมด”
                       ใช้กฎของโหมดที่เลือก
+                    </p>
+                    <label
+                      ><span data-i18n="settings.agentMode"
+                        >โหมด Agent</span
+                      ><input type="checkbox" id="agent_mode" /></label
+                    >
+                    <p class="hint" data-i18n="settings.agentModeHint">
+                      ให้ Agent ทำงานหลายรอบต่อเนื่องและแสดงผลเครื่องมือแบบสด
+                    </p>
+                    <label
+                      ><span data-i18n="settings.agentToolTimeout"
+                        >เวลาจำกัดของเครื่องมือ (วินาที)</span
+                      ><input
+                        id="agent_tool_timeout"
+                        type="number"
+                        min="5"
+                        max="600"
+                        step="5"
+                    /></label>
+                    <p class="hint" data-i18n="settings.agentToolTimeoutHint">
+                      ค่าเริ่มต้นของทุกเครื่องมือ — ตั้งแยกต่อเครื่องมือได้ในรายการด้านบน
                     </p>
                     <div class="grid" id="tool-approvals-list"></div>
                   </div>
