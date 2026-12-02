@@ -7,12 +7,12 @@ saved history is never rewritten. A turn can also be cancelled between tool
 calls, and every tool call runs under a deadline.
 """
 
+import threading
 import time
-
-import pytest
+from pathlib import Path
 
 from core.providers import ProviderReply
-from core.tools import _run_with_deadline, tool_timeout_seconds
+from core.tools import tool_timeout_seconds
 
 
 def chat_settings() -> dict:
@@ -81,8 +81,12 @@ def test_agent_mode_hands_back_a_continuation(engine, monkeypatch):
     # Every bounded round ran, and the returned transcript ends with the
     # assistant turn whose calls the page will continue.
     assert len(calls) == 6
-    assert body["messages"][-1]["role"] == "assistant"
-    assert body["messages"][-1]["tool_calls"][0]["name"] == "read_file"
+    assert body["new_messages"][-1]["role"] == "assistant"
+    assert body["new_messages"][-1]["tool_calls"][0]["name"] == "read_file"
+    # Only this turn's messages come back: the page owns the rest, so an
+    # attachment's base64 is never echoed.
+    assert "attachment" not in body["new_messages"]
+    assert "messages" not in body
 
 
 def test_without_agent_mode_the_budget_still_fails(engine, monkeypatch):
@@ -235,6 +239,31 @@ def test_per_tool_timeout_overrides_the_default():
     ) == 600
 
 
-def test_a_tool_that_passes_the_deadline_raises():
-    with pytest.raises(TimeoutError):
-        _run_with_deadline(lambda _arguments, _approved: time.sleep(0.5), {}, False, 0.05, "slow")
+def test_the_command_deadline_kills_the_process_group(monkeypatch):
+    from core.tools import TOOL_DEADLINE, run_shell_process
+
+    token = TOOL_DEADLINE.set(time.monotonic() + 1)
+    started = time.monotonic()
+    try:
+        _code, _out, _err, timed_out, _cut, _duration, _secrets = run_shell_process(
+            "sleep 5", Path.cwd()
+        )
+    finally:
+        TOOL_DEADLINE.reset(token)
+
+    assert timed_out is True
+    assert time.monotonic() - started < 4
+
+
+def test_a_cancelled_command_is_killed_before_its_deadline(monkeypatch):
+    import core.tools as tools
+
+    cancelled = {"value": False}
+    monkeypatch.setattr(tools, "tool_cancel_requested", lambda: cancelled["value"])
+    threading.Timer(0.2, lambda: cancelled.__setitem__("value", True)).start()
+    started = time.monotonic()
+    _code, _out, _err, _timed_out, _cut, _duration, _secrets = tools.run_shell_process(
+        "sleep 5", Path.cwd()
+    )
+
+    assert time.monotonic() - started < 3

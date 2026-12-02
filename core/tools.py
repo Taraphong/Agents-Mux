@@ -72,12 +72,30 @@ from core.skills import read_skill, save_skill, skill_path
 
 PENDING_TOOL_REQUESTS: dict[str, dict[str, Any]] = {}
 PENDING_APPROVAL_LOCK = threading.Lock()
-# Absolute monotonic deadline for the tool call running in this context. A tool
-# that starts a child process (run_command) reads it so the process group can be
-# killed at the same instant the caller gives up on the call.
+# Absolute monotonic deadline for the tool call running in this context. Only
+# run_command consumes it: it owns a child process group that can actually be
+# killed. Other tools are short local reads and writes, so they run directly on
+# the caller's thread with no wrapper and no abandoned worker.
 TOOL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
     "tool_deadline", default=None
 )
+# Cooperative cancellation for the current tool call. The chat route sets it to
+# the turn's cancel check, and run_command polls it so Stop kills a running
+# command instead of waiting for the deadline.
+TOOL_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar(
+    "tool_cancel", default=None
+)
+
+
+def tool_cancel_requested() -> bool:
+    """Whether the running tool call was asked to stop."""
+    check = TOOL_CANCEL.get()
+    if check is None:
+        return False
+    try:
+        return bool(check())
+    except Exception:
+        return False
 
 
 @dataclass
@@ -1057,16 +1075,13 @@ def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False,
         effective_approval_required = False
     if effective_approval_required and not approved:
         raise PermissionError(f"{name} needs approval first")
-    timeout = tool_timeout_seconds(name, settings)
-    deadline = time.monotonic() + timeout if timeout else None
-    token = TOOL_DEADLINE.set(deadline)
+    # Only run_command has a killable deadline (its own process group); every
+    # other tool runs directly so no worker thread is left behind after a
+    # timeout, and no tool can still write after the turn moved on.
+    timeout = tool_timeout_seconds(name, settings) if name == "run_command" else None
+    token = TOOL_DEADLINE.set(time.monotonic() + timeout if timeout else None)
     try:
-        if deadline is None:
-            result = spec.handler(arguments, approved)
-        else:
-            result = _run_with_deadline(spec.handler, arguments, approved, timeout, name)
-    except TimeoutError:
-        raise
+        result = spec.handler(arguments, approved)
     except Exception as exc:
         log_event("tool.failed", f"Tool {name} failed", tool=name, error=str(exc)[:300])
         raise
@@ -1082,49 +1097,6 @@ def tool_timeout_seconds(name: str, settings: dict[str, Any]) -> int:
     if isinstance(overrides, dict) and name in overrides:
         return normalize_tool_timeout(overrides[name])
     return normalize_tool_timeout(settings.get("agent_tool_timeout"))
-
-
-def _run_with_deadline(
-    handler: Callable[[dict[str, Any], bool], dict[str, Any]],
-    arguments: dict[str, Any],
-    approved: bool,
-    timeout: int,
-    name: str,
-) -> dict[str, Any]:
-    """Run one tool on a worker thread and stop waiting at the deadline.
-
-    Python cannot kill a thread, so the call itself is bounded where it can be:
-    run_command passes the deadline to run_shell_process(), which kills its whole
-    process group. Every other tool is a short local read/write, so abandoning
-    the thread at the deadline is enough to keep one stuck call from holding the
-    whole chat turn. The context is copied so TOOL_DEADLINE is visible there.
-    """
-    outcome: dict[str, Any] = {}
-    finished = threading.Event()
-    context = contextvars.copy_context()
-
-    def target() -> None:
-        try:
-            outcome["result"] = handler(arguments, approved)
-        except BaseException as exc:  # re-raised on the calling thread below
-            outcome["error"] = exc
-        finally:
-            finished.set()
-
-    worker = threading.Thread(target=context.run, args=(target,), daemon=True)
-    worker.start()
-    if not finished.wait(timeout):
-        log_event(
-            "tool.timeout",
-            f"{name} exceeded its deadline",
-            tool=name,
-            timeout_seconds=timeout,
-        )
-        raise TimeoutError(f"{name} exceeded its {timeout} second limit")
-    error = outcome.get("error")
-    if isinstance(error, BaseException):
-        raise error
-    return outcome.get("result") or tool_ok(name)
 
 
 def command_shell() -> str:
@@ -1257,12 +1229,25 @@ def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, boo
         if tool_deadline is not None:
             timeout_seconds = max(1.0, min(timeout_seconds, tool_deadline - time.monotonic()))
         deadline = time.monotonic() + timeout_seconds
-        try:
-            process.wait(timeout=timeout_seconds)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            kill_process_group(pgid)
-            process.wait()
+        # Poll instead of one long wait so a cancelled turn can kill the group
+        # immediately; the shell itself gets no chance to ignore the stop.
+        while True:
+            if tool_cancel_requested():
+                log_event("tool.cancelled", "Killed a running command on cancel", tool="run_command", pgid=pgid)
+                kill_process_group(pgid)
+                process.wait()
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                kill_process_group(pgid)
+                process.wait()
+                break
+            try:
+                process.wait(timeout=min(0.1, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
         # A shell that exits still leaves `cmd &` jobs running in the group, and
         # they keep the capture files open. They get the same deadline, then the
         # group is killed so nothing outlives the timeout.

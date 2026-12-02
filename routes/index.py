@@ -108,6 +108,7 @@ from core.tls import (
     update_env_file,
 )
 from core.tools import (
+    TOOL_CANCEL,
     approval_required_tools,
     consume_tool_approval,
     has_tool_marker,
@@ -1905,6 +1906,8 @@ def _execute_tool_batch(
                 409,
             )
         call_started = time.perf_counter()
+        # run_command polls this so Stop kills the child group immediately.
+        cancel_token = TOOL_CANCEL.set(lambda: _agent_turn_cancelled(turn_id))
         try:
             result = run_local_tool(
                 tool_request["name"],
@@ -1919,6 +1922,16 @@ def _execute_tool_batch(
                 tool=tool_request["name"],
                 error=str(exc)[:300],
             )
+        finally:
+            TOOL_CANCEL.reset(cancel_token)
+        if _agent_turn_cancelled(turn_id):
+            log_event(
+                "agent.cancelled",
+                "Stopped after a tool call was cancelled",
+                turn_id=turn_id,
+                tool=tool_request["name"],
+            )
+            return "halt", (_cancelled_agent_payload(turn_id, request_language()), 409)
         duration_ms = round((time.perf_counter() - call_started) * 1000)
         log_event(
             "tool.call",
@@ -2126,6 +2139,10 @@ def _run_agent_turn(
                 # content for a normal turn.
                 messages = prepare_tool_result_turns(messages)
             messages = clean_messages(messages, settings)
+            # Messages added from here on are what a continuation sends back:
+            # the page already owns the earlier transcript (including any
+            # attachment bytes), so echoing the whole thing would duplicate them.
+            turn_start = len(messages)
             unsupported = None
             if normalize_provider(provider) in {"openai", "hf", "or", "groq"}:
                 unsupported = next(
@@ -2138,8 +2155,6 @@ def _run_agent_turn(
                     None,
                 )
             if unsupported:
-                # An OpenAI-compatible payload only maps images, so say the file
-                # cannot be sent instead of quietly dropping it from the prompt.
                 return {
                     "error": status_message(
                         normalize_language(body.get("lang")),
@@ -2399,7 +2414,10 @@ def _run_agent_turn(
                             "answer": redact_command_output(answer, request_secrets),
                             "continue_needed": True,
                             "turn_id": turn_id,
-                            "messages": messages,
+                            # Only this turn's new turns: the page appends them to
+                            # its own transcript, so attachment bytes are never
+                            # echoed back and the payload stays small.
+                            "new_messages": messages[turn_start:],
                             "provider": provider,
                             "model": settings["model"],
                             "usage": usage,
