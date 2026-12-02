@@ -133,10 +133,15 @@ def _bounded_number(value: Any, low: float, high: float, fallback: float) -> flo
 
 
 def _bounded_int(value: Any, low: int, high: int, fallback: int) -> int:
-    """Clamp an integer setting into its accepted range, falling back when unusable."""
+    """Clamp an integer setting into its accepted range, falling back when unusable.
+
+    OverflowError is part of "unusable": a JSON value such as ``1e400`` parses
+    as infinity, and ``int(float("inf"))`` raises instead of returning a number,
+    which would otherwise turn a whole settings save into a 500.
+    """
     try:
         number = int(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return int(fallback)
     return max(low, min(high, number))
 
