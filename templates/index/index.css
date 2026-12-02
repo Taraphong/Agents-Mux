@@ -5757,9 +5757,10 @@ body.light-theme .user {
   gap: 8px;
   min-width: 0;
 }
-/* Temporary chat: a header icon with a dashed outline, shown only on the chat
-   page, plus a badge while it is the active conversation. The id is needed to
-   beat `body.light-theme .header-icon`'s radius. */
+/* Temporary chat: a header icon with a dashed outline. Pressed while the mode
+   is on: the icon gains its slash and the button the same filled look as a
+   hovered header icon. The id is needed to beat
+   `body.light-theme .header-icon`'s radius. */
 #temporary-chat {
   border: 1px dashed currentColor;
   border-radius: 999px;
@@ -5782,24 +5783,6 @@ body.light-theme .user {
 body.light-theme #temporary-chat[aria-pressed="true"] {
   color: #172033;
   background: #e9edf5;
-}
-.temporary-badge {
-  flex: 0 0 auto;
-  padding: 2px 9px;
-  border: 1px dashed currentColor;
-  border-radius: 999px;
-  color: var(--muted, #94a3b8);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
-/* Phones cannot fit the page title, the badge and three header icons at once;
-   while the badge is shown the title steps aside, so neither is cut short. */
-@media (max-width: 380px) {
-  .header-title:has(.temporary-badge:not([hidden])) #page-title {
-    display: none;
-  }
 }
 
 body.lg-capable :is(.card, .schedule-item, .log-row, .new-chat):hover {
