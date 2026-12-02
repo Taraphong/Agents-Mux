@@ -556,6 +556,7 @@ const I18N = {
     "usage.summary": "ใช้เวลา {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "อนุมัติใช้ {name}",
+    "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
     "tool.settingsChangeLabel": "การตั้งค่าที่จะเปลี่ยน:",
     "tool.working": "กำลังทำงาน...",
@@ -1363,6 +1364,7 @@ const I18N = {
     "usage.summary": "Took {duration} · {tokens}",
     "usage.tokens": "{count} tokens",
     "tool.approve": "Approve {name}",
+    "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
     "tool.settingsChangeLabel": "Settings to change:",
     "tool.working": "Working...",
@@ -2980,6 +2982,18 @@ function renderMessageAttachment(attachment) {
   }
   return card;
 }
+function messageDisplayText(role, content) {
+  // The approval marker is stored exactly as the server wrote it, because the
+  // server compares that text to tell which turns must never be replayed to the
+  // model. The page shows it in the reader's language instead of the raw
+  // English marker, so a Thai chat does not switch language mid-bubble.
+  const marker = String(
+    (document.body && document.body.dataset.approvalPlaceholder) || "",
+  ).trim();
+  const value = String(content ?? "");
+  if (role !== "assistant" || !marker || value.trim() !== marker) return value;
+  return t("tool.approvalPlaceholder");
+}
 function addMessage(role, content, meta = null, messageIndex = null) {
   // A reply from another model is a boundary in the conversation: mark it once
   // so a new model is never mistaken for the previous one. An approval prompt
@@ -2994,7 +3008,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   el.className = `message ${role}`;
   const text = document.createElement("div");
   text.className = "message-text";
-  text.textContent = content;
+  text.textContent = messageDisplayText(role, content);
   if (role === "user" && meta?.tool_result) {
     // An approved tool result is context for the model, not a prompt the user
     // typed: show a short card instead of a wall of JSON.
