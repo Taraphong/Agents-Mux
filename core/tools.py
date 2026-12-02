@@ -629,19 +629,23 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
         if timed_out:
             returncode = 124
         secrets_found = secret_values(launch_secrets)
-        result = tool_ok(
-            "run_command",
-            command=redact_command_output(command, secrets_found),
-            returncode=returncode,
-            stdout=redact_command_output(stdout, secrets_found),
-            stderr=redact_command_output(stderr, secrets_found),
-            timed_out=timed_out,
-            truncated=truncated,
-            duration_ms=duration_ms,
-            scope="machine",
-        )
+        ok = returncode == 0 and not timed_out
+        result: dict[str, Any] = {
+            "tool": "run_command",
+            "ok": ok,
+            "command": redact_command_output(command, secrets_found),
+            "returncode": returncode,
+            "stdout": redact_command_output(stdout, secrets_found),
+            "stderr": redact_command_output(stderr, secrets_found),
+            "timed_out": timed_out,
+            "truncated": truncated,
+            "duration_ms": duration_ms,
+            "scope": "machine",
+        }
+        if not ok:
+            result["error"] = f"Command exited with code {returncode}" + (" (timed out)" if timed_out else "")
         log_event(
-            "tool.success" if returncode == 0 else "tool.failed",
+            "tool.success" if ok else "tool.failed",
             f"Command finished ({returncode})",
             tool="run_command",
             command=redact_command_output(command, secrets_found)[:300],
@@ -668,18 +672,22 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
         stdout, stderr = captured_text(exc.stdout), captured_text(exc.stderr)
     stdout, stdout_cut = tail_text(stdout)
     stderr, stderr_cut = tail_text(stderr)
-    result = tool_ok(
-        "run_command",
-        command=redact_command_output(command, secrets_found),
-        returncode=returncode,
-        stdout=redact_command_output(stdout, secrets_found),
-        stderr=redact_command_output(stderr, secrets_found),
-        timed_out=timed_out,
-        truncated=stdout_cut or stderr_cut,
-        scope="project",
-    )
+    ok = returncode == 0 and not timed_out
+    result: dict[str, Any] = {
+        "tool": "run_command",
+        "ok": ok,
+        "command": redact_command_output(command, secrets_found),
+        "returncode": returncode,
+        "stdout": redact_command_output(stdout, secrets_found),
+        "stderr": redact_command_output(stderr, secrets_found),
+        "timed_out": timed_out,
+        "truncated": stdout_cut or stderr_cut,
+        "scope": "project",
+    }
+    if not ok:
+        result["error"] = f"Command exited with code {returncode}" + (" (timed out)" if timed_out else "")
     log_event(
-        "tool.success" if returncode == 0 else "tool.failed",
+        "tool.success" if ok else "tool.failed",
         f"Command finished ({returncode})",
         tool="run_command",
         command=redact_command_output(command, secrets_found)[:300],
@@ -971,11 +979,14 @@ def consume_tool_approval(approval_id: Any, name: str, arguments: dict[str, Any]
     return True
 
 
-def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False) -> dict[str, Any]:
+def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False, settings: dict[str, Any] | None = None) -> dict[str, Any]:
     """Execute one local tool call after checking approvals and arguments.
 
     Dispatches through :data:`TOOL_REGISTRY` instead of a long if/elif chain.
     Each registered tool spec carries its own handler and approval requirement.
+    The effective approval requirement respects per-tool policies from settings:
+    "always" requires approval, "never" skips approval, "default" follows the
+    tool's static declaration.
     """
     requested_name = name
     name = TOOL_ALIASES.get(name, name)
@@ -985,7 +996,17 @@ def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False)
     if spec is None:
         raise ValueError("Unknown tool")
     log_event("tool.start", f"Starting {name}", tool=name, approved=approved)
-    if spec.approval_required and not approved:
+    # Determine effective approval requirement from settings policies.
+    if settings is None:
+        settings = load_settings()
+    policies = settings.get("tool_approval_policies", {}) or {}
+    policy = policies.get(name, "default")
+    effective_approval_required = spec.approval_required
+    if policy == "always":
+        effective_approval_required = True
+    elif policy == "never":
+        effective_approval_required = False
+    if effective_approval_required and not approved:
         raise PermissionError(f"{name} needs approval first")
     try:
         result = spec.handler(arguments, approved)

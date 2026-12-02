@@ -91,12 +91,16 @@ LOCKED_ENDPOINT_KEYS = {"base_url"}
 # The switches that widen the agent's own permissions: whether a tool needs an
 # approval at all, and who may talk to the Discord bot (an empty allowlist means
 # "no restriction", so it cannot be an agent-writable value either).
+# tool_approval_policies is included here so the AI cannot change its own
+# approval gates, but it remains in ALLOWED_SETTING_KEYS so the Settings page
+# can still write it.
 LOCKED_PERMISSION_KEYS = {
     "machine_access",
     "command_mode",
     "discord_enabled",
     "discord_allowed_users",
     "discord_allowed_channels",
+    "tool_approval_policies",
 }
 LOCKED_AGENT_KEYS = SECRET_SETTING_KEYS | LOCKED_ENDPOINT_KEYS | LOCKED_PERMISSION_KEYS
 # The identity and behaviour fields the AI may change about itself.
@@ -243,6 +247,26 @@ def apply_settings_payload(
     current["max_tokens"] = _bounded_int(
         current.get("max_tokens"), 1, 200_000, DEFAULT_SETTINGS["max_tokens"]
     )
+    # Validate agent_max_rounds: must be an integer between 1 and 50.
+    current["agent_max_rounds"] = _bounded_int(
+        current.get("agent_max_rounds"), 1, 50, DEFAULT_SETTINGS["agent_max_rounds"]
+    )
+    # Validate agent_tool_timeout: must be an integer between 1 and 300 seconds.
+    current["agent_tool_timeout"] = _bounded_int(
+        current.get("agent_tool_timeout"), 1, 300, DEFAULT_SETTINGS["agent_tool_timeout"]
+    )
+    # Validate tool_approval_policies: must be a mapping of tool name -> policy,
+    # where policy is one of "always", "never", "default". Empty mapping is allowed.
+    raw_policies = current.get("tool_approval_policies")
+    if not isinstance(raw_policies, dict):
+        current["tool_approval_policies"] = {}
+    else:
+        valid_policies = {"always", "never", "default"}
+        cleaned_policies: dict[str, str] = {}
+        for tool_name, policy in raw_policies.items():
+            if isinstance(tool_name, str) and isinstance(policy, str) and policy in valid_policies:
+                cleaned_policies[tool_name] = policy
+        current["tool_approval_policies"] = cleaned_policies
     raw_skills = current.get("skills")
     available_skill_names = {item["name"] for item in list_skills()}
     current["skills"] = [
