@@ -6385,3 +6385,418 @@ body.light-theme .chat-form #send.stop-round {
 .agent-progress.failed .agent-progress-title {
   color: #d92d20;
 }
+
+/* ==========================================================================
+   Flat monochrome themes
+   --------------------------------------------------------------------------
+   Two themes only: black (default) and white (body.light-theme). Every surface
+   is a solid tint with a 1px border; there is no liquid glass, no translucency,
+   no backdrop blur, no gradient and no decorative shadow anywhere.
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+  --void: #000000;
+  --surface: #000000;
+  --panel: #0b0b0b;
+  --panel-hi: #151515;
+  --line: #2b2b2b;
+  --line-soft: #1e1e1e;
+  --indigo: #ffffff;
+  --cyan: #ffffff;
+  --mint: #ffffff;
+  --text: #f5f5f5;
+  --muted: #a6a6a6;
+  --dim: #787878;
+  --glass-1: #0b0b0b;
+  --glass-2: #0f0f0f;
+  --glass-3: #080808;
+  --glass-4: #151515;
+  --glass-bg: #0b0b0b;
+  --glass-bg-soft: #080808;
+  --glass-border: #2b2b2b;
+  --glass-edge: none;
+  --glass-shadow: none;
+  --glass-shadow-soft: none;
+  --glass-blur: none;
+  --field-bg: #101010;
+  --field-border: #2b2b2b;
+  --hover-bg: #1a1a1a;
+  --active-bg: #242424;
+  --accent-grad: #ffffff;
+  --accent-ink: #000000;
+  --accent-glow: transparent;
+  --ring: 0 0 0 2px #ffffff;
+  --danger-bg: #141414;
+  --danger-border: #4a4a4a;
+  --danger-text: #ffffff;
+  --chip-bg: #1a1a1a;
+  --sheen: transparent;
+  --user-grad: #1a1a1a;
+  --user-ink: #f5f5f5;
+  --user-border: #333333;
+  --radius-lg: 16px;
+  --radius-md: 10px;
+  --lg-blur: 0px;
+  --lg-saturate: 100%;
+  --lg-tint: #0b0b0b;
+  --lg-tint-solid: #0b0b0b;
+  --lg-tint-raised: #141414;
+  --lg-border: #2b2b2b;
+  --lg-highlight: transparent;
+  --lg-shadow: none;
+  --lg-shadow-lift: none;
+  --lg-ring: #ffffff;
+  --lg-blob-opacity: 0;
+}
+body.light-theme {
+  color-scheme: light;
+  --void: #ffffff;
+  --surface: #ffffff;
+  --panel: #f7f7f7;
+  --panel-hi: #efefef;
+  --line: #d4d4d4;
+  --line-soft: #e5e5e5;
+  --indigo: #000000;
+  --cyan: #000000;
+  --mint: #000000;
+  --text: #0a0a0a;
+  --muted: #4d4d4d;
+  --dim: #6b6b6b;
+  --glass-1: #f7f7f7;
+  --glass-2: #ffffff;
+  --glass-3: #f2f2f2;
+  --glass-4: #efefef;
+  --glass-bg: #f7f7f7;
+  --glass-bg-soft: #fafafa;
+  --glass-border: #d4d4d4;
+  --glass-edge: none;
+  --glass-shadow: none;
+  --glass-shadow-soft: none;
+  --glass-blur: none;
+  --field-bg: #ffffff;
+  --field-border: #d4d4d4;
+  --hover-bg: #ededed;
+  --active-bg: #e4e4e4;
+  --accent-grad: #000000;
+  --accent-ink: #ffffff;
+  --accent-glow: transparent;
+  --ring: 0 0 0 2px #000000;
+  --danger-bg: #f5f5f5;
+  --danger-border: #a3a3a3;
+  --danger-text: #000000;
+  --chip-bg: #ededed;
+  --sheen: transparent;
+  --user-grad: #ededed;
+  --user-ink: #0a0a0a;
+  --user-border: #d4d4d4;
+  --lg-blur: 0px;
+  --lg-saturate: 100%;
+  --lg-tint: #f7f7f7;
+  --lg-tint-solid: #f7f7f7;
+  --lg-tint-raised: #ffffff;
+  --lg-border: #d4d4d4;
+  --lg-highlight: transparent;
+  --lg-shadow: none;
+  --lg-shadow-lift: none;
+  --lg-ring: #000000;
+  --lg-blob-opacity: 0;
+}
+
+/* Remove the glass decoration at the source: no blurred blobs, no breathing
+   specular highlights, no translucent overlays and no glow shadows. */
+body::before,
+body::after,
+.lg-bg-blobs,
+.card::after,
+form.chat-form::after,
+.modal::after,
+.schedule-item::after,
+.update-metric::after {
+  content: none !important;
+  display: none !important;
+}
+*,
+*::before,
+*::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+:focus-visible {
+  outline: 2px solid var(--text) !important;
+  outline-offset: 2px;
+}
+body {
+  background: var(--void);
+  color: var(--text);
+}
+
+/* Solid, flat surfaces for every large pane and floating layer. */
+aside,
+header,
+.card,
+form.chat-form,
+.modal,
+.settings-footer,
+.settings-rail,
+.new-chat,
+.mobile-menu-toggle,
+.slash-menu,
+.logs-list,
+.log-row,
+.update-log,
+.update-metric,
+.auth-key-output,
+.schedule-item,
+.typing-indicator,
+.model-menu,
+.usage-stat,
+.usage-provider-card,
+.network-metric,
+.network-option,
+.theme-option {
+  background-color: var(--panel);
+  background-image: none;
+  border-color: var(--line);
+}
+aside,
+header {
+  background-color: var(--void);
+}
+.modal {
+  background-color: var(--panel-hi);
+}
+:is(.new-chat, .mobile-menu-toggle, .settings-footer, .schedule-item, .log-row):hover,
+:is(.card, .schedule-item, .log-row, .new-chat):hover {
+  transform: none;
+}
+.chat-form,
+form.chat-form {
+  background-color: var(--panel);
+}
+/* Neutralise the older colored tints that survive in nested components. */
+.user {
+  background: var(--user-grad) !important;
+  border-color: var(--user-border) !important;
+  color: var(--user-ink) !important;
+}
+body.light-theme .user {
+  background: var(--user-grad) !important;
+  color: var(--user-ink) !important;
+}
+.brand-mark,
+body.light-theme .app.sidebar-collapsed .brand-mark {
+  background-color: var(--accent-grad);
+  background-image: none;
+  color: var(--accent-ink);
+  -webkit-text-fill-color: currentColor;
+}
+.network-option:has(input:checked),
+body.light-theme .network-option:has(input:checked) {
+  border-color: var(--text);
+  background-color: var(--active-bg);
+}
+body.light-theme .network-metric,
+body.light-theme .network-option {
+  background-color: var(--panel);
+  border-color: var(--line);
+}
+body.light-theme .network-metric span,
+body.light-theme .network-metric strong,
+body.light-theme .network-option small {
+  color: var(--muted);
+}
+.usage-stat-total,
+body.light-theme .usage-stat-total {
+  background-color: var(--panel-hi);
+  border-color: var(--line);
+}
+.usage-bar-fill {
+  background-color: var(--text);
+}
+.usage-provider-card,
+body.light-theme .usage-provider-card {
+  background-color: var(--panel);
+  border-color: var(--line);
+}
+.drop-active,
+.chat-form.drop-active,
+body.light-theme .chat-form.drop-active {
+  border-color: var(--text);
+  box-shadow: none;
+}
+.send-round,
+.chat-form .send-round,
+.chat-form .send-round:hover:not(:disabled),
+body.light-theme .send-round {
+  background: var(--accent-grad);
+  color: var(--accent-ink);
+  filter: none;
+}
+.chat-form .send-round:hover:not(:disabled) {
+  filter: brightness(0.9);
+}
+.chat-form #send.stop-round,
+body.light-theme .chat-form #send.stop-round,
+.chat-form #send.stop-round:hover:not(:disabled) {
+  background: var(--accent-grad);
+  color: var(--accent-ink);
+  animation: none;
+  filter: none;
+  box-shadow: none;
+}
+.chat-form #send.stop-round:hover:not(:disabled) {
+  filter: brightness(0.9);
+}
+/* "Working" state: a quiet opacity pulse instead of a colored glow. */
+.send-round.is-loading {
+  animation: flat-send-pulse 1.2s ease-in-out infinite;
+}
+@keyframes flat-send-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ---- Theme picker in Settings ----------------------------------------- */
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background-color: var(--panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.theme-option:hover {
+  background-color: var(--hover-bg);
+}
+.theme-option.active {
+  border-color: var(--text);
+  background-color: var(--active-bg);
+}
+.theme-option:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.theme-preview {
+  flex: 0 0 72px;
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 4px;
+  width: 72px;
+  height: 50px;
+  padding: 5px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  overflow: hidden;
+}
+.theme-preview-rail {
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.22;
+}
+.theme-preview-body {
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.08;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+.theme-preview-light {
+  background: #ffffff;
+  color: #0a0a0a;
+}
+.theme-preview-dark {
+  background: #000000;
+  color: #ffffff;
+}
+.theme-option-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.theme-option-copy strong {
+  font-size: 0.95rem;
+}
+.theme-option-copy small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+/* Range buttons and other selected chips use the theme's ink, never indigo. */
+.usage-range-button.active,
+body.light-theme .usage-range-button.active {
+  background-color: var(--active-bg);
+  border-color: var(--text);
+  color: var(--text);
+}
+
+/* Status chips stay monochrome: no green or amber tints in either theme. */
+.models-count,
+.models-count.restricted,
+body.light-theme .models-count,
+body.light-theme .models-count.restricted {
+  border-color: var(--line);
+  background-color: var(--panel-hi);
+  color: var(--text);
+}
+.models-count::before,
+.models-count.restricted::before {
+  background: var(--text);
+}
+.visible-model-row,
+body.light-theme .visible-model-row {
+  background-color: var(--panel);
+  border-color: var(--line);
+}
+body.light-theme .visible-model-row:hover {
+  background-color: var(--hover-bg);
+  border-color: var(--line);
+}
+
+/* The composer's model button follows the monochrome palette too. */
+.model-button,
+body.light-theme .model-button {
+  color: var(--muted);
+}
+.model-button:hover:not(:disabled),
+body.light-theme .model-button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+/* Models panel: labels, ids and the shown/hidden chip stay monochrome. */
+.models-controls label > span,
+body.light-theme .models-controls label > span,
+.visible-model-id,
+body.light-theme .visible-model-id,
+.visible-model-name,
+body.light-theme .visible-model-name {
+  color: var(--muted);
+}
+.visible-model-state,
+body.light-theme .visible-model-state {
+  border-color: var(--line);
+  background-color: var(--panel-hi);
+  color: var(--text);
+}
+.visible-model-row.hidden-model .visible-model-state {
+  border-color: var(--line);
+  background-color: transparent;
+  color: var(--muted);
+}

@@ -232,6 +232,16 @@ const I18N = {
     "settings.group.connection": "การเชื่อมต่อ",
     "settings.group.connectionDesc":
       "ผู้ให้บริการ โมเดล และคีย์ API ที่ใช้ตอบแชต",
+    "settings.group.appearance": "ธีม",
+    "settings.group.appearanceDesc": "เลือกธีมขาวหรือดำแบบเรียบ",
+    "settings.themeTitle": "ธีมของแอป",
+    "settings.themeHint":
+      "แอปมีสองธีม: ขาวและดำ แบบเรียบ ไม่มีกระจกหรือพื้นหลังเบลอ",
+    "settings.themeGroupAria": "เลือกธีม",
+    "settings.themeLight": "ขาว",
+    "settings.themeLightDesc": "พื้นหลังสว่าง ตัวอักษรเข้ม",
+    "settings.themeDark": "ดำ",
+    "settings.themeDarkDesc": "พื้นหลังมืด ตัวอักษรสว่าง",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc": "ตัวตน บทบาท คำสั่งประจำ และ Skill ของ Agent",
     "settings.group.response": "การตอบ",
@@ -1059,6 +1069,16 @@ const I18N = {
     "settings.group.connection": "Connection",
     "settings.group.connectionDesc":
       "Provider, model and the API key used for replies",
+    "settings.group.appearance": "Theme",
+    "settings.group.appearanceDesc": "Choose the plain white or black theme",
+    "settings.themeTitle": "App appearance",
+    "settings.themeHint":
+      "Two plain themes: white and black, with no glass or blurred backgrounds.",
+    "settings.themeGroupAria": "Choose a theme",
+    "settings.themeLight": "White",
+    "settings.themeLightDesc": "Light background, dark text",
+    "settings.themeDark": "Black",
+    "settings.themeDarkDesc": "Dark background, light text",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc":
       "Identity, role, standing instructions and skills",
@@ -1703,111 +1723,43 @@ function t(key, vars = {}) {
       : String(vars[name]),
   );
 }
-const savedTheme = localStorage.getItem("ai-control-center-theme");
-if (savedTheme === "light") document.body.classList.add("light-theme");
+// Two flat monochrome themes only: white (light) and black (dark). Every theme
+// control on the page reads and writes the same stored choice.
+const THEME_STORAGE_KEY = "ai-control-center-theme";
+const THEMES = ["light", "dark"];
+function currentTheme() {
+  return document.body.classList.contains("light-theme") ? "light" : "dark";
+}
+function applyTheme(value) {
+  const theme = THEMES.includes(value) ? value : "dark";
+  document.body.classList.toggle("light-theme", theme === "light");
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch (error) {
+    // Private mode can refuse storage; the theme still applies to this page.
+  }
+  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+    const active = button.dataset.themeChoice === theme;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-checked", String(active));
+  });
+  return theme;
+}
+let storedTheme = "dark";
+try {
+  storedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark";
+} catch (error) {
+  storedTheme = "dark";
+}
+applyTheme(storedTheme);
 $("theme-toggle").addEventListener("click", () => {
-  const light = document.body.classList.toggle("light-theme");
-  localStorage.setItem(
-    "ai-control-center-theme",
-    light ? "light" : "dark",
+  applyTheme(currentTheme() === "light" ? "dark" : "light");
+});
+document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+  button.addEventListener("click", () =>
+    applyTheme(button.dataset.themeChoice),
   );
 });
-// Liquid Glass: pick a motion tier once and only pay for effects the device can
-// afford. body.lg-capable turns on the blur, the floating blobs and the scroll
-// parallax; body.lg-reduced keeps the flat, still fallback.
-(function liquidGlass() {
-  // deviceMemory is undefined outside a secure context, which is how the app
-  // normally runs (plain HTTP on the tailnet): only a known small value counts.
-  if (
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-    (navigator.hardwareConcurrency || 2) < 4 ||
-    (navigator.deviceMemory != null && navigator.deviceMemory < 4)
-  ) {
-    document.body.classList.add("lg-reduced");
-    return;
-  }
-  document.body.classList.add("lg-capable");
-
-  const layer = document.createElement("div");
-  layer.className = "lg-bg-blobs";
-  layer.setAttribute("aria-hidden", "true");
-  layer.innerHTML =
-    '<span class="lg-blob b1"></span><span class="lg-blob b2"></span><span class="lg-blob b3"></span>';
-  document.body.prepend(layer);
-
-  // Parallax the blob layer by whichever column is scrolling right now.
-  let frame = 0;
-  const paint = () => {
-    frame = 0;
-    const list = $("messages");
-    const scroller =
-      list && list.scrollHeight > list.clientHeight
-        ? list
-        : document.querySelector(".content");
-    const top = scroller ? scroller.scrollTop : 0;
-    layer.style.transform = `translate3d(0, ${Math.min(top, 480) * -0.14}px, 0)`;
-  };
-  const onScroll = () => {
-    if (!frame) frame = requestAnimationFrame(paint);
-  };
-  const scrollTargets = [$("messages"), document.querySelector(".content")].filter(
-    Boolean,
-  );
-  scrollTargets.forEach((el) => el.addEventListener("scroll", onScroll, { passive: true }));
-
-  // Drop every effect and detach every listener. Used by the fps downgrade and
-  // by a mid-session switch to reduced motion, so neither leaves a leak behind.
-  let disabled = false;
-  const disable = () => {
-    if (disabled) return;
-    disabled = true;
-    if (frame) cancelAnimationFrame(frame);
-    scrollTargets.forEach((el) => el.removeEventListener("scroll", onScroll));
-    motionQuery.removeEventListener("change", onMotionChange);
-    document.body.classList.remove("lg-capable");
-    layer.remove();
-  };
-
-  // An OS toggle to reduced motion must stop the parallax and blur at once, not
-  // only the blob keyframes (which the CSS media query already handles).
-  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const onMotionChange = (event) => {
-    if (event.matches) disable();
-  };
-  motionQuery.addEventListener("change", onMotionChange);
-
-  // Once the page has settled, drop the effects if the compositor still cannot
-  // hold ~30fps: a busy first paint must not downgrade a device that is fine.
-  const runFpsCheck = () => {
-    const samples = [];
-    let last = performance.now();
-    const tick = (now) => {
-      if (disabled) return;
-      samples.push(now - last);
-      last = now;
-      if (samples.length < 20) {
-        requestAnimationFrame(tick);
-        return;
-      }
-      samples.sort((a, b) => a - b);
-      if (samples[10] > 34) disable();
-    };
-    requestAnimationFrame(tick);
-  };
-  window.setTimeout(() => {
-    // A background tab throttles rAF, which would skew the sample: wait until it
-    // is visible instead of skipping the check forever.
-    if (document.hidden) {
-      document.addEventListener("visibilitychange", function onVisible() {
-        if (document.hidden) return;
-        document.removeEventListener("visibilitychange", onVisible);
-        if (!disabled) runFpsCheck();
-      });
-      return;
-    }
-    runFpsCheck();
-  }, 2000);
-})();
 const messages = [];
 const PROVIDER_LABELS_WEB = {
   openai: "OpenAI / OpenAI-compatible",
@@ -3512,6 +3464,7 @@ document.querySelectorAll("nav button").forEach((button) =>
 );
 const SETTINGS_SECTIONS = [
   "connection",
+  "appearance",
   "models",
   "agent",
   "response",
