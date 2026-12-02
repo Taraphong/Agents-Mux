@@ -6800,3 +6800,53 @@ body.light-theme .visible-model-state {
   background-color: transparent;
   color: var(--muted);
 }
+
+/* Each theme option is painted in the theme it offers, whatever the active
+   theme is, so "White" always looks white and "Black" always looks black. */
+.theme-options .theme-option[data-theme-choice="light"] {
+  background-color: #ffffff;
+  border-color: #d4d4d4;
+  color: #0a0a0a;
+}
+.theme-options .theme-option[data-theme-choice="light"] small {
+  color: #4d4d4d;
+}
+.theme-options .theme-option[data-theme-choice="light"]:hover {
+  background-color: #f2f2f2;
+}
+.theme-options .theme-option[data-theme-choice="dark"] {
+  background-color: #000000;
+  border-color: #2b2b2b;
+  color: #f5f5f5;
+}
+.theme-options .theme-option[data-theme-choice="dark"] small {
+  color: #a6a6a6;
+}
+.theme-options .theme-option[data-theme-choice="dark"]:hover {
+  background-color: #161616;
+}
+/* Selection ring follows the card's own text colour, so it stays visible on
+   both the white and the black card. */
+.theme-option.active {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-color: currentColor;
+}
+/* Language choices follow the active app theme (they are not theme previews). */
+.language-options .theme-option {
+  justify-content: space-between;
+  background-color: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
+}
+.language-options .theme-option:hover {
+  background-color: var(--hover-bg);
+}
+.language-options .theme-option.active {
+  background-color: var(--active-bg);
+  border-color: var(--text);
+  outline: none;
+}
+.language-options .theme-option small {
+  color: var(--muted);
+}

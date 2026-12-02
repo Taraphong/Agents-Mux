@@ -45,9 +45,7 @@ const I18N = {
     "common.delete": "ลบ",
     "header.openMenu": "เปิดเมนู",
     "header.toolsAria": "เครื่องมือแชต",
-    "header.themeTitle": "สลับธีม",
     "header.tagline": "พื้นที่ทำงาน AI ส่วนตัว",
-    "language.title": "ภาษา",
     "chat.title": "แชตกับ AI",
     "chat.placeholder": "ส่งข้อความถึง AI...",
     "chat.attach": "แนบไฟล์",
@@ -242,6 +240,11 @@ const I18N = {
     "settings.themeLightDesc": "พื้นหลังสว่าง ตัวอักษรเข้ม",
     "settings.themeDark": "ดำ",
     "settings.themeDarkDesc": "พื้นหลังมืด ตัวอักษรสว่าง",
+    "settings.languageTitle": "ภาษา",
+    "settings.languageHint": "เลือกภาษาที่ใช้แสดงผลทั้งแอป",
+    "settings.languageGroupAria": "เลือกภาษา",
+    "settings.languageThaiDesc": "แสดงผลเป็นภาษาไทย",
+    "settings.languageEnglishDesc": "แสดงผลเป็นภาษาอังกฤษ",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc": "ตัวตน บทบาท คำสั่งประจำ และ Skill ของ Agent",
     "settings.group.response": "การตอบ",
@@ -880,9 +883,7 @@ const I18N = {
     "common.delete": "Delete",
     "header.openMenu": "Open menu",
     "header.toolsAria": "Chat tools",
-    "header.themeTitle": "Toggle theme",
     "header.tagline": "Self-hosted AI workspace",
-    "language.title": "Language",
     "chat.title": "Chat with AI",
     "chat.placeholder": "Message the AI...",
     "chat.attach": "Attach file",
@@ -1079,6 +1080,11 @@ const I18N = {
     "settings.themeLightDesc": "Light background, dark text",
     "settings.themeDark": "Black",
     "settings.themeDarkDesc": "Dark background, light text",
+    "settings.languageTitle": "Language",
+    "settings.languageHint": "Choose the language used across the app",
+    "settings.languageGroupAria": "Choose a language",
+    "settings.languageThaiDesc": "Show the app in Thai",
+    "settings.languageEnglishDesc": "Show the app in English",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc":
       "Identity, role, standing instructions and skills",
@@ -1752,9 +1758,6 @@ try {
   storedTheme = "dark";
 }
 applyTheme(storedTheme);
-$("theme-toggle").addEventListener("click", () => {
-  applyTheme(currentTheme() === "light" ? "dark" : "light");
-});
 document.querySelectorAll("[data-theme-choice]").forEach((button) => {
   button.addEventListener("click", () =>
     applyTheme(button.dataset.themeChoice),
@@ -8349,8 +8352,14 @@ function applyStaticTranslations() {
         t(element.dataset.i18nAriaLabel),
       );
     });
-  $("language-display").textContent =
-    currentLanguage === "th" ? "TH" : "EN";
+  syncLanguageChoices();
+}
+function syncLanguageChoices() {
+  document.querySelectorAll("[data-language-choice]").forEach((button) => {
+    const active = button.dataset.languageChoice === currentLanguage;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-checked", String(active));
+  });
 }
 function isConversationalLiveModel(name) {
   // Transcription and translation Live models cannot hold a voice chat.
@@ -9091,8 +9100,10 @@ function setLanguage(language) {
   applyTranslations();
   if (connectionState.known) refreshConnectionState();
 }
-$("language-toggle").addEventListener("click", () => {
-  setLanguage(currentLanguage === "th" ? "en" : "th");
+document.querySelectorAll("[data-language-choice]").forEach((button) => {
+  button.addEventListener("click", () =>
+    setLanguage(button.dataset.languageChoice),
+  );
 });
 applyTranslations();
 loadChatMeta();
