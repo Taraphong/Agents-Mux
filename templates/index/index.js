@@ -346,7 +346,6 @@ const I18N = {
     "settings.toolPolicyDefault": "ตามโหมด",
     "settings.toolPolicyAlways": "ถามทุกครั้ง",
     "settings.toolPolicyNever": "ไม่ต้องถาม",
-    "settings.toolApprovalsEmpty": "ไม่พบเครื่องมือที่ตั้งค่าได้",
     "settings.toolApprovalsLoadFailed": "โหลดรายการเครื่องมือไม่สำเร็จ: {error}",
     "settings.agentName": "ชื่อ Agent",
     "settings.agentRole": "บทบาท",
@@ -1163,7 +1162,6 @@ const I18N = {
     "settings.toolPolicyDefault": "Follow the mode",
     "settings.toolPolicyAlways": "Always ask",
     "settings.toolPolicyNever": "Never ask",
-    "settings.toolApprovalsEmpty": "No tools can be configured",
     "settings.toolApprovalsLoadFailed": "Could not load the tool list: {error}",
     "settings.agentName": "Agent name",
     "settings.agentRole": "Role",
@@ -6435,20 +6433,16 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
-  toolApprovalPolicies =
-    s.tool_approval_policies && typeof s.tool_approval_policies === "object"
-      ? { ...s.tool_approval_policies }
-      : {};
   // The rows come from the registry-backed endpoint, so a newly registered tool
   // appears here without a second list to maintain; a failed fetch only costs
   // this card, not the rest of the form.
   try {
-    await loadToolDefinitions();
-    renderToolApprovalPolicies();
+    await renderToolApprovalPolicies(s.tool_approval_policies);
   } catch (error) {
-    setToolApprovalStatus("settings.toolApprovalsLoadFailed", {
-      error: error.message,
-    });
+    showNotice(
+      t("settings.toolApprovalsLoadFailed", { error: error.message }),
+      true,
+    );
   }
   visibleModels =
     s.visible_models && typeof s.visible_models === "object"
@@ -6826,40 +6820,22 @@ setUsageRangeButtons();
 
 // Tool approval policies: the Settings page is the only place a user can set
 // them, because the agent itself is not allowed to change its own gates.
-let toolApprovalPolicies = {};
 let toolDefinitions = [];
-let toolApprovalStatus = null;
 
-function setToolApprovalStatus(key, vars) {
-  const status = $("tool-approvals-status");
-  if (!status) return;
-  toolApprovalStatus = key ? { key, vars: vars || {} } : null;
-  status.hidden = !key;
-  status.textContent = key ? t(key, toolApprovalStatus.vars) : "";
-}
-
-async function loadToolDefinitions() {
-  if (toolDefinitions.length) return toolDefinitions;
-  const response = await fetch("/api/tools");
-  if (!response.ok) throw new Error(`${response.status}`);
-  const data = await response.json();
-  // An alias answers for its canonical tool and ask_user only pauses the chat,
-  // so a policy for either would never be consulted.
-  toolDefinitions = (data.tools || []).filter(
-    (tool) => tool && tool.name && !tool.alias_for && tool.name !== "ask_user",
-  );
-  return toolDefinitions;
-}
-
-function renderToolApprovalPolicies() {
+async function renderToolApprovalPolicies(policies) {
   const list = $("tool-approvals-list");
   if (!list) return;
-  list.innerHTML = "";
   if (!toolDefinitions.length) {
-    setToolApprovalStatus("settings.toolApprovalsEmpty");
-    return;
+    const response = await fetch("/api/tools");
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json();
+    // An alias answers for its canonical tool and ask_user only pauses the
+    // chat, so a policy for either would never be consulted.
+    toolDefinitions = (data.tools || []).filter(
+      (tool) => tool && tool.name && !tool.alias_for && tool.name !== "ask_user",
+    );
   }
-  setToolApprovalStatus(null);
+  list.innerHTML = "";
   toolDefinitions.forEach((tool) => {
     const label = document.createElement("label");
     const caption = document.createElement("span");
@@ -6879,7 +6855,7 @@ function renderToolApprovalPolicies() {
       option.textContent = t(key);
       select.appendChild(option);
     });
-    const saved = toolApprovalPolicies[tool.name];
+    const saved = (policies || {})[tool.name];
     select.value = saved === "always" || saved === "never" ? saved : "default";
     label.append(caption, select);
     list.appendChild(label);
@@ -6887,15 +6863,15 @@ function renderToolApprovalPolicies() {
 }
 
 function collectToolApprovalPolicies() {
-  // Start from the loaded map so a policy naming a tool this build no longer
-  // registers survives the save instead of being dropped silently.
-  const policies = { ...toolApprovalPolicies };
+  const policies = {};
   $("tool-approvals-list")
     .querySelectorAll("select[data-tool-policy]")
     .forEach((select) => {
-      const name = select.dataset.toolPolicy;
-      if (select.value === "default") delete policies[name];
-      else policies[name] = select.value;
+      // "default" is the absence of a policy, so it is not written back and the
+      // stored map stays limited to the tools the user actually changed.
+      if (select.value !== "default") {
+        policies[select.dataset.toolPolicy] = select.value;
+      }
     });
   return policies;
 }
@@ -8863,9 +8839,6 @@ function applyTranslations() {
   updateDiscordTokenHint();
   refreshVisibleModelsLanguage();
   renderCustomApiKeys();
-  if (toolApprovalStatus) {
-    setToolApprovalStatus(toolApprovalStatus.key, toolApprovalStatus.vars);
-  }
   renderGeminiCapabilities(geminiCapabilityReport);
   if (liveState.phase === "starting" || liveState.phase === "listening") {
     liveSetPhase(liveState.phase);
