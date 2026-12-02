@@ -251,6 +251,29 @@ def load_settings() -> dict[str, Any]:
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
         settings["update"] = normalize_update_settings(settings.get("update"))
+        # Validate agent_max_rounds on load: must be an integer between 1 and 50.
+        try:
+            rounds = int(settings.get("agent_max_rounds", DEFAULT_SETTINGS["agent_max_rounds"]))
+            settings["agent_max_rounds"] = max(1, min(50, rounds))
+        except (TypeError, ValueError):
+            settings["agent_max_rounds"] = DEFAULT_SETTINGS["agent_max_rounds"]
+        # Validate agent_tool_timeout on load: must be an integer between 1 and 300.
+        try:
+            timeout = int(settings.get("agent_tool_timeout", DEFAULT_SETTINGS["agent_tool_timeout"]))
+            settings["agent_tool_timeout"] = max(1, min(300, timeout))
+        except (TypeError, ValueError):
+            settings["agent_tool_timeout"] = DEFAULT_SETTINGS["agent_tool_timeout"]
+        # Validate tool_approval_policies on load: must be a mapping of tool name -> policy.
+        raw_policies = settings.get("tool_approval_policies")
+        if not isinstance(raw_policies, dict):
+            settings["tool_approval_policies"] = {}
+        else:
+            valid_policies = {"always", "never", "default"}
+            cleaned_policies: dict[str, str] = {}
+            for tool_name, policy in raw_policies.items():
+                if isinstance(tool_name, str) and isinstance(policy, str) and policy in valid_policies:
+                    cleaned_policies[tool_name] = policy
+            settings["tool_approval_policies"] = cleaned_policies
         if migrated:
             # Persist the migrated key only now that the rest is normalized.
             try:
