@@ -243,35 +243,6 @@
                   <path class="temporary-chat-slash" d="m3 3 18 18" /></svg
               ></span>
             </button>
-            <button
-              type="button"
-              id="language-toggle"
-              class="header-icon theme-toggle"
-              title="สลับภาษา"
-              aria-label="สลับภาษา"
-              data-i18n-title="language.title"
-              data-i18n-aria-label="language.title"
-            >
-              <span id="language-display" class="language-display">TH</span>
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                style="display: none"
-              >
-                <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              class="header-icon theme-toggle"
-              id="theme-toggle"
-              title="สลับธีม"
-              aria-label="สลับธีม"
-              data-i18n-title="header.themeTitle"
-              data-i18n-aria-label="header.themeTitle"
-            ></button>
           </div>
         </header>
         <div
@@ -927,6 +898,49 @@
                           <strong data-i18n="settings.themeDark">ดำ</strong>
                           <small data-i18n="settings.themeDarkDesc"
                             >พื้นหลังมืด ตัวอักษรสว่าง</small
+                          >
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="card">
+                    <div class="card-head">
+                      <h2 data-i18n="settings.languageTitle">ภาษา</h2>
+                    </div>
+                    <p class="hint" data-i18n="settings.languageHint">
+                      เลือกภาษาที่ใช้แสดงผลทั้งแอป
+                    </p>
+                    <div
+                      class="theme-options language-options"
+                      role="radiogroup"
+                      aria-label="เลือกภาษา"
+                      data-i18n-aria-label="settings.languageGroupAria"
+                    >
+                      <button
+                        type="button"
+                        class="theme-option language-option"
+                        role="radio"
+                        aria-checked="false"
+                        data-language-choice="th"
+                      >
+                        <span class="theme-option-copy">
+                          <strong>ไทย</strong>
+                          <small data-i18n="settings.languageThaiDesc"
+                            >แสดงผลเป็นภาษาไทย</small
+                          >
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="theme-option language-option"
+                        role="radio"
+                        aria-checked="false"
+                        data-language-choice="en"
+                      >
+                        <span class="theme-option-copy">
+                          <strong>English</strong>
+                          <small data-i18n="settings.languageEnglishDesc"
+                            >แสดงผลเป็นภาษาอังกฤษ</small
                           >
                         </span>
                       </button>

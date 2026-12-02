@@ -8,8 +8,6 @@ const SUPPORTED_LANGUAGES = ["th", "en"];
 const STRINGS = {
   en: {
     "meta.title": "Pair this device · AI Control Center",
-    "control.language": "Language",
-    "control.theme": "Toggle theme",
     "pair.title": "Pair this device",
     "pair.intro":
       "This web app requires a paired device. Generate a Pairing Key on the server, then enter it here. Each key is single-use and expires in {minutes} minutes.",
@@ -30,8 +28,6 @@ const STRINGS = {
   },
   th: {
     "meta.title": "จับคู่อุปกรณ์ · AI Control Center",
-    "control.language": "ภาษา",
-    "control.theme": "สลับธีม",
     "pair.title": "จับคู่อุปกรณ์ (Pairing)",
     "pair.intro":
       "เว็บนี้ต้องจับคู่อุปกรณ์ก่อนใช้งาน สร้าง Pairing Key จากฝั่ง server แล้วนำคีย์มาใส่ที่นี่ คีย์แต่ละใบใช้ได้ครั้งเดียวและมีอายุ {minutes} นาที",
@@ -56,23 +52,12 @@ const keyInput = document.getElementById("pairing-key");
 const labelInput = document.getElementById("pairing-label");
 const submit = document.getElementById("pair-submit");
 const errorBox = document.getElementById("pair-error");
-const languageToggle = document.getElementById("language-toggle");
-const languageDisplay = document.getElementById("language-display");
-const themeToggle = document.getElementById("theme-toggle");
 
 function readPreference(key) {
   try {
     return localStorage.getItem(key);
   } catch (error) {
     return null;
-  }
-}
-
-function writePreference(key, value) {
-  try {
-    localStorage.setItem(key, value);
-  } catch (error) {
-    /* preferences are best-effort; pairing still works without storage */
   }
 }
 
@@ -118,9 +103,7 @@ function applyLanguage() {
         t(element.dataset.i18nAriaLabel),
       );
     });
-  languageDisplay.textContent = language === "th" ? "TH" : "EN";
-  // Update language toggle accessible name to include active language
-  document.getElementById("language-toggle").setAttribute("aria-label", t("control.language") + ": " + (language === "th" ? "TH" : "EN"))
+  // Update the foot note with the configured limits.
   document.getElementById("pair-foot-note").textContent = t(
     "pair.footNote",
     { days: CONFIG.days },
@@ -136,19 +119,6 @@ function applyTheme(theme) {
   const light = theme === "light";
   document.documentElement.classList.toggle("light-theme", light);
 }
-
-languageToggle.addEventListener("click", () => {
-  language = language === "th" ? "en" : "th";
-  writePreference(LANGUAGE_KEY, language);
-  applyLanguage();
-});
-
-themeToggle.addEventListener("click", () => {
-  const light =
-    !document.documentElement.classList.contains("light-theme");
-  writePreference(THEME_KEY, light ? "light" : "dark");
-  applyTheme(light ? "light" : "dark");
-});
 
 applyTheme(readPreference(THEME_KEY) === "light" ? "light" : "dark");
 applyLanguage();
