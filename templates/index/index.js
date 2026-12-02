@@ -2502,7 +2502,6 @@ function invalidateChatSession() {
   failedSend = null;
   chatBusy = false;
   removeTypingIndicator();
-  $("send").textContent = "↑";
   updateSendState();
 }
 function startNewChat(mode = "new", temporary = false) {
@@ -4919,7 +4918,13 @@ async function cancelActiveAgentTurn() {
   }
 }
 
-$("chat-stop")?.addEventListener("click", cancelActiveAgentTurn);
+// The send button doubles as Stop while a turn runs: one control, so the
+// composer never grows a second button that shifts the layout.
+$("send").addEventListener("click", (event) => {
+  if (!chatBusy) return;
+  event.preventDefault();
+  cancelActiveAgentTurn();
+});
 
 async function sendChatMessage(
   content,
@@ -4949,7 +4954,7 @@ async function sendChatMessage(
     // Hold the composer while the retry save is in flight so a second submit
     // cannot start from the same unsaved message.
     chatBusy = true;
-    $("send").disabled = true;
+    updateSendState();
     const retried = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) {
       // invalidateChatSession() already reset the busy state for the new
@@ -4990,11 +4995,9 @@ async function sendChatMessage(
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
   chatBusy = true;
-  $("send").disabled = true;
-  $("send").textContent = "…";
-  // The Stop button is the only control that matters while a turn runs; it is
-  // enabled here rather than waiting for the next updateSendState() call.
-  if ($("chat-stop")) $("chat-stop").hidden = false;
+  // The same button is the Stop control now, so it stays enabled and switches
+  // its icon/label until the turn ends.
+  updateSendState();
   let targetConversationId = null;
   // Generation of the record these messages belong to, captured before
   // the session can change.
@@ -5139,11 +5142,9 @@ async function sendChatMessage(
     if (sessionToken === chatSessionToken) {
       removeTypingIndicator();
       activeAgentTurnId = null;
-      if ($("chat-stop")) $("chat-stop").hidden = true;
       chatBusy = false;
       pendingSkill = null;
       updateSkillChip();
-      $("send").textContent = "↑";
       updateSendState();
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
@@ -6243,9 +6244,17 @@ function updateChatModelOptions(models, selected = "") {
 }
 function updateSendState() {
   const isCommand = $("input").value.trim().startsWith("/");
-  $("send").disabled =
-    chatBusy || (!connectionState.connected && !isCommand);
-  if ($("chat-stop")) $("chat-stop").hidden = !chatBusy;
+  const send = $("send");
+  // While a turn runs the button is Stop, not Send: it must stay clickable so
+  // the user can cancel, and it carries the stop icon and labels.
+  send.classList.toggle("stop-round", chatBusy);
+  send.disabled = chatBusy
+    ? false
+    : !connectionState.connected && !isCommand;
+  send.textContent = chatBusy ? "■" : "↑";
+  const label = chatBusy ? t("chat.stop") : t("chat.send");
+  send.title = label;
+  send.setAttribute("aria-label", label);
 }
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
@@ -9065,6 +9074,9 @@ $("gemini-live-model").addEventListener("change", () => {
 });
 function applyTranslations() {
   applyStaticTranslations();
+  // The send button's label follows its current mode (Send vs Stop), so the
+  // static translation has to be refreshed by the state-driven one.
+  updateSendState();
   updateTemporaryIndicator();
   // Refresh a visible rail tooltip so it shows the new language right away.
   if (railTooltipSource) showRailTooltip(railTooltipSource);
