@@ -500,7 +500,9 @@
                       id="send"
                       type="submit"
                       title="ส่ง"
+                      aria-label="ส่ง"
                       data-i18n-title="chat.send"
+                      data-i18n-aria-label="chat.send"
                     >
                       ↑
                     </button>
@@ -529,6 +531,17 @@
                   data-i18n="settings.group.connection"
                 >
                   การเชื่อมต่อ
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="settings-tab-appearance"
+                  aria-controls="settings-panel-appearance"
+                  aria-selected="false"
+                  data-settings-section="appearance"
+                  data-i18n="settings.group.appearance"
+                >
+                  ธีม
                 </button>
                 <button
                   type="button"
@@ -851,6 +864,77 @@
                 </div>
                 <div
                   class="settings-panel"
+                  id="settings-panel-appearance"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-appearance"
+                  data-settings-panel="appearance"
+                >
+                  <div class="settings-panel-head">
+                    <h2 data-i18n="settings.group.appearance">ธีม</h2>
+                    <p class="hint" data-i18n="settings.group.appearanceDesc">
+                      เลือกธีมขาวหรือดำแบบเรียบ
+                    </p>
+                  </div>
+                  <div class="card">
+                    <div class="card-head">
+                      <h2 data-i18n="settings.themeTitle">ธีมของแอป</h2>
+                    </div>
+                    <p class="hint" data-i18n="settings.themeHint">
+                      แอปมีสองธีม: ขาวและดำ แบบเรียบ ไม่มีกระจกหรือพื้นหลังเบลอ
+                    </p>
+                    <div
+                      class="theme-options"
+                      role="radiogroup"
+                      aria-label="เลือกธีม"
+                      data-i18n-aria-label="settings.themeGroupAria"
+                    >
+                      <button
+                        type="button"
+                        class="theme-option"
+                        role="radio"
+                        aria-checked="false"
+                        data-theme-choice="light"
+                      >
+                        <span
+                          class="theme-preview theme-preview-light"
+                          aria-hidden="true"
+                        >
+                          <span class="theme-preview-rail"></span>
+                          <span class="theme-preview-body"></span>
+                        </span>
+                        <span class="theme-option-copy">
+                          <strong data-i18n="settings.themeLight">ขาว</strong>
+                          <small data-i18n="settings.themeLightDesc"
+                            >พื้นหลังสว่าง ตัวอักษรเข้ม</small
+                          >
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="theme-option"
+                        role="radio"
+                        aria-checked="false"
+                        data-theme-choice="dark"
+                      >
+                        <span
+                          class="theme-preview theme-preview-dark"
+                          aria-hidden="true"
+                        >
+                          <span class="theme-preview-rail"></span>
+                          <span class="theme-preview-body"></span>
+                        </span>
+                        <span class="theme-option-copy">
+                          <strong data-i18n="settings.themeDark">ดำ</strong>
+                          <small data-i18n="settings.themeDarkDesc"
+                            >พื้นหลังมืด ตัวอักษรสว่าง</small
+                          >
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  class="settings-panel"
                   id="settings-panel-models"
                   role="tabpanel"
                   aria-labelledby="settings-tab-models"
@@ -1098,6 +1182,28 @@
                       ตั้งรายเครื่องมือ: “ถามทุกครั้ง” บังคับถามแม้อยู่ในโหมดอัตโนมัติ,
                       “ไม่ต้องถาม” ข้ามการอนุมัติแม้อยู่ในโหมดถาม, และ “ตามโหมด”
                       ใช้กฎของโหมดที่เลือก
+                    </p>
+                    <label
+                      ><span data-i18n="settings.agentMode"
+                        >โหมด Agent</span
+                      ><input type="checkbox" id="agent_mode" /></label
+                    >
+                    <p class="hint" data-i18n="settings.agentModeHint">
+                      ให้ Agent ทำงานหลายรอบต่อเนื่องและแสดงผลเครื่องมือแบบสด
+                    </p>
+                    <label
+                      ><span data-i18n="settings.agentToolTimeout"
+                        >เวลาจำกัดของเครื่องมือ (วินาที)</span
+                      ><input
+                        id="agent_tool_timeout"
+                        type="number"
+                        min="5"
+                        max="600"
+                        step="5"
+                    /></label>
+                    <p class="hint" data-i18n="settings.agentToolTimeoutHint">
+                      ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group —
+                      ตั้งแยกได้ในรายการด้านบน
                     </p>
                     <div class="grid" id="tool-approvals-list"></div>
                   </div>
