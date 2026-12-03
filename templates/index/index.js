@@ -149,6 +149,7 @@ const I18N = {
     "chat.typingElapsed": "· {seconds} วิ",
     "chat.fallbackUsed": " · สำรอง: {model}",
     "chat.modelFallbackTitle": "ตอบด้วยโมเดลสำรอง: {model}",
+    "chat.stoppedByUser": "หยุดโดยผู้ใช้",
     "chat.modelChanged": "สลับโมเดลเป็น {model}",
     "chat.newConversationTitle": "บทสนทนาใหม่",
     "chat.defaultAttachmentPrompt": "ช่วยวิเคราะห์ไฟล์แนบนี้ให้หน่อย",
@@ -991,6 +992,7 @@ const I18N = {
     "chat.typingElapsed": "· {seconds}s",
     "chat.fallbackUsed": " · fallback: {model}",
     "chat.modelFallbackTitle": "Answered by the fallback model: {model}",
+    "chat.stoppedByUser": "Stopped by user",
     "chat.modelChanged": "Model switched to {model}",
     "chat.newConversationTitle": "New conversation",
     "chat.defaultAttachmentPrompt": "Please analyze this attachment",
@@ -4907,6 +4909,9 @@ async function runAgentChain(payload, progress) {
 
 async function cancelActiveAgentTurn() {
   if (!activeAgentTurnId) return;
+  // Remember which turn the user stopped so its 409 becomes a chat divider
+  // instead of a generic error bubble.
+  userStopTurnId = activeAgentTurnId;
   showNotice(t("agent.cancelling"));
   try {
     await fetch("/api/agent/cancel", {
@@ -4918,6 +4923,20 @@ async function cancelActiveAgentTurn() {
     // The turn keeps running; the server simply never sees the cancel.
   }
 }
+
+// A divider in the transcript records a user-initiated stop. It is a status
+// line, not a message, so it is not saved to history.
+function addUserStopDivider() {
+  const divider = document.createElement("div");
+  divider.className = "session-divider user-stop-divider";
+  const span = document.createElement("span");
+  span.textContent = t("chat.stoppedByUser");
+  divider.appendChild(span);
+  $("messages").appendChild(divider);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+// The turn the user asked to stop; a 409 for this turn draws the divider.
+let userStopTurnId = null;
 
 // The send button doubles as Stop while a turn runs: one control, so the
 // composer never grows a second button that shifts the layout.
@@ -4948,6 +4967,7 @@ async function sendChatMessage(
     return;
   }
   const sessionToken = chatSessionToken;
+  userStopTurnId = null;
   // A new turn starts from the configured model; the previous answer's fallback
   // label no longer describes what will answer.
   setChatModelFallback("");
@@ -5009,6 +5029,8 @@ async function sendChatMessage(
   // The agent card is removed in the finally block when a request throws
   // before the turn can finish normally.
   let agentProgress = null;
+  // Kept outside the try so the catch knows which turn was stopped.
+  let runningTurnId = null;
   try {
     const savedConversation = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) return;
@@ -5047,6 +5069,7 @@ async function sendChatMessage(
     if (skills?.length) payload.skills = skills;
     const agentMode = agentModeEnabled;
     const turnId = newMessageId();
+    runningTurnId = turnId;
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
     if (agentMode) activeAgentTurnId = turnId;
@@ -5113,6 +5136,13 @@ async function sendChatMessage(
       showNotice(t("chat.saveWarning"), true);
     }
   } catch (e) {
+    // The user pressed Stop and the server confirmed the cancellation: show a
+    // divider instead of an error bubble (the turn did what was asked).
+    if (userStopTurnId && userStopTurnId === runningTurnId) {
+      userStopTurnId = null;
+      addUserStopDivider();
+      return;
+    }
     // Unexpected error after a successful save – just render the error. An
     // earlier unsaved message is retried before the next submission instead.
     const errorMessage = {

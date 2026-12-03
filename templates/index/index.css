@@ -2015,6 +2015,16 @@ body.light-theme select option {
   margin: 14px 0 18px;
   text-transform: none;
 }
+/* A stop requested by the user is a transcript divider, not an error. */
+.user-stop-divider {
+  margin: 12px 0 20px;
+  text-transform: none;
+}
+.user-stop-divider::before,
+.user-stop-divider::after {
+  background: currentColor;
+  opacity: 0.25;
+}
 .assistant-shell {
   display: flex;
   align-items: flex-start;
