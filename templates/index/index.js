@@ -1852,6 +1852,22 @@ let chatBusy = false;
 let chatBusyOwner = 0;
 let sendSequence = 0;
 let chatSessionToken = 0;
+// TEMP-DIAG(busy-hang): remove this helper and every diagTurn(...) call once
+// the stuck temporary-chat turn has been found. It records the busy state at
+// each exit of a turn so a hang can be traced to the branch that left it set.
+function diagTurn(label, detail = {}) {
+  console.info("[busy-diag]", label, {
+    chatBusy,
+    chatBusyOwner,
+    chatSessionToken,
+    sendSequence,
+    conversationId,
+    temporaryChat,
+    activeAgentTurnId,
+    userStopTurnId,
+    ...detail,
+  });
+}
 let slashMatches = [];
 let slashIndex = 0;
 let keyProviders = [];
@@ -5022,6 +5038,10 @@ async function sendChatMessage(
     if (sessionToken !== chatSessionToken) {
       // invalidateChatSession() already reset the busy state for the new
       // session; leave it (and the Send button) to the newer send.
+      diagTurn("return-failed-send-retry-session-changed", {
+        sessionToken,
+        retried: Boolean(retried),
+      });
       return;
     }
     chatBusy = false;
@@ -5060,6 +5080,7 @@ async function sendChatMessage(
   const busyOwner = ++sendSequence;
   chatBusyOwner = busyOwner;
   chatBusy = true;
+  diagTurn("turn-start", { busyOwner, sessionToken });
   // The same button is the Stop control now, so it stays enabled and switches
   // its icon/label until the turn ends.
   updateSendState();
@@ -5074,7 +5095,14 @@ async function sendChatMessage(
   let runningTurnId = null;
   try {
     const savedConversation = await saveConversation(sessionToken);
-    if (sessionToken !== chatSessionToken) return;
+    if (sessionToken !== chatSessionToken) {
+      diagTurn("return-after-initial-save-session-changed", {
+        busyOwner,
+        sessionToken,
+        saved: Boolean(savedConversation),
+      });
+      return;
+    }
     if (!savedConversation) {
       // Initial save failed: keep the user message in messages but
       // do NOT send the AI request. Record the failure so a retry
@@ -5084,6 +5112,7 @@ async function sendChatMessage(
         "assistant",
         t("chat.errorPrefix", { message: t("chat.saveWarning") }),
       );
+      diagTurn("return-initial-save-failed", { busyOwner, sessionToken });
       return;
     }
     targetConversationId = savedConversation.id;
@@ -5097,9 +5126,21 @@ async function sendChatMessage(
     // Measure the turn that was just added, then compress the older part of
     // the conversation when the active context is about to overflow.
     await refreshContextReport();
-    if (sessionToken !== chatSessionToken) return;
+    if (sessionToken !== chatSessionToken) {
+      diagTurn("return-after-context-report-session-changed", {
+        busyOwner,
+        sessionToken,
+      });
+      return;
+    }
     await maybeAutoCompactContext();
-    if (sessionToken !== chatSessionToken) return;
+    if (sessionToken !== chatSessionToken) {
+      diagTurn("return-after-compact-session-changed", {
+        busyOwner,
+        sessionToken,
+      });
+      return;
+    }
     const payload = {
       messages: activeContextMessages(),
       thinking_level: $("chat-thinking-level").value,
@@ -5159,6 +5200,11 @@ async function sendChatMessage(
         assistantMessage,
         targetGeneration,
       );
+      diagTurn("return-success-session-changed", {
+        busyOwner,
+        sessionToken,
+        runningTurnId,
+      });
       return;
     }
     messages.push(assistantMessage);
@@ -5201,6 +5247,12 @@ async function sendChatMessage(
         }
         showNotice(t("chat.saveWarning"), true);
       }
+      diagTurn("return-user-stop-divider", {
+        busyOwner,
+        sessionToken,
+        runningTurnId,
+        saved: Boolean(saved),
+      });
       return;
     }
     // Unexpected error after a successful save – just render the error. An
@@ -5222,6 +5274,12 @@ async function sendChatMessage(
           targetGeneration,
         );
       }
+      diagTurn("return-error-session-changed", {
+        busyOwner,
+        sessionToken,
+        runningTurnId,
+        error: String(e?.message || e),
+      });
       return;
     }
     messages.push(errorMessage);
@@ -5240,6 +5298,12 @@ async function sendChatMessage(
     await refreshConnectionState();
   } finally {
     discardAgentProgress(agentProgress);
+    diagTurn(
+      chatBusyOwner === busyOwner
+        ? "finalize-release-owned"
+        : "finalize-skip-not-owner",
+      { busyOwner, sessionToken, runningTurnId },
+    );
     if (chatBusyOwner === busyOwner) {
       // Only the turn that owns the composer may release it, whichever session
       // it ran in; a newer send keeps its own busy state.
