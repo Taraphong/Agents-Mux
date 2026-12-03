@@ -1846,6 +1846,11 @@ let pendingToolResult = null;
 // reads is the answer to its question rather than a new request.
 let pendingQuestionAnswer = false;
 let chatBusy = false;
+// Which send owns the busy state. A finishing turn only clears the composer
+// when it still owns it, so a newer send (or a reset session) is never undone
+// by an older request, and a turn can never leave the Stop button behind.
+let chatBusyOwner = 0;
+let sendSequence = 0;
 let chatSessionToken = 0;
 let slashMatches = [];
 let slashIndex = 0;
@@ -2491,6 +2496,11 @@ function invalidateChatSession() {
   historyLoadToken += 1;
   failedSend = null;
   chatBusy = false;
+  chatBusyOwner = 0;
+  // The turn belonged to the conversation that is being left: a late result
+  // must not be able to cancel it or draw its stop divider in the new one.
+  activeAgentTurnId = null;
+  userStopTurnId = null;
   removeTypingIndicator();
   updateSendState();
 }
@@ -5047,6 +5057,8 @@ async function sendChatMessage(
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
+  const busyOwner = ++sendSequence;
+  chatBusyOwner = busyOwner;
   chatBusy = true;
   // The same button is the Stop control now, so it stays enabled and switches
   // its icon/label until the turn ends.
@@ -5228,10 +5240,13 @@ async function sendChatMessage(
     await refreshConnectionState();
   } finally {
     discardAgentProgress(agentProgress);
-    if (sessionToken === chatSessionToken) {
+    if (chatBusyOwner === busyOwner) {
+      // Only the turn that owns the composer may release it, whichever session
+      // it ran in; a newer send keeps its own busy state.
       removeTypingIndicator();
       activeAgentTurnId = null;
       chatBusy = false;
+      chatBusyOwner = 0;
       pendingSkill = null;
       updateSkillChip();
       updateSendState();
