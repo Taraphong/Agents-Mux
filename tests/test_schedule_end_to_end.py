@@ -105,11 +105,15 @@ class ScheduledJob:
 
     def answer_as_provider(self, messages, settings):
         self.provider_calls.append(messages)
-        self.provider_on_main_thread.append(threading.current_thread() is threading.main_thread())
+        self.provider_on_main_thread.append(
+            threading.current_thread() is threading.main_thread()
+        )
         return self.answers.pop(0), {"total_tokens": 7}
 
     def run_tool(self, name, arguments, approved=False):
-        self.tool_calls.append({"name": name, "arguments": arguments, "approved": approved})
+        self.tool_calls.append(
+            {"name": name, "arguments": arguments, "approved": approved}
+        )
         return {"tool": name, "returncode": 0, "stdout": "30.5"}
 
 
@@ -128,7 +132,11 @@ def job(monkeypatch, history_root, discord_messages):
     monkeypatch.setattr(
         scheduler,
         "load_settings",
-        lambda: {"provider": "gemini", "model": "gemini-test", "system_prompt": "base prompt"},
+        lambda: {
+            "provider": "gemini",
+            "model": "gemini-test",
+            "system_prompt": "base prompt",
+        },
     )
     monkeypatch.setattr(scheduler, "call_provider", harness.answer_as_provider)
     monkeypatch.setattr(scheduler, "run_local_tool", harness.run_tool)
@@ -151,16 +159,25 @@ def test_a_scheduled_run_writes_history_and_delivers_the_report(job):
     )
 
     assert record["title"] == "⏰ Weather_MSU"
-    assert [(m["role"], m["content"], m["schedule_id"]) for m in record["messages"]] == [
+    assert [
+        (m["role"], m["content"], m["schedule_id"]) for m in record["messages"]
+    ] == [
         ("user", JOB["prompt"], JOB["id"]),
         ("assistant", answer, JOB["id"]),
     ]
     # The dated file the web page reads really exists on disk.
     files = list(job.history_root.rglob(f"*_{CONVERSATION_ID}.json"))
     assert len(files) == 1
-    assert json.loads(files[0].read_text(encoding="utf-8"))["messages"][-1]["content"] == answer
+    assert (
+        json.loads(files[0].read_text(encoding="utf-8"))["messages"][-1]["content"]
+        == answer
+    )
     assert job.tool_calls == [
-        {"name": "run_command", "arguments": {"command": "curl -s https://example.org"}, "approved": True}
+        {
+            "name": "run_command",
+            "arguments": {"command": "curl -s https://example.org"},
+            "approved": True,
+        }
     ]
     assert job.discord_messages == [f"⏰ {JOB['name']}\n\n{answer}"]
     assert job.update_calls[-1][1]["last_status"] == "success"
@@ -213,9 +230,13 @@ def test_the_cron_path_starts_a_thread_and_delivers_the_report(job):
 
 def test_a_discord_failure_keeps_the_report_in_history(job, monkeypatch):
     logs = []
-    monkeypatch.setattr(scheduler, "log_event", lambda event, message, **details: logs.append(event))
+    monkeypatch.setattr(
+        scheduler, "log_event", lambda event, message, **details: logs.append(event)
+    )
 
-    record = job.run("รายงานที่บันทึกไว้", target={**JOB, "discord_channel_id": "111111111111111111"})
+    record = job.run(
+        "รายงานที่บันทึกไว้", target={**JOB, "discord_channel_id": "111111111111111111"}
+    )
 
     assert record["messages"][-1]["content"] == "รายงานที่บันทึกไว้"
     assert job.discord_messages == []

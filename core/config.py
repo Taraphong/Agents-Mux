@@ -73,10 +73,27 @@ AGENT_CONTINUE_MAX_MESSAGES = 2_000
 AGENT_CONTINUE_MAX_CHARS = 4_000_000
 APPROVAL_TTL_SECONDS = 15 * 60
 MAX_PENDING_APPROVALS = 50
-APPROVAL_REQUIRED_TOOLS = {"write_file", "run_command", "create_skill", "create_schedule", "update_schedule", "update_settings"}
+APPROVAL_REQUIRED_TOOLS = {
+    "write_file",
+    "run_command",
+    "create_skill",
+    "create_schedule",
+    "update_schedule",
+    "update_settings",
+}
 # With machine access on, every tool can touch the whole host, so every tool
 # call is also an approval-required call.
-MACHINE_TOOL_NAMES = {"list_files", "read_file", "write_file", "run_command", "create_skill", "create_schedule", "list_schedules", "update_schedule", "update_settings"}
+MACHINE_TOOL_NAMES = {
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_command",
+    "create_skill",
+    "create_schedule",
+    "list_schedules",
+    "update_schedule",
+    "update_settings",
+}
 SCHEDULE_LOCK_FILE = Path(f"{SCHEDULE_FILE}.lock")
 SCHEDULE_CONTEXT_MESSAGES = 40
 PROTECTED_NAMES = {
@@ -97,7 +114,12 @@ SENSITIVE_ENV_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTI
 # Device pairing: the server generates single-use keys, the client sends a key
 # back and receives an HttpOnly cookie for a long-lived, revocable session.
 AUTH_FILE = Path(os.getenv("AI_WEB_AUTH_FILE", ".app-auth.json"))
-AUTH_ENABLED = os.getenv("AI_WEB_AUTH", "on").strip().lower() not in {"0", "false", "no", "off"}
+AUTH_ENABLED = os.getenv("AI_WEB_AUTH", "on").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
 AUTH_SESSION_COOKIE = "ai-web-session"
 # Browsers refuse to let an insecure origin set a cookie whose name matches an
 # existing Secure cookie (RFC 6265bis, "Leave Secure Cookies Alone"). Without a
@@ -116,7 +138,12 @@ AUTH_PUBLIC_PATHS = {"/pair", "/api/auth/pair", "/api/auth/status"}
 # Styles and scripts must load before the device is paired; they hold no secrets.
 AUTH_PUBLIC_PREFIXES = ("/static/", "/templates/")
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-AUTH_TRUST_PROXY = os.getenv("AI_WEB_TRUST_PROXY", "").strip().lower() in {"1", "true", "yes", "on"}
+AUTH_TRUST_PROXY = os.getenv("AI_WEB_TRUST_PROXY", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 TOOL_INSTRUCTIONS = """
 You have full tool access to this machine: absolute paths and ~/... reach anywhere on the machine, and run_command runs through a real shell (including sudo when the user running the app has permission), starting in the personal llm-wiki vault (llm-wiki/ inside the app folder). In list_files, read_file and write_file a relative path is also resolved inside that vault, so put the files you create there.
 The llm-wiki vault is the shared long-term knowledge base: read llm-wiki/index.md first and follow llm-wiki/AGENTS.md. Write Markdown notes with [[wiki-links]], link every new note from index.md or a project page, capture quick items in llm-wiki/inbox/, and never write API keys, passwords, tokens or private keys into the vault.
@@ -155,14 +182,16 @@ SCHEDULE_RETRY_DELAYS = (300, 900, 1800)
 def is_approval_placeholder(value: object) -> bool:
     """Return whether a message is the page-only approval placeholder."""
     return str(value or "").strip() == APPROVAL_PLACEHOLDER
+
+
 TOOL_CALL_BLOCK_PATTERN = re.compile(r"<tool_call>.*?</tool_call>", re.DOTALL)
 # A reply that was meant to be a tool call but cannot be parsed is retried once
 # with this instruction, instead of being shown to the user as raw JSON.
 TOOL_CALL_REPAIR_INSTRUCTION = (
     "Your previous reply was meant to be a tool call, but it could not be read: "
-    "the block must be one complete JSON object with a \"name\" and an \"arguments\" object, "
+    'the block must be one complete JSON object with a "name" and an "arguments" object, '
     "and it must end with </tool_call>, like "
-    "<tool_call>{\"name\":\"run_command\",\"arguments\":{\"command\":\"curl -s https://example.org\"}}</tool_call>. "
+    '<tool_call>{"name":"run_command","arguments":{"command":"curl -s https://example.org"}}</tool_call>. '
     "Send the same request again as exactly one corrected tool call and nothing else."
 )
 # Defaults for the background memory engine. They live here so core.settings can

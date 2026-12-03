@@ -29,7 +29,9 @@ UPDATE_JOB_LOCK = threading.Lock()
 UPDATE_JOB: dict[str, Any] = {}
 # A real update restarts this process, so the job is also persisted: the new
 # server reads it back to report what happened before the restart.
-UPDATE_STATUS_FILE = Path(os.getenv("AI_WEB_UPDATE_STATUS_FILE", "logs/update-status.json"))
+UPDATE_STATUS_FILE = Path(
+    os.getenv("AI_WEB_UPDATE_STATUS_FILE", "logs/update-status.json")
+)
 
 # update.sh ends every run with this machine-readable line, so the page can show
 # "N files can be updated" instead of guessing from prose.
@@ -60,7 +62,9 @@ def update_build_info() -> dict[str, Any]:
     except OSError:
         return {"app_updated_at": "", "app_size": 0}
     return {
-        "app_updated_at": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
+        "app_updated_at": datetime.fromtimestamp(stat.st_mtime).strftime(
+            "%Y-%m-%d %H:%M"
+        ),
         "app_size": stat.st_size,
     }
 
@@ -84,7 +88,9 @@ def save_update_status(payload: dict[str, Any]) -> None:
     """Persist the running update so the next server process can report it."""
     try:
         UPDATE_STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = UPDATE_STATUS_FILE.with_name(f".{UPDATE_STATUS_FILE.name}.{uuid.uuid4().hex}.tmp")
+        temp_path = UPDATE_STATUS_FILE.with_name(
+            f".{UPDATE_STATUS_FILE.name}.{uuid.uuid4().hex}.tmp"
+        )
         temp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         os.replace(temp_path, UPDATE_STATUS_FILE)
     except OSError:
@@ -114,7 +120,9 @@ def process_is_alive(pid: Any) -> bool:
 def update_log_finished_at() -> str:
     """Use the log's timestamp as the finish time after a server restart."""
     try:
-        return datetime.fromtimestamp(UPDATE_LOG_FILE.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+        return datetime.fromtimestamp(UPDATE_LOG_FILE.stat().st_mtime).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
     except OSError:
         return ""
 
@@ -154,7 +162,11 @@ def update_check_state(snapshot: dict[str, Any], tail: str) -> dict[str, Any]:
     """
     job = snapshot.get("job") or {}
     changed = update_check_result(tail)
-    checked = job.get("mode") == "check" and job.get("ok") is True and not snapshot.get("running")
+    checked = (
+        job.get("mode") == "check"
+        and job.get("ok") is True
+        and not snapshot.get("running")
+    )
     return {
         "finished_at": job.get("finished_at") or "",
         "changed": changed,
@@ -266,20 +278,29 @@ def start_update_job(mode: str, trigger: str = "web") -> "subprocess.Popen[bytes
             raise UpdateJobError("start_failed") from exc
         started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         UPDATE_JOB.clear()
-        UPDATE_JOB.update({
-            "process": new_process,
-            "pid": new_process.pid,
-            "mode": mode,
-            "trigger": trigger,
-            "started_at": started_at,
-            "finished_at": "",
-            "ok": None,
-            "exit_code": None,
-        })
+        UPDATE_JOB.update(
+            {
+                "process": new_process,
+                "pid": new_process.pid,
+                "mode": mode,
+                "trigger": trigger,
+                "started_at": started_at,
+                "finished_at": "",
+                "ok": None,
+                "exit_code": None,
+            }
+        )
         # auto_checked_at is the only record of the last idle check; it survives
         # the restart an apply performs, unlike the in-memory timestamp below.
         status = load_update_status()
-        status.update({"mode": mode, "started_at": started_at, "pid": new_process.pid, "trigger": trigger})
+        status.update(
+            {
+                "mode": mode,
+                "started_at": started_at,
+                "pid": new_process.pid,
+                "trigger": trigger,
+            }
+        )
         if trigger == "auto":
             status["auto_checked_at"] = started_at
         save_update_status(status)
@@ -307,7 +328,11 @@ def maybe_run_auto_check() -> bool:
     except UpdateJobError:
         return False
     _LAST_AUTO_CHECK = time.time()
-    log_event("system.update_auto_check", "Started the idle-time update check", idle_minutes=config["idle_minutes"])
+    log_event(
+        "system.update_auto_check",
+        "Started the idle-time update check",
+        idle_minutes=config["idle_minutes"],
+    )
     return True
 
 
@@ -329,4 +354,6 @@ def start_update_watcher() -> None:
         if _WATCHER_STARTED:
             return
         _WATCHER_STARTED = True
-    threading.Thread(target=update_watch_loop, daemon=True, name="update-watcher").start()
+    threading.Thread(
+        target=update_watch_loop, daemon=True, name="update-watcher"
+    ).start()

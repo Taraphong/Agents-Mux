@@ -85,7 +85,10 @@ def main(argv: list[str]) -> int:
             return 2
 
     if not files:
-        print(f"error: no CSS files found under {', '.join(map(str, targets))}", file=sys.stderr)
+        print(
+            f"error: no CSS files found under {', '.join(map(str, targets))}",
+            file=sys.stderr,
+        )
         return 2
 
     problems: list[str] = []
@@ -98,7 +101,10 @@ def main(argv: list[str]) -> int:
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
-        print(f"\n{len(problems)} brace problem(s); a missing brace makes every rule after it a nested rule that never matches.", file=sys.stderr)
+        print(
+            f"\n{len(problems)} brace problem(s); a missing brace makes every rule after it a nested rule that never matches.",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"OK: {len(files)} CSS file(s), braces balanced")

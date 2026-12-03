@@ -41,7 +41,9 @@ def job_env(monkeypatch):
         "update_schedule",
         lambda job_id, **changes: state["updates"].append((job_id, changes)),
     )
-    monkeypatch.setattr(scheduler, "start_job", lambda job: state["started"].append(job))
+    monkeypatch.setattr(
+        scheduler, "start_job", lambda job: state["started"].append(job)
+    )
     monkeypatch.setattr(
         scheduler,
         "log_event",
@@ -143,7 +145,9 @@ def test_an_invalid_cron_marks_the_job_failed(job_env):
     scheduler.run_due_jobs(at(6, 0))
 
     assert job_env["started"] == []
-    assert job_env["updates"] == [(JOB["id"], {"last_status": "failed", "last_error": "invalid_cron"})]
+    assert job_env["updates"] == [
+        (JOB["id"], {"last_status": "failed", "last_error": "invalid_cron"})
+    ]
 
 
 def test_the_loop_checks_each_new_minute_only(loop):
@@ -160,7 +164,9 @@ def test_the_loop_keeps_running_when_the_jobs_cannot_be_read(loop, monkeypatch):
         raise OSError("cannot read the scheduled jobs")
 
     loop.due = broken
-    monkeypatch.setattr(scheduler, "log_event", lambda event, message, **details: events.append(event))
+    monkeypatch.setattr(
+        scheduler, "log_event", lambda event, message, **details: events.append(event)
+    )
 
     loop.run([at(6, 0)], stop_after_sleeps=1)
 

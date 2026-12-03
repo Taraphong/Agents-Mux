@@ -52,7 +52,9 @@ def patch_models(monkeypatch, ids, *, json_error=None):
 def test_a_probed_model_the_provider_lists_is_ready(monkeypatch):
     patch_models(monkeypatch, ["gemini-2.5-flash", "gemini-3.5-flash-lite"])
 
-    result = provider_readiness(gemini_settings("gemini-2.5-flash"), "en", verify_model=True)
+    result = provider_readiness(
+        gemini_settings("gemini-2.5-flash"), "en", verify_model=True
+    )
 
     assert result["ready"] is True
     assert result["reason"] == ""
@@ -61,7 +63,9 @@ def test_a_probed_model_the_provider_lists_is_ready(monkeypatch):
 def test_a_probed_model_the_provider_does_not_list_is_not_ready(monkeypatch):
     patch_models(monkeypatch, ["gemini-2.5-flash"])
 
-    result = provider_readiness(gemini_settings("gemini-made-up"), "en", verify_model=True)
+    result = provider_readiness(
+        gemini_settings("gemini-made-up"), "en", verify_model=True
+    )
 
     assert result["ready"] is False
     assert "gemini-made-up" in result["reason"]
@@ -71,7 +75,9 @@ def test_a_probed_model_the_provider_does_not_list_is_not_ready(monkeypatch):
 def test_the_probe_reason_speaks_the_requested_language(monkeypatch):
     patch_models(monkeypatch, ["gemini-2.5-flash"])
 
-    result = provider_readiness(gemini_settings("gemini-made-up"), "th", verify_model=True)
+    result = provider_readiness(
+        gemini_settings("gemini-made-up"), "th", verify_model=True
+    )
 
     assert result["ready"] is False
     assert "gemini-made-up" in result["reason"]
@@ -91,7 +97,12 @@ def test_a_cached_status_never_answers_a_verified_probe(monkeypatch):
     patch_models(monkeypatch, ["gemini-2.5-flash"])
 
     assert provider_readiness(gemini_settings("gemini-made-up"), "en")["ready"] is True
-    assert provider_readiness(gemini_settings("gemini-made-up"), "en", verify_model=True)["ready"] is False
+    assert (
+        provider_readiness(gemini_settings("gemini-made-up"), "en", verify_model=True)[
+            "ready"
+        ]
+        is False
+    )
 
 
 def test_the_probe_reads_an_openai_compatible_model_list(monkeypatch):
@@ -104,7 +115,9 @@ def test_the_probe_reads_an_openai_compatible_model_list(monkeypatch):
         def json(self):
             return {"data": [{"id": "gpt-4.1-mini"}]}
 
-    monkeypatch.setattr(core.providers.requests, "get", lambda url, **kwargs: FakeResponse())
+    monkeypatch.setattr(
+        core.providers.requests, "get", lambda url, **kwargs: FakeResponse()
+    )
     settings = {
         "provider": "openai",
         "model": "gpt-4.1-mini",
@@ -120,7 +133,9 @@ def test_the_probe_reads_an_openai_compatible_model_list(monkeypatch):
 def test_an_unreadable_model_list_keeps_the_key_result(monkeypatch):
     patch_models(monkeypatch, [], json_error=ValueError("not json"))
 
-    result = provider_readiness(gemini_settings("gemini-anything"), "en", verify_model=True)
+    result = provider_readiness(
+        gemini_settings("gemini-anything"), "en", verify_model=True
+    )
 
     assert result["ready"] is True
 
@@ -135,16 +150,29 @@ def test_the_status_route_probes_without_touching_saved_settings(monkeypatch):
     monkeypatch.setattr(
         index_routes,
         "provider_readiness",
-        lambda settings, language, verify_model=False: seen.append(
-            (settings.get("provider"), settings.get("model"), language, verify_model)
-        )
-        or {"ready": True, "provider": settings.get("provider"), "model": settings.get("model")},
+        lambda settings, language, verify_model=False: (
+            seen.append(
+                (
+                    settings.get("provider"),
+                    settings.get("model"),
+                    language,
+                    verify_model,
+                )
+            )
+            or {
+                "ready": True,
+                "provider": settings.get("provider"),
+                "model": settings.get("model"),
+            }
+        ),
     )
     app = Flask(__name__)
     app.register_blueprint(index_bp)
     client = app.test_client()
 
-    body = client.get("/api/status?provider=gemini&model=probed-model&lang=en").get_json()
+    body = client.get(
+        "/api/status?provider=gemini&model=probed-model&lang=en"
+    ).get_json()
 
     assert body["provider"] == "gemini"
     assert body["model"] == "probed-model"
@@ -163,7 +191,9 @@ def test_the_status_route_does_not_verify_the_saved_model(monkeypatch):
     monkeypatch.setattr(
         index_routes,
         "provider_readiness",
-        lambda settings, language, verify_model=False: seen.append(verify_model) or {"ready": True},
+        lambda settings, language, verify_model=False: (
+            seen.append(verify_model) or {"ready": True}
+        ),
     )
     app = Flask(__name__)
     app.register_blueprint(index_bp)

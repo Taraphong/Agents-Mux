@@ -162,7 +162,9 @@ def test_forget_is_busy_while_a_run_holds_the_lock(engine):
     assert engine.MEMORY_FILE.read_text(encoding="utf-8") == before
 
 
-def test_forget_keeps_the_entry_when_the_tombstone_cannot_be_written(engine, monkeypatch):
+def test_forget_keeps_the_entry_when_the_tombstone_cannot_be_written(
+    engine, monkeypatch
+):
     item = promoted_entry(engine, "must survive a database failure", ENTRY_A)
     engine.promote([item], limit=10)
     before = engine.MEMORY_FILE.read_text(encoding="utf-8")
@@ -210,7 +212,9 @@ def test_reindex_resets_derived_tables_but_keeps_tombstones(engine):
 
     with engine._session() as connection:
         for table in ("message", "candidate", "cluster", "source"):
-            assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+            assert (
+                connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+            )
         assert connection.execute("SELECT COUNT(*) FROM forgotten").fetchone()[0] == 1
         assert engine._get_meta(connection, "last_ingest_at") == ""
     # A reset index never rewrites the published memories.
@@ -240,7 +244,9 @@ def test_dry_run_writes_nothing_and_rolls_back_the_index(engine):
         ],
     )
 
-    result = engine.run(dry_run=True, settings={"memory": {"llm": False}}, language="en")
+    result = engine.run(
+        dry_run=True, settings={"memory": {"llm": False}}, language="en"
+    )
 
     assert result["dry_run"] is True
     assert not engine.MEMORY_FILE.exists()
@@ -273,7 +279,9 @@ def test_run_promotes_and_the_promoted_entry_can_be_forgotten(engine):
     assert "deploy key" not in engine.MEMORY_FILE.read_text(encoding="utf-8")
 
 
-def test_a_run_that_fails_after_promotion_removes_what_it_published(engine, monkeypatch):
+def test_a_run_that_fails_after_promotion_removes_what_it_published(
+    engine, monkeypatch
+):
     write_history(
         engine,
         [
@@ -335,7 +343,9 @@ def prepare_scheduler(monkeypatch, engine, settings):
     monkeypatch.setattr(
         engine,
         "_run_from_scheduler",
-        lambda *_args, **_kwargs: pytest.fail("the scheduler must not start a run here"),
+        lambda *_args, **_kwargs: pytest.fail(
+            "the scheduler must not start a run here"
+        ),
     )
 
 

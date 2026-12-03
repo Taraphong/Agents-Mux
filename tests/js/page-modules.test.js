@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { installLanguageAwareFetch } from "../../templates/index/api.js";
+import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
+import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "../../templates/index/history.js";
+import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
+import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
+import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
+
+test("translations switch language and interpolate values", () => {
+  const storage = { value: "", getItem() { return this.value; }, setItem(_key, value) { this.value = value; } };
+  assert.equal(setCurrentLanguage("th", storage), "th");
+  assert.equal(t("chat.typingElapsed", { seconds: 4 }), "· 4 วิ");
+  assert.equal(setCurrentLanguage("xx", storage), "en");
+  assert.ok(I18N.en["chat.typingElapsed"]);
+});
+
+test("API fetch adds language only to API requests", async () => {
+  setCurrentLanguage("th", { setItem() {} });
+  const calls = [];
+  const host = { fetch: async (...args) => { calls.push(args); return "ok"; }, Request };
+  installLanguageAwareFetch(host);
+  await host.fetch("/api/settings");
+  await host.fetch("/static/file.js");
+  assert.equal(new Headers(calls[0][1].headers).get("X-Interface-Language"), "th");
+  assert.equal(calls[1][1], undefined);
+});
+
+test("chat attachment metadata is classified without a DOM", () => {
+  assert.equal(attachmentExtension("folder/Example.PY"), "py");
+  assert.equal(attachmentKind({ mime_type: "image/png" }), "image");
+  assert.equal(attachmentKind({ content: "print(1)", name: "run.py" }), "code");
+  assert.equal(attachmentSize({ content: "hé" }), 3);
+});
+
+test("history title and payload helpers preserve only durable fields", () => {
+  assert.equal(normalizeConversationTitle("  hello\n world  "), "hello world");
+  assert.equal(normalizeConversationTitle(" "), null);
+  assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12 }), { role: "user", attachment: { name: "x.png" } });
+});
+
+test("history title actions keep user changes and fall back to the prompt", async () => {
+  const requests = [];
+  let id = "chat-1", title = "first prompt", loaded = 0;
+  const actions = createHistoryTitleActions({
+    fetcher: async (url, options) => { requests.push({ url, options }); return url === "/api/history/title" ? { ok: false } : { ok: true }; },
+    model: () => "model", language: () => "th", conversationId: () => id,
+    conversationTitle: () => title, setConversationTitle: (value) => { title = value; },
+    loadHistoryList: async () => { loaded += 1; },
+  });
+  await actions.refreshTitleAfterPromptEdit(id, "edited prompt", "first prompt");
+  assert.equal(title, "edited prompt");
+  assert.equal(requests.length, 2);
+  assert.equal(JSON.parse(requests[0].options.body).lang, "th");
+  assert.equal(loaded, 1);
+});
+
+test("settings normalizers select safe defaults and keep custom URLs empty", () => {
+  const urls = { openai: "https://api.example", gemini: "https://gemini.example" };
+  assert.equal(resolveSettingsProvider(null), "openai");
+  assert.equal(resolveSettingsBaseUrl({ provider: "custom" }, urls), "");
+  assert.equal(resolveSettingsBaseUrl({ provider: "gemini" }, urls), urls.gemini);
+  assert.deepEqual(liveModelChoices(["gemini-live", "gemini-transcribe"], "", "gemini-old"), ["gemini-live"]);
+  assert.deepEqual(liveModelChoices([], "", "gemini-old"), ["gemini-old"]);
+});
+
+test("schedule refresh polls only on the visible schedule view", () => {
+  let callback, clears = 0, calls = 0, view = "chat", hidden = false;
+  const refresh = createScheduleRefresh({
+    loadSchedules: () => { calls += 1; }, activeView: () => view, isHidden: () => hidden,
+    setIntervalFn: (fn) => { callback = fn; return 7; }, clearIntervalFn: (id) => { assert.equal(id, 7); clears += 1; },
+  });
+  refresh.start(); callback(); assert.equal(calls, 0);
+  view = "schedule"; callback(); assert.equal(calls, 1);
+  hidden = true; callback(); assert.equal(calls, 1);
+  hidden = false; refresh.onVisibilityChange(); assert.equal(calls, 2);
+  refresh.stop(); assert.equal(clears, 1);
+  assert.equal(schedulesSignature([{ id: "a", last_run_at: "old" }]), schedulesSignature([{ id: "a", last_run_at: "new" }]));
+});
+
+test("retry labels use the pending local run time and hide expired jobs", () => {
+  process.env.TZ = "Asia/Bangkok";
+  const now = Date.parse("2026-11-25T23:02:00Z");
+  const translate = (key, vars) => key === "schedule.retryAt" ? `Retry at ${vars.time}` : key;
+  assert.equal(scheduleRetryText({ retry_at: "2026-11-26T06:07:00+07:00" }, translate, now), "Retry at 06:07");
+  assert.equal(scheduleRetryText({ retry_at: "2026-11-26T06:07:00+07:00" }, translate, now + 10 * 60_000), "");
+  assert.equal(scheduleRetryText({ retry_at: "yesterday" }, translate, now), "");
+  assert.equal(scheduleRetryText({ retry_at: " " }, translate, now), "");
+});

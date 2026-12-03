@@ -48,10 +48,14 @@ def load_schedules() -> list[dict[str, Any]]:
 
 def save_schedules(jobs: list[dict[str, Any]]) -> None:
     """Write the scheduled jobs list to disk as formatted JSON."""
-    SCHEDULE_FILE.write_text(json.dumps(jobs, ensure_ascii=False, indent=2), encoding="utf-8")
+    SCHEDULE_FILE.write_text(
+        json.dumps(jobs, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
-def cron_values(field: str, minimum: int, maximum: int, alias_max: int | None = None) -> set[int]:
+def cron_values(
+    field: str, minimum: int, maximum: int, alias_max: int | None = None
+) -> set[int]:
     """Expand one cron field into concrete values, rejecting malformed input."""
     upper = alias_max if alias_max is not None else maximum
     values: set[int] = set()
@@ -69,7 +73,9 @@ def cron_values(field: str, minimum: int, maximum: int, alias_max: int | None = 
             start_text, end_text = base.split("-", 1)
             start, end = int(start_text), int(end_text)
             if start > end:
-                raise ValueError("Invalid cron range (the first value must not exceed the last)")
+                raise ValueError(
+                    "Invalid cron range (the first value must not exceed the last)"
+                )
         else:
             start = int(base)
             # "N/step" (e.g. 0/5) starts at N and repeats every step, while a
@@ -77,7 +83,9 @@ def cron_values(field: str, minimum: int, maximum: int, alias_max: int | None = 
             # "0/5" into "minute 0 only".
             end = upper if step_text else start
         if start > end:
-            raise ValueError("Invalid cron range (the first value must not exceed the last)")
+            raise ValueError(
+                "Invalid cron range (the first value must not exceed the last)"
+            )
         if start < minimum or end > upper:
             raise ValueError(f"The cron value must be between {minimum} and {upper}")
         values.update(range(start, end + 1, step))
@@ -97,7 +105,9 @@ def validate_cron(expression: str) -> str:
     expression = aliases.get(str(expression).strip().lower(), str(expression).strip())
     fields = expression.split()
     if len(fields) != 5:
-        raise ValueError("A cron expression needs 5 fields, for example */5 * * * * or 0 9 * * 1-5")
+        raise ValueError(
+            "A cron expression needs 5 fields, for example */5 * * * * or 0 9 * * 1-5"
+        )
     for field, minimum, maximum, alias_max in zip(
         fields, (0, 0, 1, 1, 0), (59, 23, 31, 12, 6), (None, None, None, None, 7)
     ):

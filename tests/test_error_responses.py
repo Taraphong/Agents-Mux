@@ -39,8 +39,7 @@ def _is_exception_text(node: ast.AST) -> bool:
             return any(_is_exception_name(argument) for argument in node.args)
     if isinstance(node, ast.JoinedStr):
         return any(
-            isinstance(value, ast.FormattedValue)
-            and _is_exception_name(value.value)
+            isinstance(value, ast.FormattedValue) and _is_exception_name(value.value)
             for value in node.values
         )
     if (
@@ -89,7 +88,9 @@ def test_the_guard_detects_exception_text(source):
 
 
 def test_the_guard_allows_a_response_without_exception_text():
-    assert _offending_lines(ast.parse('jsonify({"ok": True, "error": "missing"})')) == []
+    assert (
+        _offending_lines(ast.parse('jsonify({"ok": True, "error": "missing"})')) == []
+    )
 
 
 def test_routes_never_put_exception_text_in_a_response():
@@ -203,7 +204,10 @@ def test_server_action_failure_is_generic(client, tmp_path, monkeypatch):
 
     assert response.status_code == 500
     assert body["ok"] is False
-    assert body["error"] == "Could not start the server control command; check the system log"
+    assert (
+        body["error"]
+        == "Could not start the server control command; check the system log"
+    )
     assert MARKER not in response.get_data(as_text=True)
     assert any(
         MARKER in error for error in _logged_errors("system.server_action_failed")

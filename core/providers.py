@@ -91,8 +91,17 @@ GEMINI_PROBE_RETRY_DELAY = 1.0
 # or image response modality), so they are not text-probed here; they stay in
 # the "other" group, where their own endpoint is checked.
 GEMINI_MEDIA_MODEL_TAGS = (
-    "tts", "image", "veo", "imagen", "lyria", "embedding",
-    "live", "transcribe", "translate", "robotics", "genie",
+    "tts",
+    "image",
+    "veo",
+    "imagen",
+    "lyria",
+    "embedding",
+    "live",
+    "transcribe",
+    "translate",
+    "robotics",
+    "genie",
 )
 GEMINI_CAPABILITY_CACHE_TTL = 300
 # Each entry keeps the checked key beside the report, so a result is only reused
@@ -108,8 +117,13 @@ MULTIMODAL_MIME_PREFIXES = ("image/", "audio/", "video/")
 # A provider key must not travel in clear text to a remote host. Loopback stays
 # allowed for local OpenAI-compatible servers, and an operator can opt in to
 # plain HTTP for the rest of a self-hosted network.
-ALLOW_INSECURE_PROVIDER_HTTP = os.getenv("AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP", "").strip().lower() in {
-    "1", "true", "yes", "on",
+ALLOW_INSECURE_PROVIDER_HTTP = os.getenv(
+    "AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP", ""
+).strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
 }
 
 
@@ -134,12 +148,16 @@ def ensure_secure_model_endpoint(url: str) -> None:
     except ValueError:
         # An unmatched IPv6 bracket makes urlsplit raise; report a configuration
         # error the endpoint can localize instead of an opaque HTTP 500.
-        raise RuntimeError("The provider Base URL is invalid — check the value in Settings") from None
+        raise RuntimeError(
+            "The provider Base URL is invalid — check the value in Settings"
+        ) from None
     scheme = parsed.scheme.lower()
     if scheme == "https":
         return
     if scheme != "http":
-        raise RuntimeError(f"The provider endpoint must be http/https (found {scheme or 'no scheme'})")
+        raise RuntimeError(
+            f"The provider endpoint must be http/https (found {scheme or 'no scheme'})"
+        )
     host = (parsed.hostname or "").strip().lower()
     if host == "localhost":
         return
@@ -149,7 +167,11 @@ def ensure_secure_model_endpoint(url: str) -> None:
     except ValueError:
         pass
     if ALLOW_INSECURE_PROVIDER_HTTP:
-        log_event("provider.insecure_http", "Sending the API key over http because AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP is set", host=host)
+        log_event(
+            "provider.insecure_http",
+            "Sending the API key over http because AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP is set",
+            host=host,
+        )
         return
     raise RuntimeError(
         f"Refused to send the API key over http to {host or 'an unknown host'} "
@@ -186,7 +208,9 @@ def provider_models_get(
     return response
 
 
-def list_models(provider: str, settings: dict[str, Any], timeout: float = 30) -> list[dict[str, str]]:
+def list_models(
+    provider: str, settings: dict[str, Any], timeout: float = 30
+) -> list[dict[str, str]]:
     """Fetch the available models for a provider, using its API key."""
     provider = normalize_provider(provider)
     key = get_api_key(provider, settings)
@@ -195,7 +219,9 @@ def list_models(provider: str, settings: dict[str, Any], timeout: float = 30) ->
     # A local llama-server/Ollama serves /models without a key, matching the
     # rule call_openai() and provider_readiness() use for the chat request.
     if not key and not keyless_loopback_provider(provider, settings):
-        raise RuntimeError("No API key is configured, so the model list cannot be fetched")
+        raise RuntimeError(
+            "No API key is configured, so the model list cannot be fetched"
+        )
     if provider == "gemini":
         response = provider_models_get(
             f"{get_base_url('gemini', settings)}/models",
@@ -203,7 +229,14 @@ def list_models(provider: str, settings: dict[str, Any], timeout: float = 30) ->
             timeout=timeout,
         )
         models = response.json().get("models", [])
-        return [{"id": item["name"].removeprefix("models/"), "name": item.get("displayName", item["name"])} for item in models if "generateContent" in item.get("supportedGenerationMethods", [])]
+        return [
+            {
+                "id": item["name"].removeprefix("models/"),
+                "name": item.get("displayName", item["name"]),
+            }
+            for item in models
+            if "generateContent" in item.get("supportedGenerationMethods", [])
+        ]
     if provider == "anthropic":
         try:
             response = provider_models_get(
@@ -213,7 +246,9 @@ def list_models(provider: str, settings: dict[str, Any], timeout: float = 30) ->
             )
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else "?"
-            raise RuntimeError(f"Anthropic answered HTTP {status} — check the API key again") from exc
+            raise RuntimeError(
+                f"Anthropic answered HTTP {status} — check the API key again"
+            ) from exc
         data = response.json().get("data", [])
         models = [
             {"id": item["id"], "name": item.get("display_name") or item["id"]}
@@ -230,7 +265,10 @@ def list_models(provider: str, settings: dict[str, Any], timeout: float = 30) ->
         timeout=timeout,
     )
     models = response.json().get("data", [])
-    return [{"id": item["id"], "name": item["id"]} for item in sorted(models, key=lambda item: item.get("id", ""))]
+    return [
+        {"id": item["id"], "name": item["id"]}
+        for item in sorted(models, key=lambda item: item.get("id", ""))
+    ]
 
 
 def static_model_names(provider: str, settings: dict[str, Any]) -> list[str]:
@@ -250,10 +288,18 @@ def refresh_model_names(provider: str, settings: dict[str, Any]) -> None:
     try:
         names = [
             str(item.get("id", ""))
-            for item in list_models(provider, settings, timeout=MODEL_LIST_REFRESH_TIMEOUT)
+            for item in list_models(
+                provider, settings, timeout=MODEL_LIST_REFRESH_TIMEOUT
+            )
             if item.get("id")
         ]
-    except (requests.RequestException, RuntimeError, KeyError, TypeError, ValueError) as exc:
+    except (
+        requests.RequestException,
+        RuntimeError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ) as exc:
         last_logged = MODEL_LIST_ERROR_LOGGED.get(provider, 0)
         if time.time() - last_logged > 60:
             MODEL_LIST_ERROR_LOGGED[provider] = time.time()
@@ -309,7 +355,9 @@ def get_api_key(provider: str, settings: dict[str, Any] | None = None) -> str:
     settings = settings if settings is not None else load_settings()
     key = stored_api_keys(settings).get(provider, "")
     if not key:
-        key = str(os.getenv(PROVIDER_ENV_KEYS.get(provider, "OPENAI_API_KEY"), "")).strip()
+        key = str(
+            os.getenv(PROVIDER_ENV_KEYS.get(provider, "OPENAI_API_KEY"), "")
+        ).strip()
     return key
 
 
@@ -350,7 +398,10 @@ def key_looks_plausible(key: str, provider: str = "openai", base_url: str = "") 
         return False
     if provider in {"gemini", "anthropic"}:
         return len(key) >= 20
-    official = base_url.rstrip("/") in {"https://api.openai.com/v1", "https://api.openai.com"}
+    official = base_url.rstrip("/") in {
+        "https://api.openai.com/v1",
+        "https://api.openai.com",
+    }
     # Self-hosted OpenAI-compatible servers may accept short local keys.
     return len(key) >= 20 if official else True
 
@@ -431,7 +482,11 @@ def provider_key_check(
     # target, so the cache must not hand one out for the other.
     cache_key = f"{provider}|{base_url}|{model}|{language}|{int(verify_model)}"
     cached = STATUS_CACHE.get(cache_key)
-    if cached and time.time() - cached[0] < STATUS_CACHE_TTL and same_secret(cached[1], key):
+    if (
+        cached
+        and time.time() - cached[0] < STATUS_CACHE_TTL
+        and same_secret(cached[1], key)
+    ):
         return {**cached[2], "cached": True}
     result: dict[str, Any]
     try:
@@ -460,11 +515,21 @@ def provider_key_check(
                 allow_redirects=False,
             )
         if 300 <= response.status_code < 400:
-            raise RuntimeError("The endpoint answered with a redirect; the API key is not forwarded across it")
+            raise RuntimeError(
+                "The endpoint answered with a redirect; the API key is not forwarded across it"
+            )
         if response.status_code in {401, 403}:
-            result = {"ready": False, "reason": status_message(language, "invalid_key", label=label), "status": response.status_code}
+            result = {
+                "ready": False,
+                "reason": status_message(language, "invalid_key", label=label),
+                "status": response.status_code,
+            }
         elif response.status_code == 404:
-            result = {"ready": False, "reason": status_message(language, "endpoint_missing", label=label), "status": 404}
+            result = {
+                "ready": False,
+                "reason": status_message(language, "endpoint_missing", label=label),
+                "status": 404,
+            }
         elif response.ok and provider == "anthropic":
             probe = requests.post(
                 f"{base_url}/messages",
@@ -482,15 +547,31 @@ def provider_key_check(
                 allow_redirects=False,
             )
             if 300 <= probe.status_code < 400:
-                raise RuntimeError("The endpoint answered with a redirect; the API key is not forwarded across it")
+                raise RuntimeError(
+                    "The endpoint answered with a redirect; the API key is not forwarded across it"
+                )
             if probe.status_code in {401, 403}:
-                result = {"ready": False, "reason": status_message(language, "invalid_key", label=label), "status": probe.status_code}
+                result = {
+                    "ready": False,
+                    "reason": status_message(language, "invalid_key", label=label),
+                    "status": probe.status_code,
+                }
             elif probe.status_code == 404:
-                result = {"ready": False, "reason": status_message(language, "anthropic_model_missing"), "status": 404}
+                result = {
+                    "ready": False,
+                    "reason": status_message(language, "anthropic_model_missing"),
+                    "status": 404,
+                }
             elif probe.ok:
                 result = {"ready": True, "reason": "", "status": probe.status_code}
             else:
-                result = {"ready": False, "reason": status_message(language, "anthropic_model_error", status=probe.status_code), "status": probe.status_code}
+                result = {
+                    "ready": False,
+                    "reason": status_message(
+                        language, "anthropic_model_error", status=probe.status_code
+                    ),
+                    "status": probe.status_code,
+                }
         elif response.ok:
             # HTTP 200 from /models only proves the key works; a typo or a
             # retired id would otherwise be called ready and fail on the first
@@ -499,19 +580,33 @@ def provider_key_check(
             if listed and model not in listed:
                 result = {
                     "ready": False,
-                    "reason": status_message(language, "model_not_found", label=label, model=model),
+                    "reason": status_message(
+                        language, "model_not_found", label=label, model=model
+                    ),
                     "status": response.status_code,
                 }
             else:
                 result = {"ready": True, "reason": "", "status": response.status_code}
         else:
-            result = {"ready": False, "reason": status_message(language, "http_error", label=label, status=response.status_code), "status": response.status_code}
+            result = {
+                "ready": False,
+                "reason": status_message(
+                    language, "http_error", label=label, status=response.status_code
+                ),
+                "status": response.status_code,
+            }
     except RuntimeError as exc:
         # A refused insecure endpoint or a redirect is a configuration result,
         # not a connection failure.
         result = {"ready": False, "reason": str(exc)[:300], "status": None}
     except requests.RequestException as exc:
-        result = {"ready": False, "reason": status_message(language, "connection_failed", label=label, error=exc.__class__.__name__), "status": None}
+        result = {
+            "ready": False,
+            "reason": status_message(
+                language, "connection_failed", label=label, error=exc.__class__.__name__
+            ),
+            "status": None,
+        }
     STATUS_CACHE[cache_key] = (time.time(), key, result)
     return {**result, "cached": False}
 
@@ -544,20 +639,46 @@ def provider_readiness(
     key = get_api_key(provider, settings)
     base = {"provider": provider, "model": model}
     if provider == "custom" and not get_base_url(provider, settings):
-        return {**base, "ready": False, "reason": status_message(language, "custom_base_url_missing"), "checked": "local"}
+        return {
+            **base,
+            "ready": False,
+            "reason": status_message(language, "custom_base_url_missing"),
+            "checked": "local",
+        }
     keyless_local = keyless_loopback_provider(provider, settings)
     if not key and not keyless_local:
-        return {**base, "ready": False, "reason": status_message(language, "missing_key", label=label), "checked": "local"}
+        return {
+            **base,
+            "ready": False,
+            "reason": status_message(language, "missing_key", label=label),
+            "checked": "local",
+        }
     if not model:
-        return {**base, "ready": False, "reason": status_message(language, "missing_model", label=label), "checked": "local"}
+        return {
+            **base,
+            "ready": False,
+            "reason": status_message(language, "missing_model", label=label),
+            "checked": "local",
+        }
     if keyless_local and not key:
         # A no-key local server is usable, and the request path already accepts
         # it: without this the page disabled Send for a working setup.
         return {**base, "ready": True, "reason": "", "checked": "local"}
     if not key_looks_plausible(key, provider, get_base_url(provider, settings)):
-        return {**base, "ready": False, "reason": status_message(language, "invalid_key_shape", label=label), "checked": "local"}
+        return {
+            **base,
+            "ready": False,
+            "reason": status_message(language, "invalid_key_shape", label=label),
+            "checked": "local",
+        }
     check = provider_key_check(provider, settings, language, verify_model)
-    return {**base, "ready": check["ready"], "reason": check["reason"], "checked": "api", "cached": check.get("cached", False)}
+    return {
+        **base,
+        "ready": check["ready"],
+        "reason": check["reason"],
+        "checked": "api",
+        "cached": check.get("cached", False),
+    }
 
 
 def gemini_base_url(settings: dict[str, Any]) -> str:
@@ -599,7 +720,9 @@ def gemini_post(
     return response
 
 
-def gemini_model_metadata(settings: dict[str, Any], timeout: float = 30) -> list[dict[str, Any]]:
+def gemini_model_metadata(
+    settings: dict[str, Any], timeout: float = 30
+) -> list[dict[str, Any]]:
     """Fetch full Gemini model metadata, including supported generation methods."""
     key = get_api_key("gemini", settings)
     if not key:
@@ -629,12 +752,16 @@ def gemini_model_metadata(settings: dict[str, Any], timeout: float = 30) -> list
 
 def gemini_feature_groups(models: list[dict[str, Any]]) -> dict[str, list[str]]:
     """Split Gemini models into the feature groups shown in Settings."""
-    groups: dict[str, list[str]] = {name: [] for name in ("multimodal", "live", "decisions", "other")}
+    groups: dict[str, list[str]] = {
+        name: [] for name in ("multimodal", "live", "decisions", "other")
+    }
     for item in models:
         name = str(item.get("name") or "").removeprefix("models/")
         if not name:
             continue
-        methods = {str(method) for method in item.get("supportedGenerationMethods") or []}
+        methods = {
+            str(method) for method in item.get("supportedGenerationMethods") or []
+        }
         lowered = name.lower()
         if "generateContent" in methods:
             groups["multimodal"].append(name)
@@ -649,7 +776,9 @@ def gemini_feature_groups(models: list[dict[str, Any]]) -> dict[str, list[str]]:
             "createCachedContent",
             "batchGenerateContent",
         }
-        if remaining or any(tag in lowered for tag in ("embedding", "imagen", "veo", "lyria", "tts")):
+        if remaining or any(
+            tag in lowered for tag in ("embedding", "imagen", "veo", "lyria", "tts")
+        ):
             groups["other"].append(name)
     return groups
 
@@ -740,7 +869,9 @@ def gemini_probe_call(
     """
     for attempt in (0, 1):
         try:
-            gemini_post(path, settings, key, payload, timeout=GEMINI_PROBE_TIMEOUT_SECONDS)
+            gemini_post(
+                path, settings, key, payload, timeout=GEMINI_PROBE_TIMEOUT_SECONDS
+            )
             return GEMINI_PROBE_READY
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else 0
@@ -793,7 +924,8 @@ def gemini_probe_group(
     limit = GEMINI_PROBE_LIMITS.get(group, 0)
     if group == "multimodal":
         names = [
-            name for name in names
+            name
+            for name in names
             if not any(tag in name.lower() for tag in GEMINI_MEDIA_MODEL_TAGS)
         ]
     candidates = names[:limit]
@@ -823,12 +955,18 @@ def gemini_probe_group(
     return result
 
 
-def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: bool = False) -> dict[str, Any]:
+def gemini_capabilities(
+    settings: dict[str, Any], language: str = "en", force: bool = False
+) -> dict[str, Any]:
     """Report which Gemini feature groups the configured key can reach."""
     global GEMINI_CAPABILITY_PROBE
     key = get_api_key("gemini", settings)
     if not key:
-        return {"ready": False, "error": status_message(language, "gemini_key_missing"), "groups": {}}
+        return {
+            "ready": False,
+            "error": status_message(language, "gemini_key_missing"),
+            "groups": {},
+        }
     cache_key = gemini_base_url(settings)
     now = time.time()
     with GEMINI_CAPABILITY_LOCK:
@@ -845,7 +983,9 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
                 return {
                     **cached[2],
                     "error": status_message(
-                        language, cached[2]["error_key"], error=cached[2].get("error_arg", "")
+                        language,
+                        cached[2]["error_key"],
+                        error=cached[2].get("error_arg", ""),
                     ),
                 }
             return cached[2]
@@ -857,7 +997,9 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
     except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
         result = {
             "ready": False,
-            "error": status_message(language, "gemini_capability_failed", error=exc.__class__.__name__),
+            "error": status_message(
+                language, "gemini_capability_failed", error=exc.__class__.__name__
+            ),
             "error_key": "gemini_capability_failed",
             "error_arg": exc.__class__.__name__,
             "groups": {},
@@ -877,9 +1019,7 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
     groups: dict[str, dict[str, Any]] = {}
     for group_name in ("multimodal", "live", "decisions", "other"):
         catalog = raw_groups.get(group_name, [])
-        probed = gemini_probe_group(
-            group_name, catalog, methods_by_name, settings, key
-        )
+        probed = gemini_probe_group(group_name, catalog, methods_by_name, settings, key)
         verified = probed["ready"]
         groups[group_name] = {
             "ready": bool(verified),
@@ -905,7 +1045,8 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
     # Transcription and translation Live models cannot hold a voice chat, so
     # prefer a plain conversational ``*-live`` model for the default.
     conversation_live = [
-        name for name in live_models
+        name
+        for name in live_models
         if "transcribe" not in name.lower() and "translate" not in name.lower()
     ]
     live_default = next(
@@ -931,7 +1072,11 @@ def gemini_capabilities(settings: dict[str, Any], language: str = "en", force: b
         "groups": groups,
         "live_default": live_default,
         "decision_default": next(
-            (name for name in raw_groups.get("decisions", []) if "decision" in name.lower()),
+            (
+                name
+                for name in raw_groups.get("decisions", [])
+                if "decision" in name.lower()
+            ),
             GEMINI_DECISION_MODEL,
         ),
     }
@@ -950,7 +1095,9 @@ def attachment_payload(value: Any) -> dict[str, str] | None:
     data = value.get("data")
     if not name or not mime_type or not isinstance(data, str) or not data:
         return None
-    if mime_type not in MULTIMODAL_MIME_TYPES and not mime_type.startswith(MULTIMODAL_MIME_PREFIXES):
+    if mime_type not in MULTIMODAL_MIME_TYPES and not mime_type.startswith(
+        MULTIMODAL_MIME_PREFIXES
+    ):
         return None
     if len(data) > 4 * ((MULTIMODAL_MAX_BYTES + 2) // 3):
         return None
@@ -963,21 +1110,35 @@ def attachment_payload(value: Any) -> dict[str, str] | None:
     return {"name": name, "mime_type": mime_type, "data": data}
 
 
-def clean_messages(messages: list[dict[str, Any]], settings: dict[str, Any]) -> list[dict[str, Any]]:
+def clean_messages(
+    messages: list[dict[str, Any]], settings: dict[str, Any]
+) -> list[dict[str, Any]]:
     """Keep text and validated inline attachments, then prepend the system prompt.
 
     Preserves native tool_calls and tool_call_id fields so function-calling
     turns survive the cleaning step and reach the provider.
     """
-    result: list[dict[str, Any]] = [{"role": "system", "content": settings.get("system_prompt", "")}] if settings.get("system_prompt") else []
+    result: list[dict[str, Any]] = (
+        [{"role": "system", "content": settings.get("system_prompt", "")}]
+        if settings.get("system_prompt")
+        else []
+    )
     for item in messages:
         content = item.get("content", "")
         attachment = attachment_payload(item.get("attachment"))
         if attachment:
-            entry: dict[str, Any] = {"role": item.get("role", "user"), "content": content, "attachment": attachment}
+            entry: dict[str, Any] = {
+                "role": item.get("role", "user"),
+                "content": content,
+                "attachment": attachment,
+            }
         else:
             legacy = item.get("attachment")
-            if isinstance(legacy, dict) and legacy.get("name") and legacy.get("content"):
+            if (
+                isinstance(legacy, dict)
+                and legacy.get("name")
+                and legacy.get("content")
+            ):
                 content = f"{content}\n\n[Attachment: {legacy['name']}]\n```\n{legacy['content']}\n```"
             entry = {"role": item.get("role", "user"), "content": content}
         if isinstance(item.get("tool_calls"), list):
@@ -1013,22 +1174,26 @@ def gemini_parts(message: dict[str, Any]) -> list[dict[str, Any]]:
         if text:
             parts.append({"text": text})
         for tc in message["tool_calls"]:
-            parts.append({
-                "functionCall": {
-                    "name": tc.get("name", ""),
-                    "args": tc.get("arguments", {}),
+            parts.append(
+                {
+                    "functionCall": {
+                        "name": tc.get("name", ""),
+                        "args": tc.get("arguments", {}),
+                    }
                 }
-            })
+            )
         return parts or [{"text": ""}]
     if role == "tool":
         name = str(message.get("tool_call_name", "") or message.get("name", ""))
         result = str(message.get("content") or "")
-        parts.append({
-            "functionResponse": {
-                "name": name,
-                "response": {"result": result},
+        parts.append(
+            {
+                "functionResponse": {
+                    "name": name,
+                    "response": {"result": result},
+                }
             }
-        })
+        )
         return parts
     text = str(message.get("content") or "")
     attachment = message.get("attachment")
@@ -1037,7 +1202,14 @@ def gemini_parts(message: dict[str, Any]) -> list[dict[str, Any]]:
     if isinstance(attachment, dict) and attachment.get("data"):
         if not text:
             parts.append({"text": f"[Attachment: {attachment['name']}]"})
-        parts.append({"inlineData": {"mimeType": attachment["mime_type"], "data": attachment["data"]}})
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": attachment["mime_type"],
+                    "data": attachment["data"],
+                }
+            }
+        )
     return parts or [{"text": ""}]
 
 
@@ -1045,11 +1217,20 @@ def openai_content(message: dict[str, Any]) -> Any:
     """Map an attachment to an OpenAI image part; other binaries stay text-only."""
     attachment = message.get("attachment")
     text = str(message.get("content") or "")
-    if isinstance(attachment, dict) and str(attachment.get("mime_type") or "").startswith("image/"):
+    if isinstance(attachment, dict) and str(
+        attachment.get("mime_type") or ""
+    ).startswith("image/"):
         parts: list[dict[str, Any]] = []
         if text:
             parts.append({"type": "text", "text": text})
-        parts.append({"type": "image_url", "image_url": {"url": f"data:{attachment['mime_type']};base64,{attachment['data']}"}})
+        parts.append(
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{attachment['mime_type']};base64,{attachment['data']}"
+                },
+            }
+        )
         return parts
     return text
 
@@ -1073,7 +1254,9 @@ def openai_message(message: dict[str, Any]) -> dict[str, Any]:
                     "type": "function",
                     "function": {
                         "name": tc.get("name", ""),
-                        "arguments": json.dumps(tc.get("arguments", {}), ensure_ascii=False),
+                        "arguments": json.dumps(
+                            tc.get("arguments", {}), ensure_ascii=False
+                        ),
                     },
                 }
                 for tc in message["tool_calls"]
@@ -1096,9 +1279,23 @@ def anthropic_content(message: dict[str, Any]) -> Any:
         return text
     mime_type = attachment["mime_type"]
     if mime_type.startswith("image/"):
-        block: dict[str, Any] = {"type": "image", "source": {"type": "base64", "media_type": mime_type, "data": attachment["data"]}}
+        block: dict[str, Any] = {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": mime_type,
+                "data": attachment["data"],
+            },
+        }
     elif mime_type == "application/pdf":
-        block = {"type": "document", "source": {"type": "base64", "media_type": mime_type, "data": attachment["data"]}}
+        block = {
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": mime_type,
+                "data": attachment["data"],
+            },
+        }
     else:
         return f"{text}\n\n[Attachment: {attachment['name']}]\n({mime_type} files work with Gemini only)"
     blocks: list[dict[str, Any]] = [block]
@@ -1127,12 +1324,14 @@ def anthropic_message(message: dict[str, Any]) -> dict[str, Any]:
         if text:
             blocks.append({"type": "text", "text": text})
         for tc in message["tool_calls"]:
-            blocks.append({
-                "type": "tool_use",
-                "id": tc.get("id", ""),
-                "name": tc.get("name", ""),
-                "input": tc.get("arguments", {}),
-            })
+            blocks.append(
+                {
+                    "type": "tool_use",
+                    "id": tc.get("id", ""),
+                    "name": tc.get("name", ""),
+                    "input": tc.get("arguments", {}),
+                }
+            )
         return {"role": "assistant", "content": blocks}
     if role == "tool":
         return {
@@ -1195,14 +1394,20 @@ def usage_with_finish_reason(
     return result
 
 
-def normalize_usage(usage: dict[str, Any] | None, input_key: str, output_key: str, total_key: str | None) -> dict[str, int] | None:
+def normalize_usage(
+    usage: dict[str, Any] | None, input_key: str, output_key: str, total_key: str | None
+) -> dict[str, int] | None:
     """Map provider-specific usage fields to the fields shown in the UI."""
     if not isinstance(usage, dict):
         return None
     input_tokens = usage.get(input_key)
     output_tokens = usage.get(output_key)
     total_tokens = usage.get(total_key) if total_key else None
-    if not isinstance(input_tokens, int) and not isinstance(output_tokens, int) and not isinstance(total_tokens, int):
+    if (
+        not isinstance(input_tokens, int)
+        and not isinstance(output_tokens, int)
+        and not isinstance(total_tokens, int)
+    ):
         return None
     result = {}
     if isinstance(input_tokens, int):
@@ -1212,11 +1417,15 @@ def normalize_usage(usage: dict[str, Any] | None, input_key: str, output_key: st
     if isinstance(total_tokens, int):
         result["total_tokens"] = total_tokens
     elif result:
-        result["total_tokens"] = result.get("input_tokens", 0) + result.get("output_tokens", 0)
+        result["total_tokens"] = result.get("input_tokens", 0) + result.get(
+            "output_tokens", 0
+        )
     return result
 
 
-def reasoning_token_count(usage: dict[str, Any] | None, *paths: tuple[str, ...]) -> int | None:
+def reasoning_token_count(
+    usage: dict[str, Any] | None, *paths: tuple[str, ...]
+) -> int | None:
     """Read a provider's reasoning-token detail from the raw usage object.
 
     The field sits at a different path per provider and is absent on older
@@ -1237,7 +1446,9 @@ def reasoning_token_count(usage: dict[str, Any] | None, *paths: tuple[str, ...])
     return None
 
 
-def with_reasoning_tokens(usage: dict[str, int] | None, reasoning: int | None) -> dict[str, int] | None:
+def with_reasoning_tokens(
+    usage: dict[str, int] | None, reasoning: int | None
+) -> dict[str, int] | None:
     """Add the reasoning-token detail to normalized usage when it exists."""
     if usage is None or reasoning is None:
         return usage
@@ -1369,421 +1580,42 @@ def anthropic_reasoning(blocks: list[Any]) -> str:
     )
 
 
-def call_openai(
-    messages: list[dict[str, Any]],
-    settings: dict[str, Any],
-    tools: list[dict[str, Any]] | None = None,
-) -> ProviderReply:
-    """Send one chat completion request to an OpenAI-compatible endpoint."""
-    key = get_api_key(settings["provider"], settings)
-    base_url = get_base_url(settings["provider"], settings)
-    if not base_url:
-        raise RuntimeError(status_message("en", "custom_base_url_missing"))
-    ensure_secure_model_endpoint(f"{base_url}/chat/completions")
-    # A local model server (llama.cpp's llama-server, Ollama) usually needs no
-    # key. Only a loopback endpoint may run without one: a remote endpoint that
-    # silently accepted an empty key would fail anyway, and this keeps the rest
-    # of the app honest about needing credentials.
-    if not key and not endpoint_is_loopback(base_url):
-        raise RuntimeError("No API key is configured")
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
-    model = str(settings["model"])
-    reasoning_model = is_openai_reasoning_model(settings["provider"], model)
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": [openai_message(item) for item in messages],
-    }
-    if tools:
-        # The shared tool definitions are flat {name, description, parameters};
-        # Chat Completions expects each wrapped as a type:"function" entry.
-        payload["tools"] = [{"type": "function", "function": tool} for tool in tools]
-        # auto lets the model call a tool or return a final answer; required
-        # would force a tool call every turn and never finish.
-        payload["tool_choice"] = "auto"
-    if reasoning_model and normalize_provider(settings["provider"]) == "openai":
-        # Only the native OpenAI endpoint renamed the output cap to
-        # max_completion_tokens; OpenAI-compatible routers still expect
-        # max_tokens.
-        payload["max_completion_tokens"] = settings["max_tokens"]
-    else:
-        payload["max_tokens"] = settings["max_tokens"]
-    # Sampling support is a different question from reasoning-effort support:
-    # Groq's gpt-oss models take reasoning_effort and still accept the
-    # configured temperature/top_p, while native OpenAI reasoning models reject
-    # both fields.
-    if not rejects_sampling_params(settings["provider"], model):
-        payload["temperature"] = settings["temperature"]
-        payload["top_p"] = settings["top_p"]
-    if reasoning_model and settings.get("thinking_level") in {"low", "medium", "high"}:
-        payload["reasoning_effort"] = settings["thinking_level"]
-    response = requests.post(
-        f"{base_url}/chat/completions",
-        headers=headers,
-        json=payload,
-        timeout=90,
-        allow_redirects=False,
-    )
-    if 300 <= response.status_code < 400:
-        raise RuntimeError("The endpoint answered with a redirect; the API key is not forwarded across it")
-    response.raise_for_status()
-    data = response.json()
-    # An OpenAI-compatible router can answer 200 with an empty or missing
-    # choices list; reporting that like the other providers keeps it a graceful
-    # ProviderEmptyResponse instead of an IndexError/KeyError 500.
-    choices = data.get("choices") if isinstance(data, dict) else None
-    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
-    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
-    content = message.get("content")
-    finish_reason = str(choice.get("finish_reason") or "")
-    # Native function calls: OpenAI returns them in message.tool_calls.
-    raw_tool_calls = message.get("tool_calls")
-    tool_calls: list[dict[str, Any]] | None = None
-    if isinstance(raw_tool_calls, list):
-        tool_calls = []
-        for tc in raw_tool_calls:
-            if not isinstance(tc, dict):
-                continue
-            fn = tc.get("function")
-            if not isinstance(fn, dict):
-                continue
-            name = fn.get("name")
-            arguments_raw = fn.get("arguments", "{}")
-            if isinstance(arguments_raw, str):
-                try:
-                    arguments = json.loads(arguments_raw)
-                except json.JSONDecodeError:
-                    arguments = {}
-            elif isinstance(arguments_raw, dict):
-                arguments = arguments_raw
-            else:
-                arguments = {}
-            # A decoded value that is not a JSON object (for example a bare list
-            # like []) must not reach run_local_tool; keep {} as the valid
-            # zero-argument object.
-            if not isinstance(arguments, dict):
-                arguments = {}
-            if name:
-                tool_calls.append({"id": tc.get("id", ""), "name": name, "arguments": arguments})
-    if not str(content or "").strip() and not tool_calls:
-        # A reasoning model can spend its whole output budget before it writes
-        # text; a blank bubble would look like the app silently failed.
-        raise ProviderEmptyResponse(
-            f"OpenAI-compatible response contained no text (finishReason={finish_reason or 'none'})",
-            finish_reason,
-        )
-    raw_usage = data.get("usage")
-    return ProviderReply(
-        text=content or "",
-        usage=usage_with_finish_reason(
-            with_reasoning_tokens(
-                normalize_usage(raw_usage, "prompt_tokens", "completion_tokens", "total_tokens"),
-                reasoning_token_count(
-                    raw_usage,
-                    ("completion_tokens_details", "reasoning_tokens"),
-                    ("reasoning_tokens",),
-                ),
-            ),
-            finish_reason,
-        ),
-        reasoning=openai_reasoning(message),
-        tool_calls=tool_calls,
-    )
-
-
-def gemini_schema_parameters(parameters: Any) -> dict[str, Any]:
-    """Return a JSON Schema safe for Gemini's restricted ``parameters`` field.
-
-    Gemini's Schema object is an OpenAPI subset that rejects JSON Schema keywords
-    such as ``additionalProperties`` (and ``$schema``). Strip them recursively so
-    the shared flat definition can be sent without a 400. The richer
-    ``parametersJsonSchema`` field is not used because older Gemini models do not
-    accept it.
-    """
-    if not isinstance(parameters, dict):
-        return {"type": "object", "properties": {}}
-    dropped = {"additionalProperties", "$schema"}
-    converted: dict[str, Any] = {}
-    for key, value in parameters.items():
-        if key in dropped:
-            continue
-        if isinstance(value, dict):
-            converted[key] = gemini_schema_parameters(value)
-        elif isinstance(value, list):
-            converted[key] = [
-                gemini_schema_parameters(item) if isinstance(item, dict) else item
-                for item in value
-            ]
-        else:
-            converted[key] = value
-    return converted
-
-
-def call_gemini(
-    messages: list[dict[str, Any]],
-    settings: dict[str, Any],
-    tools: list[dict[str, Any]] | None = None,
-) -> ProviderReply:
-    """Send one generateContent request to Gemini with thinking options."""
-    key = get_api_key("gemini", settings)
-    if not key:
-        raise RuntimeError("No Gemini API key is configured")
-
-    contents: list[dict[str, Any]] = []
-    for message in messages:
-        if message["role"] == "system":
-            continue
-        role = "model" if message["role"] == "assistant" else "user"
-        contents.append({"role": role, "parts": gemini_parts(message)})
-
-    model = settings["model"]
-    generation_config = {
-        "temperature": settings["temperature"],
-        "topP": settings["top_p"],
-        "maxOutputTokens": settings["max_tokens"],
-    }
-    thinking_level = settings.get("thinking_level", "off")
-    if thinking_level in {"low", "medium", "high"}:
-        # Gemini 2.5 takes a token budget, Gemini 3 takes a named level, and
-        # anything older has no thinking support at all. Sending the wrong
-        # field makes the API reject the whole request. includeThoughts asks for
-        # the thought summaries back, which the chat page shows in its own
-        # block; without it Gemini omits them and the block never appears.
-        if model.startswith("gemini-2.5"):
-            generation_config["thinkingConfig"] = {
-                "thinkingBudget": {"low": 1024, "medium": 4096, "high": 8192}[thinking_level],
-                "includeThoughts": True,
-            }
-        elif model.startswith("gemini-3"):
-            generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level, "includeThoughts": True}
-    request_url = f"{get_base_url('gemini', settings)}/models/{model}:generateContent"
-    ensure_secure_model_endpoint(request_url)
-    request_payload: dict[str, Any] = {"contents": contents, "generationConfig": generation_config}
-    if tools:
-        request_payload["tools"] = [
-            {
-                "functionDeclarations": [
-                    {
-                        "name": t["name"],
-                        "description": t.get("description", ""),
-                        "parameters": gemini_schema_parameters(
-                            t.get("parameters", {"type": "object", "properties": {}})
-                        ),
-                    }
-                    for t in tools
-                ]
-            }
-        ]
-        # AUTO lets Gemini call a tool or return a final answer; required would
-        # force another tool call on every continuation and never finish.
-        request_payload["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
-    system_instruction = next((message["content"] for message in messages if message["role"] == "system"), "")
-    if system_instruction:
-        request_payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
-    for attempt in range(3):
-        response = requests.post(
-            request_url,
-            params={"key": key},
-            json=request_payload,
-            timeout=90,
-            allow_redirects=False,
-        )
-        if 300 <= response.status_code < 400:
-            raise RuntimeError("The endpoint answered with a redirect; the API key is not forwarded across it")
-        if response.status_code not in {429, 503} or attempt == 2:
-            break
-        time.sleep(1.5 * (2**attempt))
-    response.raise_for_status()
-    data = response.json()
-    usage = data.get("usageMetadata", {})
-    candidates = data.get("candidates") or []
-    candidate = candidates[0] if candidates else {}
-    content_parts = (candidate.get("content") or {}).get("parts") or []
-    # A blocked or truncated candidate can come back without a text part, and a
-    # complete reply can arrive split across several parts: join all of them
-    # instead of keeping only the first fragment.
-    text = gemini_text_parts(content_parts)
-    # Native function calls: Gemini returns them as functionCall parts.
-    tool_calls: list[dict[str, Any]] | None = None
-    raw_func_calls = [
-        part for part in content_parts
-        if isinstance(part, dict) and part.get("functionCall")
-    ]
-    if raw_func_calls:
-        tool_calls = []
-        for part in raw_func_calls:
-            fc = part.get("functionCall", {})
-            if not isinstance(fc, dict):
-                continue
-            name = fc.get("name")
-            args = fc.get("args", {})
-            if isinstance(name, str) and name:
-                tool_calls.append({
-                    "id": f"call_{name}_{abs(hash(str(fc))) % 1000000}",
-                    "name": name,
-                    "arguments": args if isinstance(args, dict) else {},
-                })
-    if not text and not tool_calls:
-        finish_reason = str(candidate.get("finishReason") or "unknown")
-        raise ProviderEmptyResponse(
-            f"Gemini response contained no text (finishReason={finish_reason})",
-            finish_reason,
-        )
-    return ProviderReply(
-        text=text,
-        usage=usage_with_finish_reason(
-            with_reasoning_tokens(
-                normalize_usage(usage, "promptTokenCount", "candidatesTokenCount", "totalTokenCount"),
-                reasoning_token_count(usage, ("thoughtsTokenCount",)),
-            ),
-            candidate.get("finishReason"),
-        ),
-        reasoning=gemini_thought_text(content_parts),
-        tool_calls=tool_calls,
-        # Keep the original parts so a tool continuation replays the signed
-        # functionCall parts (Gemini 3 thoughtSignature) unchanged.
-        signed_parts=content_parts if tool_calls else None,
-    )
-
-
-def anthropic_model_version(model: str) -> tuple[int, int] | None:
-    """Return the Claude version encoded in a model id, or None."""
-    match = re.search(
-        r"claude-(?:[a-z]+-)?(\d+)(?:-(\d+))?", str(model or "").strip().lower()
-    )
-    if not match:
-        return None
-    return int(match.group(1)), int(match.group(2) or 0)
-
-
-def anthropic_adaptive_thinking_supported(model: str) -> bool:
-    """Return whether the model takes adaptive thinking (Claude 4.7 and later)."""
-    version = anthropic_model_version(model)
-    return version is not None and version >= (4, 7)
-
-
-def anthropic_thinking_supported(model: str) -> bool:
-    """Return whether an Anthropic model accepts manual extended thinking.
-
-    Claude 4.7 and later reject ``thinking.type: "enabled"`` with a 400 error
-    and use adaptive thinking instead, so they are excluded here.
-    """
-    version = anthropic_model_version(model)
-    return version is not None and (3, 7) <= version < (4, 7)
-
-
-def call_anthropic(
-    messages: list[dict[str, Any]],
-    settings: dict[str, Any],
-    tools: list[dict[str, Any]] | None = None,
-) -> ProviderReply:
-    """Send one messages request to Anthropic with the configured settings."""
-    key = get_api_key("anthropic", settings)
-    if not key:
-        raise RuntimeError("No Anthropic API key is configured")
-    system = next((m["content"] for m in messages if m["role"] == "system"), "")
-    payload: dict[str, Any] = {
-        "model": settings["model"],
-        "system": system,
-        "messages": [anthropic_message(item) for item in messages if item.get("role") != "system"],
-        "max_tokens": settings["max_tokens"],
-        "temperature": settings["temperature"],
-    }
-    if tools:
-        payload["tools"] = [
-            {
-                "name": t["name"],
-                "description": t.get("description", ""),
-                "input_schema": t.get("parameters", {"type": "object", "properties": {}}),
-            }
-            for t in tools
-        ]
-        # auto allows tool use while still permitting a final text answer; the
-        # old "required" is not a valid Anthropic type and is rejected with 400.
-        payload["tool_choice"] = {"type": "auto"}
-    thinking_level = settings.get("thinking_level", "off")
-    if thinking_level in {"low", "medium", "high"}:
-        if anthropic_adaptive_thinking_supported(settings["model"]):
-            # Claude 4.7 and later reject a manual budget with a 400 error; they
-            # take adaptive thinking with the depth steered by effort instead.
-            payload["thinking"] = {"type": "adaptive"}
-            payload["output_config"] = {"effort": thinking_level}
-            payload.pop("temperature", None)
-        elif anthropic_thinking_supported(settings["model"]):
-            budget = {"low": 1024, "medium": 4096, "high": 8192}[thinking_level]
-            # Extended thinking requires max_tokens > budget_tokens and rejects a
-            # custom temperature, so leave temperature unset and grow the cap.
-            payload["max_tokens"] = max(int(settings["max_tokens"]), budget + 1024)
-            payload["thinking"] = {"type": "enabled", "budget_tokens": budget}
-            payload.pop("temperature", None)
-    anthropic_url = f"{get_base_url('anthropic', settings)}/messages"
-    ensure_secure_model_endpoint(anthropic_url)
-    response = requests.post(
-        anthropic_url,
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-        json=payload,
-        timeout=90,
-        allow_redirects=False,
-    )
-    if 300 <= response.status_code < 400:
-        raise RuntimeError("The endpoint answered with a redirect; the API key is not forwarded across it")
-    response.raise_for_status()
-    data = response.json()
-    usage = data.get("usage", {})
-    # With thinking enabled the first content block is a thinking block, so
-    # keep every text block (not content[0]) and join them: one answer can be
-    # split across several blocks.
-    content_blocks = data.get("content", [])
-    text = "".join(
-        str(block.get("text") or "")
-        for block in content_blocks
-        if isinstance(block, dict) and block.get("type") == "text"
-    )
-    # Native function calls: Anthropic returns them as tool_use content blocks.
-    tool_calls: list[dict[str, Any]] | None = None
-    raw_tool_uses = [
-        block for block in content_blocks
-        if isinstance(block, dict) and block.get("type") == "tool_use"
-    ]
-    if raw_tool_uses:
-        tool_calls = []
-        for block in raw_tool_uses:
-            name = block.get("name")
-            input_data = block.get("input", {})
-            if isinstance(name, str) and name:
-                tool_calls.append({
-                    "id": block.get("id", ""),
-                    "name": name,
-                    "arguments": input_data if isinstance(input_data, dict) else {},
-                })
-    if not text and not tool_calls:
-        # An end_turn response with no text block is valid for the API but
-        # useless here: returning an empty string would surface a blank reply.
-        stop_reason = str(data.get("stop_reason") or "unknown")
-        raise ProviderEmptyResponse(
-            f"Anthropic response contained no text block (stop_reason={stop_reason})",
-            stop_reason,
-        )
-    return ProviderReply(
-        text=text,
-        usage=usage_with_finish_reason(
-            normalize_usage(usage, "input_tokens", "output_tokens", None),
-            data.get("stop_reason"),
-        ),
-        reasoning=anthropic_reasoning(content_blocks),
-        tool_calls=tool_calls,
-        # Replay the original signed thinking blocks (plain and redacted) on a
-        # tool continuation; anthropic_message() sends them before the tool_use
-        # blocks. Only the text is shown to the user via ``reasoning``.
-        thinking_blocks=[
-            block
-            for block in content_blocks
-            if isinstance(block, dict) and block.get("type") in {"thinking", "redacted_thinking"}
-        ]
-        if tool_calls
-        else None,
-    )
 # A timeout or a dropped connection means the provider or the network failed,
 # not the app: retry once and let the caller report it as such.
+from core.provider_clients.anthropic import (  # noqa: E402
+    AnthropicProvider,
+    anthropic_adaptive_thinking_supported as anthropic_adaptive_thinking_supported,
+    anthropic_model_version as anthropic_model_version,
+    anthropic_thinking_supported as anthropic_thinking_supported,
+)  # noqa: E402
+from core.provider_clients.gemini import (  # noqa: E402
+    GeminiProvider,
+    gemini_schema_parameters as gemini_schema_parameters,
+)  # noqa: E402
+from core.provider_clients.openai import (  # noqa: E402
+    OpenAIProvider,
+)
+
+from core.provider_clients.registry import (  # noqa: E402
+    configure_provider_helpers,
+    get_provider_class,
+)
+
+configure_provider_helpers(globals())
+
+
+def call_openai(messages, settings, tools=None):
+    return OpenAIProvider(messages, settings, tools).complete()
+
+
+def call_gemini(messages, settings, tools=None):
+    return GeminiProvider(messages, settings, tools).complete()
+
+
+def call_anthropic(messages, settings, tools=None):
+    return AnthropicProvider(messages, settings, tools).complete()
+
+
 PROVIDER_NETWORK_ERRORS = (
     requests.Timeout,
     requests.ConnectionError,
@@ -1806,18 +1638,19 @@ def call_provider_reply(
     reply: ProviderReply | None = None
     for attempt in range(2):
         try:
-            if provider == "gemini":
-                reply = call_gemini(messages, settings, tools)
-            elif provider == "anthropic":
-                reply = call_anthropic(messages, settings, tools)
-            else:
-                reply = call_openai(messages, settings, tools)
+            provider_type = get_provider_class(provider)
+            reply = provider_type(messages, settings, tools).complete()
             break
         except PROVIDER_NETWORK_ERRORS as exc:
             if attempt:
                 raise
             # A stalled read or a dropped link usually clears on the next try.
-            log_event("provider.retry", "Retrying the provider after a network error", provider=provider, error=str(exc)[:200])
+            log_event(
+                "provider.retry",
+                "Retrying the provider after a network error",
+                provider=provider,
+                error=str(exc)[:200],
+            )
             time.sleep(1)
     if reply is None:
         # The loop always either sets a reply or raises, so this is only a
@@ -1827,7 +1660,9 @@ def call_provider_reply(
     return reply
 
 
-def call_provider(messages: list[dict[str, Any]], settings: dict[str, Any]) -> tuple[str, dict[str, int] | None]:
+def call_provider(
+    messages: list[dict[str, Any]], settings: dict[str, Any]
+) -> tuple[str, dict[str, int] | None]:
     """Return only the answer and usage, for callers that never show thinking.
 
     Memory consolidation, scheduled jobs, the Discord bot and the title

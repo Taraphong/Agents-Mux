@@ -138,8 +138,10 @@ def test_trim_can_protect_the_entries_a_run_just_wrote(engine):
 
 
 def test_trim_does_not_protect_more_entries_than_the_cap_allows(engine):
-    ids = {remember(engine, f"promoted {index}", score=0.1 + index / 10): index
-           for index in range(11)}
+    ids = {
+        remember(engine, f"promoted {index}", score=0.1 + index / 10): index
+        for index in range(11)
+    }
 
     removed = engine._trim_to_cap(10, protect=set(ids))
 
@@ -174,7 +176,9 @@ def test_a_failed_promote_write_leaves_memory_intact(engine, monkeypatch):
         "score": 0.6,
         "theme": "topic",
         "conversation_id": CONVERSATION_ID,
-        "norm_hash": engine._hash(engine.compare_text("new note that cannot be written").lower()),
+        "norm_hash": engine._hash(
+            engine.compare_text("new note that cannot be written").lower()
+        ),
     }
 
     def failing_replace(*_args, **_kwargs):
@@ -237,10 +241,14 @@ def test_a_failed_trim_write_leaves_memory_intact(engine, monkeypatch):
 
 
 def test_a_run_without_promotions_does_not_trim(engine):
-    ids = {remember(engine, f"kept memory {index}", score=0.2 + index / 100)
-           for index in range(11)}
+    ids = {
+        remember(engine, f"kept memory {index}", score=0.2 + index / 100)
+        for index in range(11)
+    }
 
-    result = engine.run(settings={"memory": {"llm": False, "max_entries": 10}}, language="en")
+    result = engine.run(
+        settings={"memory": {"llm": False, "max_entries": 10}}, language="en"
+    )
 
     assert result["stats"]["promoted"] == 0
     assert result["stats"]["evicted"] == 0
@@ -249,12 +257,17 @@ def test_a_run_without_promotions_does_not_trim(engine):
 
 
 def test_a_failed_run_does_not_evict_an_old_memory(engine, monkeypatch):
-    old_ids = {remember(engine, f"old memory {index}", score=0.1 + index / 100)
-               for index in range(10)}
+    old_ids = {
+        remember(engine, f"old memory {index}", score=0.1 + index / 100)
+        for index in range(10)
+    }
     write_history(
         engine,
         [
-            {"role": "user", "content": "remember that the deploy key lives in the safe"},
+            {
+                "role": "user",
+                "content": "remember that the deploy key lives in the safe",
+            },
             {"role": "assistant", "content": "Noted."},
         ],
     )
@@ -264,7 +277,9 @@ def test_a_failed_run_does_not_evict_an_old_memory(engine, monkeypatch):
 
     monkeypatch.setattr(engine, "write_dreams", failing_dreams)
     with pytest.raises(OSError):
-        engine.run(settings={"memory": {"llm": False, "max_entries": 10}}, language="en")
+        engine.run(
+            settings={"memory": {"llm": False, "max_entries": 10}}, language="en"
+        )
 
     # The run rolled back before the cap was applied, so every old entry stays.
     remaining = by_id(engine)

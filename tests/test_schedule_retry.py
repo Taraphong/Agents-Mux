@@ -39,11 +39,21 @@ def run(monkeypatch):
     def failing_provider(messages, settings):
         raise RuntimeError("503 Server Error: Service Unavailable")
 
-    monkeypatch.setattr(scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"})
+    monkeypatch.setattr(
+        scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"}
+    )
     monkeypatch.setattr(scheduler, "call_provider", failing_provider)
-    monkeypatch.setattr(scheduler, "load_history_record", lambda conversation_id: {"messages": []})
-    monkeypatch.setattr(scheduler, "save_history", lambda record: state["saved"].append(record))
-    monkeypatch.setattr(scheduler, "send_discord_schedule_result", lambda job, answer: state["discord"].append(answer))
+    monkeypatch.setattr(
+        scheduler, "load_history_record", lambda conversation_id: {"messages": []}
+    )
+    monkeypatch.setattr(
+        scheduler, "save_history", lambda record: state["saved"].append(record)
+    )
+    monkeypatch.setattr(
+        scheduler,
+        "send_discord_schedule_result",
+        lambda job, answer: state["discord"].append(answer),
+    )
     monkeypatch.setattr(
         scheduler,
         "update_schedule",
@@ -103,7 +113,10 @@ def test_the_last_failure_clears_the_retry_and_waits_for_the_next_cron_minute(ru
     changes = run["updates"][-1]
     assert changes["retry_at"] == ""
     assert changes["retry_attempt"] == 0
-    assert [event for event, _ in run["events"]] == ["schedule.error", "schedule.gave_up"]
+    assert [event for event, _ in run["events"]] == [
+        "schedule.error",
+        "schedule.gave_up",
+    ]
 
 
 def test_a_broken_retry_attempt_does_not_stop_the_run(run):
@@ -114,14 +127,18 @@ def test_a_broken_retry_attempt_does_not_stop_the_run(run):
 
 
 def test_a_success_clears_the_retry(run, monkeypatch):
-    monkeypatch.setattr(scheduler, "call_provider", lambda messages, settings: ("รายงาน", {}))
+    monkeypatch.setattr(
+        scheduler, "call_provider", lambda messages, settings: ("รายงาน", {})
+    )
     monkeypatch.setattr(
         scheduler,
         "load_history_record",
         lambda conversation_id: {"title": "⏰ Weather_MSU", "messages": []},
     )
 
-    scheduler.execute_schedule(dict(JOB, retry_attempt=1, retry_at="2026-11-26T06:10:00+07:00"))
+    scheduler.execute_schedule(
+        dict(JOB, retry_attempt=1, retry_at="2026-11-26T06:10:00+07:00")
+    )
 
     changes = run["updates"][-1]
     assert changes["last_status"] == "success"
@@ -139,7 +156,9 @@ def loop_env(monkeypatch):
         "update_schedule",
         lambda job_id, **changes: state["updates"].append((job_id, changes)),
     )
-    monkeypatch.setattr(scheduler, "start_job", lambda job: state["started"].append(job))
+    monkeypatch.setattr(
+        scheduler, "start_job", lambda job: state["started"].append(job)
+    )
     monkeypatch.setattr(
         scheduler,
         "log_event",
@@ -152,7 +171,12 @@ def loop_env(monkeypatch):
 
 def test_a_due_retry_starts_even_though_this_minute_already_ran(loop_env):
     loop_env["jobs"] = [
-        {**JOB, "last_run_key": MINUTE_KEY, "retry_at": at(6, 5).isoformat(timespec="seconds"), "retry_attempt": 1}
+        {
+            **JOB,
+            "last_run_key": MINUTE_KEY,
+            "retry_at": at(6, 5).isoformat(timespec="seconds"),
+            "retry_attempt": 1,
+        }
     ]
 
     scheduler.run_due_jobs(at(6, 5))
@@ -163,7 +187,13 @@ def test_a_due_retry_starts_even_though_this_minute_already_ran(loop_env):
 
 
 def test_a_retry_that_is_not_due_yet_does_not_run(loop_env):
-    loop_env["jobs"] = [{**JOB, "last_run_key": MINUTE_KEY, "retry_at": at(6, 5).isoformat(timespec="seconds")}]
+    loop_env["jobs"] = [
+        {
+            **JOB,
+            "last_run_key": MINUTE_KEY,
+            "retry_at": at(6, 5).isoformat(timespec="seconds"),
+        }
+    ]
 
     scheduler.run_due_jobs(at(6, 4))
 

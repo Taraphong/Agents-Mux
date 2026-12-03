@@ -38,7 +38,9 @@ def stored(monkeypatch):
         return {**state["settings"], "memory": dict(state["settings"]["memory"])}
 
     monkeypatch.setattr(settings_update, "load_settings", load)
-    monkeypatch.setattr(settings_update, "save_settings", lambda value: state.update(settings=value))
+    monkeypatch.setattr(
+        settings_update, "save_settings", lambda value: state.update(settings=value)
+    )
     monkeypatch.setattr(settings_update, "list_skills", lambda: [])
     return state
 
@@ -76,7 +78,9 @@ def test_an_approved_update_changes_the_agents_name_and_style(stored):
 
 
 def test_keys_beside_the_tool_name_are_accepted(stored):
-    run_local_tool("update_settings", {"agent_role": "A research assistant"}, approved=True)
+    run_local_tool(
+        "update_settings", {"agent_role": "A research assistant"}, approved=True
+    )
 
     assert stored["settings"]["agent_role"] == "A research assistant"
 
@@ -184,7 +188,11 @@ def test_a_chat_approval_lets_the_ai_change_its_name(stored, monkeypatch):
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)
     monkeypatch.setattr(index_routes, "build_system_prompt", lambda *_a, **_k: "system")
-    monkeypatch.setattr(index_routes, "call_provider_reply", lambda *_a, **_k: ProviderReply(text=answers.pop(0), usage={}))
+    monkeypatch.setattr(
+        index_routes,
+        "call_provider_reply",
+        lambda *_a, **_k: ProviderReply(text=answers.pop(0), usage={}),
+    )
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "log_event", lambda *_a, **_k: None)
 
@@ -194,7 +202,11 @@ def test_a_chat_approval_lets_the_ai_change_its_name(stored, monkeypatch):
 
     body = client.post(
         "/api/chat",
-        json={"messages": [{"role": "user", "content": "rename yourself"}], "lang": "en", "command_mode": "manual"},
+        json={
+            "messages": [{"role": "user", "content": "rename yourself"}],
+            "lang": "en",
+            "command_mode": "manual",
+        },
     ).get_json()
     assert body["tool_request"]["name"] == "update_settings"
     assert body["approval_id"]
@@ -202,7 +214,11 @@ def test_a_chat_approval_lets_the_ai_change_its_name(stored, monkeypatch):
     arguments = body["tool_request"]["arguments"]
     denied = client.post(
         "/api/tools/execute",
-        json={"name": "update_settings", "arguments": arguments, "command_mode": "manual"},
+        json={
+            "name": "update_settings",
+            "arguments": arguments,
+            "command_mode": "manual",
+        },
     )
     assert denied.status_code == 403
     assert stored["settings"]["agent_name"] == "Mux"

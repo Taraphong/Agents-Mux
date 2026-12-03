@@ -18,7 +18,9 @@ ROOT_MODULES = ("memory_engine.py",)
 def _imports_app(path: Path) -> bool:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import) and any(alias.name == "app" for alias in node.names):
+        if isinstance(node, ast.Import) and any(
+            alias.name == "app" for alias in node.names
+        ):
             return True
         if isinstance(node, ast.ImportFrom) and node.module == "app":
             return True

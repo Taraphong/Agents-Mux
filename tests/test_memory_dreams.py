@@ -19,7 +19,10 @@ def write_night(engine, note):
 
 def seed_sections(engine, count):
     engine.DREAMS_FILE.write_text(
-        HEADER + "".join(f"\n## 2026-01-0{n} 03:00\n- note {n}\n" for n in range(1, count + 1)),
+        HEADER
+        + "".join(
+            f"\n## 2026-01-0{n} 03:00\n- note {n}\n" for n in range(1, count + 1)
+        ),
         encoding="utf-8",
     )
     engine.DREAMS_MAX_BYTES = 200
