@@ -50,7 +50,8 @@ register_helper_consumer(configure_helpers)
 def anthropic_model_version(model: str) -> tuple[int, int] | None:
     """Return the Claude version encoded in a model id, or None."""
     match = re.search(
-        r"claude-(?:[a-z]+-)?(\d+)(?:-(\d+))?", str(model or "").strip().lower()
+        r"claude-(?:[a-z]+-)?(\d+)(?:-(\d{1,2})(?!\d))?",
+        str(model or "").strip().lower(),
     )
     if not match:
         return None

@@ -1863,7 +1863,7 @@ body.light-theme .attach-button:hover {
     height: 24px;
     font-size: 0.75rem;
   }
-  .attachment-chip:not([hidden]) {
+  .attachment-chip:not([hidden]):not(.is-image) {
     flex: 0 0 auto;
     height: 24px;
     padding: 0 6px;

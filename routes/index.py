@@ -373,15 +373,12 @@ def tools_execute():
         log_event("tool.error", f"{name} failed", tool=name, error=str(exc))
         # ``approved`` means the single-use token was already consumed above, so
         # the client must ask for a new approval instead of offering a retry
-        # with a token this endpoint will reject. The generic message alone
-        # hides the reason (a wrong job id, a rejected command), so the redacted
-        # exception text is returned as ``detail`` for the card to show.
-        detail = redact_secrets(str(exc)).strip()[:400]
+        # with a token this endpoint will reject. Keep the exception detail in
+        # the server log; the response uses a localized generic error.
         return jsonify(
             {
                 "ok": False,
                 "error": status_message(request_language(), "tool_failed"),
-                "detail": detail,
                 "approval_consumed": approved,
             }
         ), 400

@@ -3,6 +3,7 @@ import { installLanguageAwareFetch } from "./api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js";
 import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "./history.js";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js";
+import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js";
 
 const $ = (id) => document.getElementById(id);
 installLanguageAwareFetch();
@@ -210,6 +211,7 @@ let connectionState = {
 };
 let currentHistoryItems = [];
 let currentSchedules = [];
+let scheduleListSignature = "";
 let currentScheduleTimezone = "";
 // The job list carries a retry time that changes without user input, so it is
 // refreshed while the view is open. Only a changed payload repaints it, which
@@ -3529,7 +3531,11 @@ async function loadSchedules(options = {}) {
     currentScheduleTimezone =
       data.timezone || t("schedule.timezoneFallback");
     $("schedule-timezone").textContent = currentScheduleTimezone;
-    renderSchedulesIfChanged(currentSchedules);
+    const signature = schedulesSignature(currentSchedules);
+    if (signature !== scheduleListSignature) {
+      scheduleListSignature = signature;
+      renderSchedules(currentSchedules);
+    }
   } catch (error) {
     if (!quiet)
       showNotice(t("schedule.loadFailed", { error: error.message }), true);

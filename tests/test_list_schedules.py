@@ -98,7 +98,7 @@ def test_tools_execute_reports_the_real_failure(tmp_path, monkeypatch):
     assert response.status_code == 400
     assert body["ok"] is False
     assert body["approval_consumed"] is True
-    assert "Scheduled job not found" in body["detail"]
+    assert "detail" not in body
 
 
 def test_tools_endpoint_lists_list_schedules(monkeypatch):
