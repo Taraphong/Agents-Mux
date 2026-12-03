@@ -6394,6 +6394,9 @@ body.light-theme .usage-table td {
   }
 }
 /* Context-window meter in the composer and the compaction marker in the chat */
+/* The composer is a dense toolbar, so the meter names its theme colours
+   explicitly instead of only inheriting them: no composer button rule can
+   invert it, and hover stays in the same palette as the resting state. */
 .context-meter {
   display: inline-flex;
   align-items: center;
@@ -6419,6 +6422,26 @@ body.light-theme .usage-table td {
   background: var(--hover-bg, rgba(148, 163, 184, 0.12));
   border-color: var(--line, #2b2b2b);
   color: var(--text, #f8fafc);
+}
+body:not(.light-theme) .chat-form .context-meter {
+  background: #101010;
+  border-color: #2b2b2b;
+  color: #f5f5f5;
+}
+body:not(.light-theme) .chat-form .context-meter:hover {
+  background: #1a1a1a;
+  border-color: #3a3a3a;
+  color: #f5f5f5;
+}
+body.light-theme .chat-form .context-meter {
+  background: #ffffff;
+  border-color: #d4d4d4;
+  color: #0a0a0a;
+}
+body.light-theme .chat-form .context-meter:hover {
+  background: #f2f2f2;
+  border-color: #c4c4c4;
+  color: #0a0a0a;
 }
 .context-meter-value {
   font-weight: 600;
