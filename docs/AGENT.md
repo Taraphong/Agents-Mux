@@ -11,7 +11,7 @@ command mode and the per-tool policies.
 | --- | --- | --- |
 | `agent_mode` | `false` | Let a turn chain continuations, stream tool results, and resume automatically when its round budget runs out. |
 | `agent_tool_timeout` | `120` | Deadline in seconds for one `run_command` call in a chat turn (5–600). |
-| `agent_tool_timeouts` | `{}` | Per-tool override of the deadline; Settings offers the field on the `run_command` row. |
+| `agent_tool_timeouts` | `{}` | Per-tool override of the deadline (Settings no longer edits it; the stored map is kept as is). |
 | `tool_approval_policies` | `{}` | Per-tool `always`, `never` or `default` approval. `always` also asks in auto mode; `never` skips the prompt in manual mode. |
 | `command_mode` | `manual` | `manual` asks before an approval-required tool; `auto` runs it inside the turn. |
 

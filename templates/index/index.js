@@ -593,7 +593,6 @@ const I18N = {
       "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
     "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
     "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group",
-    "settings.toolTimeoutPlaceholder": "ตามค่าเริ่มต้น",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
     "tool.settingsChangeLabel": "การตั้งค่าที่จะเปลี่ยน:",
@@ -1439,7 +1438,6 @@ const I18N = {
       "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
     "settings.agentToolTimeout": "Tool timeout (seconds)",
     "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group.",
-    "settings.toolTimeoutPlaceholder": "Default",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
     "tool.settingsChangeLabel": "Settings to change:",
@@ -6762,12 +6760,11 @@ async function loadSettings() {
   if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
   if ($("agent_tool_timeout"))
     $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
-  toolTimeouts = { ...(s.agent_tool_timeouts || {}) };
   // The rows come from the registry-backed endpoint, so a newly registered tool
   // appears here without a second list to maintain; a failed fetch only costs
   // this card, not the rest of the form.
   try {
-    await renderToolApprovalPolicies(s.tool_approval_policies, toolTimeouts);
+    await renderToolApprovalPolicies(s.tool_approval_policies);
   } catch (error) {
     showNotice(
       t("settings.toolApprovalsLoadFailed", { error: error.message }),
@@ -7299,7 +7296,6 @@ setUsageRangeButtons();
 // Tool approval policies: the Settings page is the only place a user can set
 // them, because the agent itself is not allowed to change its own gates.
 let toolDefinitions = [];
-let toolTimeouts = {};
 
 async function renderToolApprovalPolicies(policies) {
   const list = $("tool-approvals-list");
@@ -7341,19 +7337,6 @@ async function renderToolApprovalPolicies(policies) {
     label.append(caption, select);
     list.appendChild(label);
   });
-}
-
-function collectToolTimeouts() {
-  const timeouts = {};
-  $("tool-approvals-list")
-    .querySelectorAll("input[data-tool-timeout]")
-    .forEach((input) => {
-      const value = Number(input.value);
-      if (Number.isFinite(value) && value > 0) {
-        timeouts[input.dataset.toolTimeout] = Math.round(value);
-      }
-    });
-  return timeouts;
 }
 
 function collectToolApprovalPolicies() {
@@ -7404,8 +7387,10 @@ function collectSettingsBody() {
     machine_access: $("machine_access").checked,
     tool_approval_policies: collectToolApprovalPolicies(),
     agent_mode: $("agent_mode").checked,
+    // The per-tool deadlines are not editable from the page any more, so the
+    // key is left out of the payload: saving settings keeps whatever the server
+    // already has instead of overwriting it with an empty map.
     agent_tool_timeout: numberValue("agent_tool_timeout", 120),
-    agent_tool_timeouts: collectToolTimeouts(),
     update: {
       auto_check: $("update_auto_check").checked,
       idle_minutes: numberValue("update_idle_minutes", 30),
