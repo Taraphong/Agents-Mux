@@ -6385,9 +6385,21 @@ body.light-theme .chat-form #send.stop-round {
   animation: agent-progress-pulse 1.15s ease-in-out 0.35s infinite;
 }
 .agent-progress.failed .agent-progress-title::before,
-.agent-progress.failed .agent-progress-title::after {
+.agent-progress.failed .agent-progress-title::after,
+.agent-progress.finished .agent-progress-title::before,
+.agent-progress.finished .agent-progress-title::after {
   animation: none;
+}
+.agent-progress.failed .agent-progress-title::before,
+.agent-progress.failed .agent-progress-title::after {
   opacity: 0.6;
+}
+/* A finished turn keeps a plain dot and drops the working bar. */
+.agent-progress.finished .agent-progress-title::before {
+  opacity: 1;
+}
+.agent-progress.finished .agent-progress-title::after {
+  opacity: 0;
 }
 .agent-progress-line {
   font-size: 0.85em;
