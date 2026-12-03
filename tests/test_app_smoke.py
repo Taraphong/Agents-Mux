@@ -69,3 +69,13 @@ def test_index_page_loads_javascript_as_an_es_module():
 
     html = (TEMPLATES_ROOT / "index" / "index.html").read_text(encoding="utf-8")
     assert '<script type="module"' in html
+
+
+def test_error_notices_use_an_accessible_in_page_alert_dialog():
+    from core.config import TEMPLATES_ROOT
+
+    source = (TEMPLATES_ROOT / "index" / "index.js").read_text(encoding="utf-8")
+    assert 'setAttribute("role", "alertdialog")' in source
+    assert 'setAttribute("aria-modal", "true")' in source
+    assert 'setAttribute("aria-describedby", "app-error-dialog-message")' in source
+    assert "closeButton.focus();" in source

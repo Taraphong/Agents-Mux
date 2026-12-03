@@ -1637,11 +1637,20 @@ def call_provider_reply(
     provider = settings["provider"].lower()
     reply: ProviderReply | None = None
     for attempt in range(2):
+        started_at = time.perf_counter()
         try:
             provider_type = get_provider_class(provider)
             reply = provider_type(messages, settings, tools).complete()
-            break
         except PROVIDER_NETWORK_ERRORS as exc:
+            log_event(
+                "provider.request",
+                "Provider request failed",
+                provider=provider,
+                model=settings.get("model", ""),
+                latency_ms=round((time.perf_counter() - started_at) * 1000, 1),
+                outcome="error",
+                error_type=type(exc).__name__,
+            )
             if attempt:
                 raise
             # A stalled read or a dropped link usually clears on the next try.
@@ -1652,6 +1661,27 @@ def call_provider_reply(
                 error=str(exc)[:200],
             )
             time.sleep(1)
+        except Exception as exc:
+            log_event(
+                "provider.request",
+                "Provider request failed",
+                provider=provider,
+                model=settings.get("model", ""),
+                latency_ms=round((time.perf_counter() - started_at) * 1000, 1),
+                outcome="error",
+                error_type=type(exc).__name__,
+            )
+            raise
+        else:
+            log_event(
+                "provider.request",
+                "Provider request completed",
+                provider=provider,
+                model=settings.get("model", ""),
+                latency_ms=round((time.perf_counter() - started_at) * 1000, 1),
+                outcome="success",
+            )
+            break
     if reply is None:
         # The loop always either sets a reply or raises, so this is only a
         # defensive guard for a future provider branch.
