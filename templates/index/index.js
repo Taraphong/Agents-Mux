@@ -4388,7 +4388,7 @@ function refreshTitleAfterPromptEdit(
   );
   return applyGeneratedTitle(title, conversationIdForTitle, previousTitle);
 }
-async function saveConversation(sessionToken = null) {
+async function saveConversation(sessionToken = null, { skipTitle = false } = {}) {
   if (!messages.length) return null;
   if (temporaryChat) {
     // No record to write: a truthy stand-in lets the turn continue, and its
@@ -4400,10 +4400,18 @@ async function saveConversation(sessionToken = null) {
     sessionToken === null || sessionToken === chatSessionToken;
   const firstUser = messages.find((message) => message.role === "user");
   const title = firstUser?.content || t("chat.newConversationTitle");
-  // Summarising the first question costs one model call, so it runs beside
-  // the save instead of delaying the reply; the question is only the fallback.
+  // A generated title summarises the answer, so it is only asked for once the
+  // turn has produced one: a turn the user stops first never spends that call,
+  // and the question itself stays the title.
+  const hasAnswer = messages.some(
+    (message) =>
+      message.role === "assistant" && String(message.content || "").trim(),
+  );
+  const titleIsPrompt =
+    normalizeConversationTitle(conversationTitle) ===
+    normalizeConversationTitle(title);
   const generatedTitle =
-    !targetConversationId && firstUser?.content
+    !skipTitle && hasAnswer && firstUser?.content && (targetConversationId ? titleIsPrompt : true)
       ? requestGeneratedTitle(firstUser.content)
       : null;
   if (!targetConversationId) {
@@ -4459,6 +4467,12 @@ async function saveConversation(sessionToken = null) {
       persistedMessageCount + pending.length,
       messages.length,
     );
+    if (generatedTitle) {
+      // The first answer is in the record now, so the summary can name it.
+      applyGeneratedTitle(generatedTitle, targetConversationId, title).catch(
+        () => {},
+      );
+    }
     await loadHistoryList();
   }
   return result.record || { id: targetConversationId };
@@ -5159,18 +5173,19 @@ async function sendChatMessage(
         content: USER_STOP_DIVIDER,
         message_id: newMessageId(),
       });
-      // Only a conversation that already exists can carry the marker; a stopped
-      // first turn saves nothing, as before.
-      if (targetConversationId) {
-        const saved = await saveConversation(sessionToken);
-        if (!saved) {
+      // A stopped first turn is still a conversation: save it (and create the
+      // record when it does not exist yet) with the question as its title, so
+      // no model call is spent naming a turn that never answered.
+      const saved = await saveConversation(sessionToken, { skipTitle: true });
+      if (!saved) {
+        if (targetConversationId) {
           queuePendingAppend(
             targetConversationId,
             [messages[messages.length - 1]],
             targetGeneration,
           );
-          showNotice(t("chat.saveWarning"), true);
         }
+        showNotice(t("chat.saveWarning"), true);
       }
       return;
     }
