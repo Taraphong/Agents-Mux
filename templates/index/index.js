@@ -591,7 +591,7 @@ const I18N = {
     "settings.agentModeHint":
       "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
     "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
-    "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group — ตั้งแยกได้ในรายการด้านบน",
+    "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group",
     "settings.toolTimeoutPlaceholder": "ตามค่าเริ่มต้น",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
@@ -1436,7 +1436,7 @@ const I18N = {
     "settings.agentModeHint":
       "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
     "settings.agentToolTimeout": "Tool timeout (seconds)",
-    "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group — override it in the list above.",
+    "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group.",
     "settings.toolTimeoutPlaceholder": "Default",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
@@ -5335,6 +5335,14 @@ function renderMemoryStatus(data) {
     db: paths.database || "?",
   });
 }
+// Memory text often carries **emphasis** and `inline code` from the nightly
+// summary. Escape first, then turn just those two markers into markup so a
+// path or a stray angle bracket can never become HTML.
+function memoryTextHtml(text) {
+  return escapeHtml(text)
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>");
+}
 function renderMemoryEntries(items) {
   const list = $("memory-entries");
   if (!items.length) {
@@ -5345,13 +5353,15 @@ function renderMemoryEntries(items) {
     .map(
       (item) => `
     <div class="memory-entry">
-      <div class="memory-entry-text">${escapeHtml(item.text || "")}</div>
+      <div class="memory-entry-text">${memoryTextHtml(item.text || "")}</div>
       <div class="memory-entry-meta">
-        <span>${escapeHtml(t("memory.score"))} ${Number(item.score || 0).toFixed(2)}</span>
-        <span>${escapeHtml(item.date || "")}</span>
-        ${item.pinned ? `<span>${escapeHtml(t("memory.pinned"))}</span>` : ""}
-        <button type="button" class="memory-pin" data-memory-pin="${escapeHtml(item.id)}" data-pinned="${item.pinned ? "1" : "0"}">${escapeHtml(t(item.pinned ? "memory.unpin" : "memory.pin"))}</button>
-        <button type="button" class="danger" data-memory-id="${escapeHtml(item.id)}">${escapeHtml(t("memory.forget"))}</button>
+        <span class="memory-score">${escapeHtml(t("memory.score"))} ${Number(item.score || 0).toFixed(2)}</span>
+        <span class="memory-date">${escapeHtml(item.date || "")}</span>
+        ${item.pinned ? `<span class="memory-pinned">${escapeHtml(t("memory.pinned"))}</span>` : ""}
+        <div class="memory-entry-actions">
+          <button type="button" class="memory-pin" data-memory-pin="${escapeHtml(item.id)}" data-pinned="${item.pinned ? "1" : "0"}">${escapeHtml(t(item.pinned ? "memory.unpin" : "memory.pin"))}</button>
+          <button type="button" class="danger" data-memory-id="${escapeHtml(item.id)}">${escapeHtml(t("memory.forget"))}</button>
+        </div>
       </div>
     </div>`,
     )
@@ -7106,24 +7116,9 @@ async function renderToolApprovalPolicies(policies) {
     });
     const saved = (policies || {})[tool.name];
     select.value = saved === "always" || saved === "never" ? saved : "default";
-    // Only run_command has a deadline that can actually kill work, so it is the
-    // only row that offers a per-tool override.
-    if (tool.name === "run_command") {
-      // The extra field needs its own column so the row keeps one line.
-      label.classList.add("has-timeout");
-      const timeout = document.createElement("input");
-      timeout.type = "number";
-      timeout.min = "5";
-      timeout.max = "600";
-      timeout.step = "5";
-      timeout.dataset.toolTimeout = tool.name;
-      timeout.placeholder = t("settings.toolTimeoutPlaceholder");
-      timeout.title = t("settings.agentToolTimeout");
-      timeout.value = toolTimeouts[tool.name] ?? "";
-      label.append(caption, select, timeout);
-    } else {
-      label.append(caption, select);
-    }
+    // One row per tool: name and policy. The deadline is set once for every
+    // tool by the field above, so the list stays even and easy to scan.
+    label.append(caption, select);
     list.appendChild(label);
   });
 }

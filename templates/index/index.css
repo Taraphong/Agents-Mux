@@ -161,6 +161,11 @@ body.light-theme .history-action {
 .modal-backdrop.open {
   display: grid;
 }
+/* The history dialog lives at page level: it must sit above the mobile
+   sidebar (z-index 30) and be centred in the viewport, not in the sidebar. */
+#history-modal {
+  z-index: 60;
+}
 .modal {
   width: min(420px, 100%);
   background: #121b30;
@@ -5409,25 +5414,60 @@ body:not(.light-theme) .history-actions .history-action:hover:not(:disabled) {
   margin-top: 10px;
 }
 .memory-entry {
-  padding: 10px 12px;
-  border: 1px solid rgba(127, 127, 127, 0.25);
-  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft, rgba(127, 127, 127, 0.25));
+  border-radius: 12px;
+  background: var(--glass-bg-soft, transparent);
 }
 .memory-entry-text {
   white-space: pre-wrap;
   word-break: break-word;
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
+.memory-entry-text strong {
+  font-weight: 600;
+}
+.memory-entry-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--panel-hi, rgba(127, 127, 127, 0.15));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+}
+/* Facts, date and actions sit on their own line, separated from the text. */
 .memory-entry-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  font-size: 0.85em;
-  opacity: 0.85;
+  gap: 8px;
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft, rgba(127, 127, 127, 0.25));
+  color: var(--muted);
+  font-size: 0.76rem;
+  opacity: 1;
+}
+.memory-score,
+.memory-pinned {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+}
+.memory-entry-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 .memory-entry-meta button {
-  margin-left: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  margin: 0;
+  font-size: 0.76rem;
 }
 .memory-dreams {
   max-height: 420px;
@@ -6238,24 +6278,29 @@ body.light-theme .usage-table td {
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted, #94a3b8);
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #2b2b2b);
+  border-radius: 999px;
+  background: var(--field-bg, transparent);
+  color: var(--text, #f8fafc);
   font: inherit;
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .context-meter[hidden] {
   display: none;
 }
 .context-meter:hover {
   background: var(--hover-bg, rgba(148, 163, 184, 0.12));
+  border-color: var(--line, #2b2b2b);
   color: var(--text, #f8fafc);
+}
+.context-meter-value {
+  font-weight: 600;
 }
 .context-meter:focus-visible {
   outline: 2px solid var(--text, #f8fafc);
@@ -6263,10 +6308,10 @@ body.light-theme .usage-table td {
 }
 .context-meter-bar {
   display: block;
-  width: 34px;
+  width: 38px;
   height: 6px;
   border-radius: 999px;
-  background: var(--line-soft, rgba(148, 163, 184, 0.25));
+  background: var(--line, rgba(148, 163, 184, 0.25));
   overflow: hidden;
 }
 /* The meter stays in the theme's ink: a subtle bar normally, a stronger one as
@@ -6286,7 +6331,7 @@ body.light-theme .usage-table td {
   background: var(--text, #f8fafc);
 }
 .context-meter-windows {
-  color: var(--dim, #64748b);
+  color: var(--muted, #94a3b8);
 }
 .context-meter.warn .context-meter-windows,
 .context-meter.danger .context-meter-windows {
@@ -6326,7 +6371,7 @@ body.light-theme .usage-table td {
 @media (max-width: 560px) {
   .context-meter {
     height: 26px;
-    padding: 0 4px;
+    padding: 0 7px;
     gap: 4px;
     font-size: 0.65rem;
   }
@@ -6991,20 +7036,8 @@ body.light-theme .visible-model-state {
   width: 100%;
   margin: 0;
 }
-/* run_command carries an extra timeout field; it keeps the same row so the
-   card does not grow a stray full-width input under one tool. */
-#tool-approvals-list > label.has-timeout {
-  grid-template-columns: minmax(0, 1fr) 150px 110px;
-}
-#tool-approvals-list > label.has-timeout input[type="number"] {
-  grid-column: auto;
-}
 @media (max-width: 560px) {
-  #tool-approvals-list > label,
-  #tool-approvals-list > label.has-timeout {
+  #tool-approvals-list > label {
     grid-template-columns: minmax(0, 1fr);
-  }
-  #tool-approvals-list > label.has-timeout input[type="number"] {
-    grid-column: 1 / -1;
   }
 }
