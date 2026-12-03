@@ -3,7 +3,14 @@
   var root = document.documentElement;
   try {
     var theme = localStorage.getItem("ai-control-center-theme");
-    if (theme === "light") {
+    // "auto" follows the device preference; anything else other than "light"
+    // stays on the dark default.
+    var light =
+      theme === "light" ||
+      (theme === "auto" &&
+        window.matchMedia &&
+        !window.matchMedia("(prefers-color-scheme: dark)").matches);
+    if (light) {
       root.classList.add("light-theme");
     } else {
       root.classList.remove("light-theme");

@@ -92,7 +92,8 @@ def test_a_successful_summary_returns_one_clean_title(title_app):
     # A title is one cheap line: no thinking budget and a small output cap,
     # whatever the chat settings say.
     assert call["settings"]["thinking_level"] == "off"
-    assert call["settings"]["max_tokens"] == 200
+    # Enough room for a reasoning model to think before it writes the title.
+    assert call["settings"]["max_tokens"] == index_routes.TITLE_MAX_OUTPUT_TOKENS
     assert call["settings"]["temperature"] == 0.2
     assert [entry["event"] for entry in title_app.logs] == []
 
@@ -172,9 +173,49 @@ def test_a_busy_primary_model_retries_on_the_fallback_model(title_app):
             "details": {
                 "message": "The primary model could not name the conversation, retrying on the fallback",
                 "status": 503,
+                "finish_reason": "",
             },
         }
     ]
+
+
+def test_a_reasoning_reply_that_ran_out_of_room_retries_with_a_bigger_budget(title_app):
+    # A thinking model can answer finishReason=length without any text.
+    title_app.answers = [
+        ProviderEmptyResponse("no text (finishReason=length)", "length"),
+        "หัวข้อที่ได้หลังจากให้พื้นที่คิดเพิ่ม",
+    ]
+
+    response = request_title(title_app)
+
+    assert response.status_code == 200
+    assert response.get_json() == {"title": "หัวข้อที่ได้หลังจากให้พื้นที่คิดเพิ่ม"}
+    assert len(title_app.calls) == 2
+    assert title_app.calls[0]["settings"]["max_tokens"] == index_routes.TITLE_MAX_OUTPUT_TOKENS
+    assert title_app.calls[1]["settings"]["max_tokens"] == index_routes.TITLE_RETRY_OUTPUT_TOKENS
+    assert title_app.calls[1]["settings"]["model"] == "gpt-test"
+    assert [entry["event"] for entry in title_app.logs] == ["title.grow_budget"]
+
+
+def test_a_still_truncated_reply_falls_back_instead_of_failing(title_app):
+    title_app.settings.update(
+        {"fallback_enabled": True, "fallback_provider": "gemini", "fallback_model": "gemini-fallback"}
+    )
+    title_app.answers = [
+        ProviderEmptyResponse("no text (finishReason=MAX_TOKENS)", "MAX_TOKENS"),
+        ProviderEmptyResponse("no text (finishReason=MAX_TOKENS)", "MAX_TOKENS"),
+        "หัวข้อจากโมเดลสำรอง",
+    ]
+
+    response = request_title(title_app)
+
+    assert response.status_code == 200
+    assert response.get_json() == {"title": "หัวข้อจากโมเดลสำรอง"}
+    assert len(title_app.calls) == 3
+    assert title_app.calls[2]["settings"]["model"] == "gemini-fallback"
+    assert title_app.calls[2]["settings"]["max_tokens"] == index_routes.TITLE_RETRY_OUTPUT_TOKENS
+    assert [entry["event"] for entry in title_app.logs] == ["title.grow_budget", "title.retry"]
+    assert title_app.logs[1]["details"]["finish_reason"] == "MAX_TOKENS"
 
 
 def test_an_authentication_error_is_not_retried(title_app):
