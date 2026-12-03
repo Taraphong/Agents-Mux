@@ -44,3 +44,28 @@ def test_core_pages_are_routed(app_module):
 def test_api_route_is_routed(app_module):
     rules = {rule.rule for rule in app_module.app.url_map.iter_rules()}
     assert any(rule.startswith("/api/") for rule in rules)
+
+
+def test_index_component_assets_are_served_from_disk(app_module):
+    client = app_module.app.test_client()
+    for filename in (
+        "api.js",
+        "chat.js",
+        "history.js",
+        "i18n.js",
+        "settings.js",
+        "schedules.js",
+        "chat.css",
+        "settings.css",
+        "history.css",
+    ):
+        response = client.get(f"/templates/index/{filename}")
+        assert response.status_code == 200, filename
+        assert response.data, filename
+
+
+def test_index_page_loads_javascript_as_an_es_module():
+    from core.config import TEMPLATES_ROOT
+
+    html = (TEMPLATES_ROOT / "index" / "index.html").read_text(encoding="utf-8")
+    assert '<script type="module"' in html

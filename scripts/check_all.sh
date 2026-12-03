@@ -9,4 +9,5 @@ python3 scripts/check_css_braces.py
 ruff check .
 ruff format --check
 mypy core/ routes/ services/
+node --test
 pytest --cov=core --cov=routes --cov=services

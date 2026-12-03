@@ -1,0 +1,263 @@
+
+.history-title {
+  color: #64748b;
+  font-size: 0.75rem;
+  padding: 8px 10px 5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#history-list {
+  /* The sidebar scrolls as one bar: the list grows with its content and the
+     <aside> does the scrolling, so the brand and navigation move with it
+     instead of staying pinned over an inner scrolling list. */
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: visible;
+}
+.history-day {
+  color: #64748b;
+  font-size: 0.72rem;
+  padding: 10px 10px 4px;
+}
+.history-row {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  border-radius: 8px;
+}
+.history-row:hover {
+  background: #202b49;
+}
+.history-item {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  padding: 9px 6px 9px 10px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-row:hover .history-item {
+  color: white;
+}
+.history-actions {
+  display: flex;
+  gap: 2px;
+  padding-right: 4px;
+}
+.history-action {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+}
+.history-action svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.history-action svg.is-filled {
+  fill: currentColor;
+  stroke: none;
+}
+.history-action:hover {
+  color: white;
+}
+body.dark-theme .history-action {
+  color: #c6d1d8;
+}
+body.light-theme .history-action {
+  color: #40516a;
+}
+/* The history dialog lives at page level: it must sit above the mobile
+   sidebar (z-index 30) and be centred in the viewport, not in the sidebar. */
+#history-modal {
+  z-index: 60;
+}
+.history-title {
+  margin-top: 14px;
+  color: var(--dim);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+}
+.history-row {
+  border-radius: 4px;
+  background: transparent;
+}
+.history-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.history-item {
+  color: var(--muted);
+  padding: 8px 6px 8px 10px;
+}
+body.light-theme .history-title,
+body.light-theme .history-day {
+  color: #607089;
+}
+body.light-theme .history-item,
+body.light-theme .history-action {
+  color: #40516a;
+}
+body.light-theme .history-row:hover {
+  background: #e9eaff;
+}
+body.light-theme .history-row:hover .history-item {
+  background: transparent;
+  color: #1b2a4a;
+}
+body.light-theme .history-action:hover {
+  background: #e2e8f3;
+  color: #1b2a4a;
+}
+body:not(.light-theme) .history-row:hover .history-item {
+  background: transparent;
+  color: #ffffff;
+}
+body:not(.light-theme) .history-actions .history-action:hover {
+  background: transparent;
+  color: #ffffff;
+}
+body.light-theme .history-title,
+body.light-theme .history-day {
+  color: var(--dim);
+}
+body.light-theme .history-item,
+body.light-theme .history-action {
+  color: var(--muted);
+}
+body.light-theme .history-row:hover .history-item,
+body.light-theme .history-action:hover {
+  color: var(--text);
+}
+.history-title,
+.history-day {
+  color: var(--dim);
+  letter-spacing: 0.12em;
+}
+.history-row:hover,
+body.light-theme .history-row:hover {
+  background: var(--hover-bg);
+}
+.history-item,
+body.light-theme .history-item {
+  color: var(--muted);
+}
+.history-row:hover .history-item,
+body.light-theme .history-row:hover .history-item,
+body:not(.light-theme) .history-row:hover .history-item {
+  color: var(--text);
+}
+.history-actions .history-action:hover,
+body.light-theme .history-action:hover,
+body:not(.light-theme) .history-actions .history-action:hover {
+  color: var(--text);
+  background: transparent;
+}
+.history-item:hover:not(:disabled),
+.history-action:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+.history-icon {
+  display: none;
+}
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.history-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Pinned and locked history entries use monochrome markers so the list stays
+   black-and-white in both themes. */
+.history-pin {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  color: currentColor;
+  vertical-align: -2px;
+}
+.history-pin svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+.history-lock {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  margin-right: 4px;
+  color: currentColor;
+  vertical-align: -1px;
+}
+.history-lock svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.history-day .history-pin {
+  width: 11px;
+  height: 11px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+.app.sidebar-collapsed .history-row.is-pinned .history-icon {
+  position: relative;
+  color: var(--text);
+}
+/* A pin badge keeps pinned rows distinguishable in the collapsed rail without
+   relying on the icon colour alone. */
+.app.sidebar-collapsed .history-row.is-pinned .history-icon::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--void);
+  background: var(--text);
+}
+
+/* Icon-only history controls: a soft monochrome hover/focus ring, matching the
+   black-and-white action buttons used on messages. */
+.history-actions .history-action:hover:not(:disabled),
+body.light-theme .history-actions .history-action:hover:not(:disabled),
+body:not(.light-theme) .history-actions .history-action:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
