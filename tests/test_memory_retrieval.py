@@ -9,7 +9,6 @@ import time
 import unicodedata
 import uuid
 
-import pytest
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -38,7 +37,9 @@ def remember(engine, text, *, score=0.8):
 def test_retrieval_can_be_switched_off(engine):
     remember(engine, "the deploy key lives in the safe")
 
-    assert engine.build_context("where is the deploy key", settings(retrieval=False)) == ("", [])
+    assert engine.build_context(
+        "where is the deploy key", settings(retrieval=False)
+    ) == ("", [])
 
 
 def test_a_relevant_memory_is_attached_with_a_safety_header(engine):
@@ -58,14 +59,18 @@ def test_a_relevant_memory_is_attached_with_a_safety_header(engine):
 def test_an_unrelated_query_attaches_nothing(engine):
     remember(engine, "the deploy key lives in the safe")
 
-    assert engine.build_context("what is the weather in Paris tomorrow", settings()) == ("", [])
+    assert engine.build_context(
+        "what is the weather in Paris tomorrow", settings()
+    ) == ("", [])
 
 
 def test_the_item_limit_is_respected(engine):
     remember(engine, "the deploy key lives in the safe")
     remember(engine, "the deploy key rotates every month")
 
-    _block, ids = engine.build_context("deploy key rotation", settings(retrieval_items=1))
+    _block, ids = engine.build_context(
+        "deploy key rotation", settings(retrieval_items=1)
+    )
 
     assert len(ids) == 1
 
@@ -84,7 +89,9 @@ def test_the_character_budget_is_respected(engine):
 
 def test_an_entry_that_exactly_fits_stays_inside_the_budget(engine):
     memory_id = remember(engine, "the deploy key lives in the safe")
-    full_block, _ids = engine.build_context("deploy key", settings(retrieval_chars=2000))
+    full_block, _ids = engine.build_context(
+        "deploy key", settings(retrieval_chars=2000)
+    )
     line = full_block.split("\n\n", 1)[1]
     budget = len(engine.RETRIEVAL_HEADER) + 2 + len(line)
 

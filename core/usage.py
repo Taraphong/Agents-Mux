@@ -59,11 +59,15 @@ def reasoning_inside_output(
     if reasoning_tokens <= 0 or total_tokens <= 0:
         return False
     without = abs(total_tokens - (input_tokens + output_tokens))
-    with_reasoning = abs(total_tokens - (input_tokens + output_tokens + reasoning_tokens))
+    with_reasoning = abs(
+        total_tokens - (input_tokens + output_tokens + reasoning_tokens)
+    )
     return without < with_reasoning
 
 
-def usage_entry(provider: Any, model: Any, usage: dict[str, Any] | None) -> dict[str, Any] | None:
+def usage_entry(
+    provider: Any, model: Any, usage: dict[str, Any] | None
+) -> dict[str, Any] | None:
     """Build one ledger entry, or None when the usage object has no tokens."""
     if not isinstance(usage, dict):
         return None
@@ -86,7 +90,9 @@ def usage_entry(provider: Any, model: Any, usage: dict[str, Any] | None) -> dict
         "reasoning_tokens": reasoning_tokens,
         "total_tokens": total_tokens,
     }
-    if reasoning_inside_output(input_tokens, output_tokens, reasoning_tokens, total_tokens):
+    if reasoning_inside_output(
+        input_tokens, output_tokens, reasoning_tokens, total_tokens
+    ):
         # Recorded so a reader never has to guess whether reasoning is part of
         # output for this line.
         entry["reasoning_in_output"] = True
@@ -106,7 +112,11 @@ def record_usage(provider: Any, model: Any, usage: dict[str, Any] | None) -> Non
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(f"{line}\n")
     except OSError as exc:
-        log_event("usage.write_failed", "Could not append to the usage ledger", error=str(exc)[:200])
+        log_event(
+            "usage.write_failed",
+            "Could not append to the usage ledger",
+            error=str(exc)[:200],
+        )
 
 
 def _chart_bucket(**keys: Any) -> dict[str, Any]:
@@ -183,7 +193,9 @@ def read_usage_entries(cutoff: datetime | None = None) -> list[dict[str, Any]]:
     except FileNotFoundError:
         return []
     except OSError as exc:
-        log_event("usage.read_failed", "Could not read the usage ledger", error=str(exc)[:200])
+        log_event(
+            "usage.read_failed", "Could not read the usage ledger", error=str(exc)[:200]
+        )
         return []
 
 
@@ -204,7 +216,9 @@ def _add_tokens(target: dict[str, int], entry: dict[str, Any]) -> None:
     target["reasoning_tokens"] += token_count(entry.get("reasoning_tokens"))
     total = token_count(entry.get("total_tokens"))
     if not total:
-        total = token_count(entry.get("input_tokens")) + token_count(entry.get("output_tokens"))
+        total = token_count(entry.get("input_tokens")) + token_count(
+            entry.get("output_tokens")
+        )
     target["total_tokens"] += total
 
 
@@ -263,9 +277,13 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
         day_row["reasoning_in_output_tokens"] += _reasoning_already_in_output(entry)
 
         if window == 1:
-            hour_row = by_hour.setdefault(timestamp.hour, _chart_bucket(hour=timestamp.hour))
+            hour_row = by_hour.setdefault(
+                timestamp.hour, _chart_bucket(hour=timestamp.hour)
+            )
             _add_tokens(hour_row, entry)
-            hour_row["reasoning_in_output_tokens"] += _reasoning_already_in_output(entry)
+            hour_row["reasoning_in_output_tokens"] += _reasoning_already_in_output(
+                entry
+            )
 
     daily = []
     for offset in range(window):

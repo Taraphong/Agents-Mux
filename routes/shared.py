@@ -65,8 +65,17 @@ def models_response(provider: str, settings: dict[str, Any]):
         remember_model_names(provider, [str(item.get("id", "")) for item in models])
         return jsonify({"provider": provider, "models": models, "source": "api"})
     except (requests.RequestException, RuntimeError, KeyError, TypeError):
-        fallback = [{"id": name, "name": name} for name in FALLBACK_MODELS.get(provider, [])]
-        return jsonify({"provider": provider, "models": fallback, "source": "fallback", "error": status_message(request_language(), "models_fallback")}), 502
+        fallback = [
+            {"id": name, "name": name} for name in FALLBACK_MODELS.get(provider, [])
+        ]
+        return jsonify(
+            {
+                "provider": provider,
+                "models": fallback,
+                "source": "fallback",
+                "error": status_message(request_language(), "models_fallback"),
+            }
+        ), 502
 
 
 def apply_settings_update():
@@ -81,18 +90,22 @@ def apply_settings_update():
     try:
         current = apply_settings_payload(current, body)
     except SettingsUpdateError as exc:
-        return jsonify({"error": status_message(request_language(), exc.key, **exc.details)}), 400
+        return jsonify(
+            {"error": status_message(request_language(), exc.key, **exc.details)}
+        ), 400
     save_settings(current)
     STATUS_CACHE.clear()
     if current.get("discord_enabled"):
         start_discord_bot()
     else:
         stop_discord_bot()
-    return jsonify({
-        "ok": True,
-        "provider": current["provider"],
-        "has_api_key": key_is_configured(current["provider"], current),
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "provider": current["provider"],
+            "has_api_key": key_is_configured(current["provider"], current),
+        }
+    )
 
 
 def gemini_error_detail(response: Any, api_key: str) -> str:

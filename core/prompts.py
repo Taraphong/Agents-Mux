@@ -13,7 +13,9 @@ from core.config import TOOL_INSTRUCTIONS
 from core.skills import skills_prompt
 
 
-def memory_context_block(messages: list[dict[str, Any]], settings: dict[str, Any]) -> str:
+def memory_context_block(
+    messages: list[dict[str, Any]], settings: dict[str, Any]
+) -> str:
     """Return the memory block for the newest user turn, or an empty string."""
     query = ""
     for item in reversed(messages):
@@ -35,16 +37,34 @@ def memory_context_block(messages: list[dict[str, Any]], settings: dict[str, Any
 
 def agent_profile_prompt(settings: dict[str, Any]) -> str:
     """Turn the user-configured agent profile into stable runtime guidance."""
-    language = {"auto": "Reply in the user's language", "th": "Reply in Thai", "en": "Reply in English"}.get(str(settings.get("response_language", "auto")), "Reply in the user's language")
-    questions = "Ask back when the information is missing or the request is ambiguous" if settings.get("ask_clarifying_questions", True) else "Avoid asking back and state the assumptions used"
-    markdown = "Use Markdown when it improves readability" if settings.get("use_markdown", True) else "Do not use complex Markdown"
-    return "Agent profile guidance:\n" + "\n".join((
-        f"- Name: {str(settings.get('agent_name') or 'Mux')[:80]} (only when the user asks who you are)",
-        f"- Role: {str(settings.get('agent_role') or '')[:500]}",
-        f"- Response tone: {str(settings.get('response_style') or '')[:500]}",
-        f"- Language: {language}", f"- Format: {markdown}", f"- Asking for more information: {questions}",
-        "- Introductions: answer the request directly; do not open with a greeting, a self-introduction or your name unless the user asks who you are",
-    ))
+    language = {
+        "auto": "Reply in the user's language",
+        "th": "Reply in Thai",
+        "en": "Reply in English",
+    }.get(
+        str(settings.get("response_language", "auto")), "Reply in the user's language"
+    )
+    questions = (
+        "Ask back when the information is missing or the request is ambiguous"
+        if settings.get("ask_clarifying_questions", True)
+        else "Avoid asking back and state the assumptions used"
+    )
+    markdown = (
+        "Use Markdown when it improves readability"
+        if settings.get("use_markdown", True)
+        else "Do not use complex Markdown"
+    )
+    return "Agent profile guidance:\n" + "\n".join(
+        (
+            f"- Name: {str(settings.get('agent_name') or 'Mux')[:80]} (only when the user asks who you are)",
+            f"- Role: {str(settings.get('agent_role') or '')[:500]}",
+            f"- Response tone: {str(settings.get('response_style') or '')[:500]}",
+            f"- Language: {language}",
+            f"- Format: {markdown}",
+            f"- Asking for more information: {questions}",
+            "- Introductions: answer the request directly; do not open with a greeting, a self-introduction or your name unless the user asks who you are",
+        )
+    )
 
 
 def build_system_prompt(

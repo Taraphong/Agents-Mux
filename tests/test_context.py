@@ -130,7 +130,11 @@ def test_compaction_summarises_all_but_the_newest_messages(monkeypatch):
         seen["settings"] = settings
         return Reply()
 
-    monkeypatch.setattr(index_routes, "load_settings", lambda: {"provider": "openai", "model": "gpt-4o-mini", "max_tokens": 2048})
+    monkeypatch.setattr(
+        index_routes,
+        "load_settings",
+        lambda: {"provider": "openai", "model": "gpt-4o-mini", "max_tokens": 2048},
+    )
     monkeypatch.setattr(index_routes, "call_provider_reply", fake_reply)
     monkeypatch.setattr(index_routes, "secret_values", lambda: [])
     client = make_client()
@@ -138,8 +142,7 @@ def test_compaction_summarises_all_but_the_newest_messages(monkeypatch):
         "/api/chat/compact",
         json={
             "messages": [
-                {"role": "user", "content": f"message {index}"}
-                for index in range(8)
+                {"role": "user", "content": f"message {index}"} for index in range(8)
             ],
             "previous_summary": "older briefing",
             "keep_recent": 2,
@@ -157,7 +160,11 @@ def test_compaction_summarises_all_but_the_newest_messages(monkeypatch):
 
 
 def test_compaction_does_nothing_when_there_is_nothing_to_cover(monkeypatch):
-    monkeypatch.setattr(index_routes, "load_settings", lambda: {"provider": "openai", "model": "gpt-4o-mini"})
+    monkeypatch.setattr(
+        index_routes,
+        "load_settings",
+        lambda: {"provider": "openai", "model": "gpt-4o-mini"},
+    )
     client = make_client()
     response = client.post(
         "/api/chat/compact",

@@ -25,14 +25,12 @@ from typing import Any, Callable
 import memory_engine
 
 from core.config import (
-    APPROVAL_REQUIRED_TOOLS,
     APPROVAL_TTL_SECONDS,
     AUTH_FILE,
     COMMAND_MAX_OUTPUT_BYTES,
     COMMAND_TIMEOUT_SECONDS,
     ENV_FILE,
     HISTORY_ROOT,
-    MACHINE_TOOL_NAMES,
     MAX_PENDING_APPROVALS,
     PROJECT_ROOT,
     PROJECT_ROOT_TEXT,
@@ -54,7 +52,12 @@ from core.redaction import (
     redact_command_output,
     redact_secrets,
 )
-from core.schedule_store import SCHEDULE_LOCK, load_schedules, save_schedules, validate_cron
+from core.schedule_store import (
+    SCHEDULE_LOCK,
+    load_schedules,
+    save_schedules,
+    validate_cron,
+)
 from core.settings import (
     SETTINGS_LOCK,
     load_settings,
@@ -156,7 +159,9 @@ def resolve_project_path(raw_path: str, must_exist: bool = False) -> Path:
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise ValueError("A path inside the project is required")
     project_root = PROJECT_ROOT.resolve()
-    candidate = normalized_path_under(raw_path, project_root, "Only paths inside the project folder are allowed")
+    candidate = normalized_path_under(
+        raw_path, project_root, "Only paths inside the project folder are allowed"
+    )
     # Repeat the normalized prefix check here: CodeQL only treats a startswith()
     # guard in this function as a barrier for the accesses below.
     candidate_text = os.path.normpath(str(candidate))
@@ -166,13 +171,20 @@ def resolve_project_path(raw_path: str, must_exist: bool = False) -> Path:
         raise ValueError("Only paths inside the project folder are allowed")
     candidate = Path(candidate_text)
     relative_text = os.path.relpath(str(candidate), str(project_root))
-    relative_parts: list[str] = [] if relative_text == os.curdir else relative_text.split(os.sep)
-    if any(part in PROTECTED_PARTS for part in relative_parts) or candidate.name in PROTECTED_NAMES:
+    relative_parts: list[str] = (
+        [] if relative_text == os.curdir else relative_text.split(os.sep)
+    )
+    if (
+        any(part in PROTECTED_PARTS for part in relative_parts)
+        or candidate.name in PROTECTED_NAMES
+    ):
         raise ValueError("Access to files or folders holding secrets is not allowed")
     resolved_candidate = candidate.resolve()
     for target in configured_secret_targets():
         if resolved_candidate == target or target in resolved_candidate.parents:
-            raise ValueError("Access to files or folders holding secrets is not allowed")
+            raise ValueError(
+                "Access to files or folders holding secrets is not allowed"
+            )
     if must_exist and not candidate.exists():
         raise FileNotFoundError(f"Path not found: {raw_path}")
     return candidate
@@ -226,7 +238,9 @@ def resolve_tool_path(raw_path: str, must_exist: bool = False) -> Path:
     if candidate_text == PROJECT_ROOT_TEXT:
         candidate_text = PROJECT_ROOT_TEXT + os.sep
     if not candidate_text.startswith(PROJECT_ROOT_TEXT + os.sep):
-        raise PermissionError("The path is outside the project folder and is not allowed")
+        raise PermissionError(
+            "The path is outside the project folder and is not allowed"
+        )
     candidate = Path(candidate_text)
     if must_exist and not candidate.exists():
         raise FileNotFoundError(f"Path not found: {raw_path}")
@@ -339,7 +353,9 @@ def protected_write_target(path: Path) -> bool:
     except OSError:
         return False
     resolved_parts = [part for part in resolved.parts if part not in {"/", "", "."}]
-    if any(part in PROTECTED_NAMES or part in PROTECTED_PARTS for part in resolved_parts):
+    if any(
+        part in PROTECTED_NAMES or part in PROTECTED_PARTS for part in resolved_parts
+    ):
         return True
     for target in configured_secret_targets():
         if resolved == target or target in resolved.parents:
@@ -365,12 +381,37 @@ def ensure_safe_command_token(token: str) -> None:
         raise ValueError("The command must reference paths inside the project only")
     if any(part in PROTECTED_PARTS or part in PROTECTED_NAMES for part in parts):
         raise ValueError("Access to files or folders holding secrets is not allowed")
+
+
 SAFE_GIT_SUBCOMMANDS = {"status", "diff", "log"}
 SAFE_GIT_OPTIONS = {
-    "-p", "-n", "--oneline", "--stat", "--shortstat", "--name-only", "--name-status",
-    "--no-color", "--no-pager", "--graph", "--decorate", "--all", "--cached",
+    "-p",
+    "-n",
+    "--oneline",
+    "--stat",
+    "--shortstat",
+    "--name-only",
+    "--name-status",
+    "--no-color",
+    "--no-pager",
+    "--graph",
+    "--decorate",
+    "--all",
+    "--cached",
 }
-SAFE_LS_OPTIONS = {"-a", "-l", "-la", "-al", "-lh", "-lah", "-R", "-t", "-r", "-1", "-h"}
+SAFE_LS_OPTIONS = {
+    "-a",
+    "-l",
+    "-la",
+    "-al",
+    "-lh",
+    "-lah",
+    "-R",
+    "-t",
+    "-r",
+    "-1",
+    "-h",
+}
 
 
 # OpenAI-compatible tool definitions for native function calling. Each entry
@@ -401,11 +442,18 @@ def _handle_create_skill(arguments: dict[str, Any], approved: bool) -> dict[str,
         description=created["description"],
         files=created["files"],
     )
-    log_event("tool.success", f"Created skill {created['name']}", tool="create_skill", path=result["path"])
+    log_event(
+        "tool.success",
+        f"Created skill {created['name']}",
+        tool="create_skill",
+        path=result["path"],
+    )
     return result
 
 
-def _handle_create_schedule(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
+def _handle_create_schedule(
+    arguments: dict[str, Any], approved: bool
+) -> dict[str, Any]:
     if not approved:
         raise PermissionError("Creating a scheduled job needs approval first")
     job_name = str(arguments.get("name", "")).strip()
@@ -434,7 +482,12 @@ def _handle_create_schedule(arguments: dict[str, Any], approved: bool) -> dict[s
         jobs = load_schedules()
         jobs.append(job)
         save_schedules(jobs)
-    log_event("schedule.created", f"Created scheduled job {job['name']}", job=job["id"], schedule=schedule)
+    log_event(
+        "schedule.created",
+        f"Created scheduled job {job['name']}",
+        job=job["id"],
+        schedule=schedule,
+    )
     return tool_ok(
         "create_schedule",
         job=job,
@@ -464,7 +517,9 @@ def _handle_list_schedules(arguments: dict[str, Any], approved: bool) -> dict[st
         count=len(items),
         timezone=datetime.now().astimezone().tzname(),
     )
-    log_event("tool.success", "Used list_schedules", tool="list_schedules", count=len(items))
+    log_event(
+        "tool.success", "Used list_schedules", tool="list_schedules", count=len(items)
+    )
     return result
 
 
@@ -474,13 +529,17 @@ def _handle_get_settings(arguments: dict[str, Any], approved: bool) -> dict[str,
     return tool_ok("get_settings", settings=snapshot)
 
 
-def _handle_update_settings(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
+def _handle_update_settings(
+    arguments: dict[str, Any], approved: bool
+) -> dict[str, Any]:
     if not approved:
         raise PermissionError("Changing settings needs approval first")
     nested = arguments.get("settings")
-    body = nested if isinstance(nested, dict) else {
-        key: value for key, value in arguments.items() if key != "settings"
-    }
+    body = (
+        nested
+        if isinstance(nested, dict)
+        else {key: value for key, value in arguments.items() if key != "settings"}
+    )
     if not body:
         raise ValueError(
             'A settings object is required, for example {"settings":{"agent_name":"Mux"}}'
@@ -490,7 +549,11 @@ def _handle_update_settings(arguments: dict[str, Any], approved: bool) -> dict[s
     except SettingsUpdateError as exc:
         raise ValueError(str(exc)) from exc
     if changed:
-        log_event("settings.updated", "Updated settings with a tool call", keys=",".join(changed))
+        log_event(
+            "settings.updated",
+            "Updated settings with a tool call",
+            keys=",".join(changed),
+        )
     return tool_ok(
         "update_settings",
         updated=changed,
@@ -498,7 +561,9 @@ def _handle_update_settings(arguments: dict[str, Any], approved: bool) -> dict[s
     )
 
 
-def _handle_update_schedule(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
+def _handle_update_schedule(
+    arguments: dict[str, Any], approved: bool
+) -> dict[str, Any]:
     if not approved:
         raise PermissionError("Editing a scheduled job needs approval first")
     job_id = str(arguments.get("job_id", "")).strip()
@@ -508,7 +573,9 @@ def _handle_update_schedule(arguments: dict[str, Any], approved: bool) -> dict[s
         jobs = load_schedules()
         job = next((item for item in jobs if item.get("id") == job_id), None)
         if not job:
-            raise ValueError("Scheduled job not found (call list_schedules to read the real job ids)")
+            raise ValueError(
+                "Scheduled job not found (call list_schedules to read the real job ids)"
+            )
         if "schedule" in arguments:
             job["schedule"] = validate_cron(arguments["schedule"])
         if "name" in arguments:
@@ -544,7 +611,9 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
         if root_text == PROJECT_ROOT_TEXT:
             root_text = PROJECT_ROOT_TEXT + os.sep
         if not root_text.startswith(PROJECT_ROOT_TEXT + os.sep):
-            raise PermissionError("The path is outside the project folder and is not allowed")
+            raise PermissionError(
+                "The path is outside the project folder and is not allowed"
+            )
         root = Path(root_text)
     if not root.is_dir():
         raise ValueError("This path is not a folder")
@@ -552,7 +621,9 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
     truncated = False
     for dirpath, dirnames, filenames in os.walk(root):
         if not machine_access:
-            dirnames[:] = sorted(directory for directory in dirnames if directory not in PROTECTED_PARTS)
+            dirnames[:] = sorted(
+                directory for directory in dirnames if directory not in PROTECTED_PARTS
+            )
         for filename in sorted(filenames):
             if not machine_access and filename in PROTECTED_NAMES:
                 continue
@@ -575,7 +646,9 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
 def _handle_read_file(arguments: dict[str, Any], approved: bool) -> dict[str, Any]:
     machine_access = machine_access_enabled()
     if not str(arguments.get("path") or "").strip():
-        raise ValueError("A file path is required (relative paths resolve inside the workspace folder)")
+        raise ValueError(
+            "A file path is required (relative paths resolve inside the workspace folder)"
+        )
     requested_path = str(workspace_tool_path(arguments.get("path", "")))
     if machine_access:
         path = resolve_machine_path(requested_path, must_exist=True)
@@ -583,7 +656,9 @@ def _handle_read_file(arguments: dict[str, Any], approved: bool) -> dict[str, An
         path = resolve_project_path(requested_path, must_exist=True)
         file_text = os.path.normpath(str(path))
         if not file_text.startswith(PROJECT_ROOT_TEXT + os.sep):
-            raise PermissionError("The path is outside the project folder and is not allowed")
+            raise PermissionError(
+                "The path is outside the project folder and is not allowed"
+            )
         path = Path(file_text)
     if not path.is_file():
         raise ValueError("This path is not a file")
@@ -615,7 +690,9 @@ def _handle_write_file(arguments: dict[str, Any], approved: bool) -> dict[str, A
         raise PermissionError("Writing a file needs approval first")
     machine_access = machine_access_enabled()
     if not str(arguments.get("path") or "").strip():
-        raise ValueError("A file path is required (relative paths resolve inside the workspace folder)")
+        raise ValueError(
+            "A file path is required (relative paths resolve inside the workspace folder)"
+        )
     requested_path = str(workspace_tool_path(arguments.get("path", "")))
     if machine_access:
         path = resolve_machine_path(requested_path)
@@ -623,13 +700,20 @@ def _handle_write_file(arguments: dict[str, Any], approved: bool) -> dict[str, A
         path = resolve_tool_path(requested_path)
         write_text = os.path.normpath(str(path))
         if not write_text.startswith(PROJECT_ROOT_TEXT + os.sep):
-            raise PermissionError("The path is outside the project folder and is not allowed")
+            raise PermissionError(
+                "The path is outside the project folder and is not allowed"
+            )
         path = Path(write_text)
     content = arguments.get("content", "")
-    if not isinstance(content, str) or len(content.encode("utf-8")) > TOOL_MAX_WRITE_BYTES:
+    if (
+        not isinstance(content, str)
+        or len(content.encode("utf-8")) > TOOL_MAX_WRITE_BYTES
+    ):
         raise ValueError("The file content is larger than allowed")
     if protected_write_target(path):
-        raise PermissionError("Writing files that hold secrets, certificates or history is not allowed")
+        raise PermissionError(
+            "Writing files that hold secrets, certificates or history is not allowed"
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     result = tool_ok(
@@ -637,7 +721,13 @@ def _handle_write_file(arguments: dict[str, Any], approved: bool) -> dict[str, A
         path=display_tool_path(path),
         bytes=len(content.encode("utf-8")),
     )
-    log_event("tool.success", "Used write_file", tool="write_file", path=result["path"], bytes=result["bytes"])
+    log_event(
+        "tool.success",
+        "Used write_file",
+        tool="write_file",
+        path=result["path"],
+        bytes=result["bytes"],
+    )
     return result
 
 
@@ -651,7 +741,15 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
     if len(command) > 4000:
         raise ValueError("The command is too long (4000 characters max)")
     if machine_access_enabled():
-        returncode, stdout, stderr, timed_out, truncated, duration_ms, launch_secrets = run_shell_process(command, workspace_directory())
+        (
+            returncode,
+            stdout,
+            stderr,
+            timed_out,
+            truncated,
+            duration_ms,
+            launch_secrets,
+        ) = run_shell_process(command, workspace_directory())
         if timed_out:
             returncode = 124
         secrets_found = secret_values(launch_secrets)
@@ -669,7 +767,9 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
             "scope": "machine",
         }
         if not ok:
-            result["error"] = f"Command exited with code {returncode}" + (" (timed out)" if timed_out else "")
+            result["error"] = f"Command exited with code {returncode}" + (
+                " (timed out)" if timed_out else ""
+            )
         log_event(
             "tool.success" if ok else "tool.failed",
             f"Command finished ({returncode})",
@@ -711,7 +811,9 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
         "scope": "project",
     }
     if not ok:
-        result["error"] = f"Command exited with code {returncode}" + (" (timed out)" if timed_out else "")
+        result["error"] = f"Command exited with code {returncode}" + (
+            " (timed out)" if timed_out else ""
+        )
     log_event(
         "tool.success" if ok else "tool.failed",
         f"Command finished ({returncode})",
@@ -754,191 +856,239 @@ def _handle_ask_user(arguments: dict[str, Any], approved: bool) -> dict[str, Any
 # Register every tool with its JSON schema and handler. Schemas mirror the
 # arguments each handler accepts, so native function calling and the legacy
 # text-based protocol share one source of truth.
-TOOL_REGISTRY.register(ToolSpec(
-    name="read_file",
-    description="อ่านเนื้อหาของไฟล์ข้อความ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน (workspace)",
-    parameters={
-        "type": "object",
-        "properties": {
-            "path": {"type": "string", "description": "เส้นทางไฟล์ที่ต้องการอ่าน"},
-        },
-        "required": ["path"],
-        "additionalProperties": False,
-    },
-    handler=_handle_read_file,
-    approval_required=False,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="write_file",
-    description="เขียนข้อความลงไฟล์ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
-    parameters={
-        "type": "object",
-        "properties": {
-            "path": {"type": "string", "description": "เส้นทางไฟล์ที่ต้องการเขียน"},
-            "content": {"type": "string", "description": "เนื้อหาที่จะเขียนลงไป"},
-        },
-        "required": ["path", "content"],
-        "additionalProperties": False,
-    },
-    handler=_handle_write_file,
-    approval_required=True,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="run_command",
-    description="รันคำสั่ง shell บนเครื่อง ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
-    parameters={
-        "type": "object",
-        "properties": {
-            "command": {"type": "string", "description": "คำสั่ง shell ที่ต้องการรัน"},
-        },
-        "required": ["command"],
-        "additionalProperties": False,
-    },
-    handler=_handle_run_command,
-    approval_required=True,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="list_files",
-    description="แสดงรายการไฟล์ในโฟลเดอร์ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน",
-    parameters={
-        "type": "object",
-        "properties": {
-            "path": {"type": "string", "description": "เส้นทางโฟลเดอร์ (ค่าเริ่มต้นคือโฟลเดอร์ปัจจุบัน)"},
-        },
-        "additionalProperties": False,
-    },
-    handler=_handle_list_files,
-    approval_required=False,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="create_skill",
-    description="สร้างหรือปรับปรุง skill (โฟลเดอร์ที่มี SKILL.md และไฟล์เสริม) ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
-    parameters={
-        "type": "object",
-        "properties": {
-            "name": {"type": "string", "description": "ชื่อ skill"},
-            "description": {"type": "string", "description": "อธิบายว่า skill ทำอะไรและควรใช้เมื่อไร"},
-            "content": {"type": "string", "description": "เนื้อหา SKILL.md"},
-            "files": {"type": "object", "description": "ไฟล์เพิ่มเติม เช่น {'scripts/fetch.py': '...'}"},
-        },
-        "required": ["name", "description", "content"],
-        "additionalProperties": False,
-    },
-    handler=_handle_create_skill,
-    approval_required=True,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="create_schedule",
-    description="สร้างงานกำหนดการ (cron job) ให้รันเป็นระยะ ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
-    parameters={
-        "type": "object",
-        "properties": {
-            "name": {"type": "string", "description": "ชื่องาน"},
-            "schedule": {"type": "string", "description": "ตาราง cron 5 ฟิลด์"},
-            "prompt": {"type": "string", "description": "คำสั่งที่ให้รัน"},
-            "model": {"type": "string", "description": "โมเดลที่ใช้ (ตัวเลือก)"},
-            "discord_channel_id": {"type": "string", "description": "ไอดีห้อง Discord (ตัวเลือก)"},
-            "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
-        },
-        "required": ["name", "schedule", "prompt"],
-        "additionalProperties": False,
-    },
-    handler=_handle_create_schedule,
-    approval_required=True,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="list_schedules",
-    description="แสดงรายการงานกำหนดการทั้งหมด",
-    parameters={
-        "type": "object",
-        "properties": {},
-        "additionalProperties": False,
-    },
-    handler=_handle_list_schedules,
-    approval_required=False,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="update_schedule",
-    description="แก้ไขงานกำหนดการที่มีอยู่แล้ว ต้องระบุ job_id ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
-    parameters={
-        "type": "object",
-        "properties": {
-            "job_id": {"type": "string", "description": "ไอดีของงานที่ต้องการแก้ไข"},
-            "schedule": {"type": "string", "description": "ตาราง cron ใหม่ (ตัวเลือก)"},
-            "name": {"type": "string", "description": "ชื่อใหม่ (ตัวเลือก)"},
-            "prompt": {"type": "string", "description": "คำสั่งใหม่ (ตัวเลือก)"},
-            "model": {"type": "string", "description": "โมเดลใหม่ (ตัวเลือก)"},
-            "discord_channel_id": {"type": "string", "description": "ไอดีห้อง Discord ใหม่ (ตัวเลือก)"},
-            "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
-        },
-        "required": ["job_id"],
-        "additionalProperties": False,
-    },
-    handler=_handle_update_schedule,
-    approval_required=True,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="get_settings",
-    description="อ่านค่าการตั้งค่าปัจจุบันของระบบ",
-    parameters={
-        "type": "object",
-        "properties": {},
-        "additionalProperties": False,
-    },
-    handler=_handle_get_settings,
-    approval_required=False,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="update_settings",
-    description="เปลี่ยนค่าการตั้งค่าระบบ ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
-    parameters={
-        "type": "object",
-        "properties": {
-            "settings": {"type": "object", "description": "ออบเจกต์ค่าตั้งค่าที่ต้องการเปลี่ยน"},
-        },
-        "additionalProperties": False,
-    },
-    handler=_handle_update_settings,
-    approval_required=True,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="use_skill",
-    description=(
-        "Load a skill's full SKILL.md before following it. Call it again with the "
-        "next skill when a task needs several skills in order."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {
-            "name": {"type": "string", "description": "Skill name from the catalog"},
-        },
-        "required": ["name"],
-        "additionalProperties": False,
-    },
-    handler=_handle_use_skill,
-    approval_required=False,
-))
-TOOL_REGISTRY.register(ToolSpec(
-    name="ask_user",
-    description="ถามผู้ใช้และให้เลือกจากตัวเลือก 2-8 ข้อ ใช้เมื่อไม่แน่ใจในการตัดสินใจที่ผู้ใช้เท่านั้นที่ทำได้",
-    parameters={
-        "type": "object",
-        "properties": {
-            "question": {"type": "string", "description": "คำถามที่จะถามผู้ใช้"},
-            "options": {
-                "type": "array",
-                "items": {"type": "string"},
-                "minItems": 2,
-                "maxItems": 8,
-                "description": "ตัวเลือกคำตอบ 2-8 ข้อ",
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="read_file",
+        description="อ่านเนื้อหาของไฟล์ข้อความ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน (workspace)",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "เส้นทางไฟล์ที่ต้องการอ่าน"},
             },
+            "required": ["path"],
+            "additionalProperties": False,
         },
-        "required": ["question", "options"],
-        "additionalProperties": False,
-    },
-    handler=_handle_ask_user,
-    approval_required=False,
-))
+        handler=_handle_read_file,
+        approval_required=False,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="write_file",
+        description="เขียนข้อความลงไฟล์ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "เส้นทางไฟล์ที่ต้องการเขียน"},
+                "content": {"type": "string", "description": "เนื้อหาที่จะเขียนลงไป"},
+            },
+            "required": ["path", "content"],
+            "additionalProperties": False,
+        },
+        handler=_handle_write_file,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="run_command",
+        description="รันคำสั่ง shell บนเครื่อง ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        parameters={
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "คำสั่ง shell ที่ต้องการรัน"},
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+        handler=_handle_run_command,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="list_files",
+        description="แสดงรายการไฟล์ในโฟลเดอร์ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "เส้นทางโฟลเดอร์ (ค่าเริ่มต้นคือโฟลเดอร์ปัจจุบัน)",
+                },
+            },
+            "additionalProperties": False,
+        },
+        handler=_handle_list_files,
+        approval_required=False,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="create_skill",
+        description="สร้างหรือปรับปรุง skill (โฟลเดอร์ที่มี SKILL.md และไฟล์เสริม) ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        parameters={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "ชื่อ skill"},
+                "description": {
+                    "type": "string",
+                    "description": "อธิบายว่า skill ทำอะไรและควรใช้เมื่อไร",
+                },
+                "content": {"type": "string", "description": "เนื้อหา SKILL.md"},
+                "files": {
+                    "type": "object",
+                    "description": "ไฟล์เพิ่มเติม เช่น {'scripts/fetch.py': '...'}",
+                },
+            },
+            "required": ["name", "description", "content"],
+            "additionalProperties": False,
+        },
+        handler=_handle_create_skill,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="create_schedule",
+        description="สร้างงานกำหนดการ (cron job) ให้รันเป็นระยะ ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        parameters={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "ชื่องาน"},
+                "schedule": {"type": "string", "description": "ตาราง cron 5 ฟิลด์"},
+                "prompt": {"type": "string", "description": "คำสั่งที่ให้รัน"},
+                "model": {"type": "string", "description": "โมเดลที่ใช้ (ตัวเลือก)"},
+                "discord_channel_id": {
+                    "type": "string",
+                    "description": "ไอดีห้อง Discord (ตัวเลือก)",
+                },
+                "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
+            },
+            "required": ["name", "schedule", "prompt"],
+            "additionalProperties": False,
+        },
+        handler=_handle_create_schedule,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="list_schedules",
+        description="แสดงรายการงานกำหนดการทั้งหมด",
+        parameters={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=_handle_list_schedules,
+        approval_required=False,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="update_schedule",
+        description="แก้ไขงานกำหนดการที่มีอยู่แล้ว ต้องระบุ job_id ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        parameters={
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "ไอดีของงานที่ต้องการแก้ไข"},
+                "schedule": {
+                    "type": "string",
+                    "description": "ตาราง cron ใหม่ (ตัวเลือก)",
+                },
+                "name": {"type": "string", "description": "ชื่อใหม่ (ตัวเลือก)"},
+                "prompt": {"type": "string", "description": "คำสั่งใหม่ (ตัวเลือก)"},
+                "model": {"type": "string", "description": "โมเดลใหม่ (ตัวเลือก)"},
+                "discord_channel_id": {
+                    "type": "string",
+                    "description": "ไอดีห้อง Discord ใหม่ (ตัวเลือก)",
+                },
+                "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
+            },
+            "required": ["job_id"],
+            "additionalProperties": False,
+        },
+        handler=_handle_update_schedule,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="get_settings",
+        description="อ่านค่าการตั้งค่าปัจจุบันของระบบ",
+        parameters={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=_handle_get_settings,
+        approval_required=False,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="update_settings",
+        description="เปลี่ยนค่าการตั้งค่าระบบ ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง",
+        parameters={
+            "type": "object",
+            "properties": {
+                "settings": {
+                    "type": "object",
+                    "description": "ออบเจกต์ค่าตั้งค่าที่ต้องการเปลี่ยน",
+                },
+            },
+            "additionalProperties": False,
+        },
+        handler=_handle_update_settings,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="use_skill",
+        description=(
+            "Load a skill's full SKILL.md before following it. Call it again with the "
+            "next skill when a task needs several skills in order."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Skill name from the catalog",
+                },
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+        handler=_handle_use_skill,
+        approval_required=False,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="ask_user",
+        description="ถามผู้ใช้และให้เลือกจากตัวเลือก 2-8 ข้อ ใช้เมื่อไม่แน่ใจในการตัดสินใจที่ผู้ใช้เท่านั้นที่ทำได้",
+        parameters={
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "คำถามที่จะถามผู้ใช้"},
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 2,
+                    "maxItems": 8,
+                    "description": "ตัวเลือกคำตอบ 2-8 ข้อ",
+                },
+            },
+            "required": ["question", "options"],
+            "additionalProperties": False,
+        },
+        handler=_handle_ask_user,
+        approval_required=False,
+    )
+)
 
 
 def tool_definitions() -> list[dict[str, Any]]:
@@ -965,7 +1115,10 @@ def tool_error(name: str, error: str) -> dict[str, Any]:
 
 def parse_command(command: str) -> list[str]:
     """Parse one whitelisted command into argv without ever invoking a shell."""
-    if any(character in command for character in ("\n", "\r", ";", "|", "&", ">", "<", "`", "$(")):
+    if any(
+        character in command
+        for character in ("\n", "\r", ";", "|", "&", ">", "<", "`", "$(")
+    ):
         raise ValueError("The command uses syntax that is not allowed")
     try:
         argv = shlex.split(command)
@@ -1022,11 +1175,17 @@ def request_tool_approval(name: str, arguments: dict[str, Any]) -> tuple[str, in
                 PENDING_TOOL_REQUESTS.pop(key, None)
         while len(PENDING_TOOL_REQUESTS) >= MAX_PENDING_APPROVALS:
             PENDING_TOOL_REQUESTS.pop(next(iter(PENDING_TOOL_REQUESTS)))
-        PENDING_TOOL_REQUESTS[approval_id] = {"name": name, "arguments": arguments, "created_at": now}
+        PENDING_TOOL_REQUESTS[approval_id] = {
+            "name": name,
+            "arguments": arguments,
+            "created_at": now,
+        }
     return approval_id, int(now) + APPROVAL_TTL_SECONDS
 
 
-def consume_tool_approval(approval_id: Any, name: str, arguments: dict[str, Any]) -> bool:
+def consume_tool_approval(
+    approval_id: Any, name: str, arguments: dict[str, Any]
+) -> bool:
     """Validate and consume a pending tool approval exactly once."""
     if not isinstance(approval_id, str) or not approval_id:
         return False
@@ -1046,7 +1205,12 @@ def consume_tool_approval(approval_id: Any, name: str, arguments: dict[str, Any]
     return True
 
 
-def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+def run_local_tool(
+    name: str,
+    arguments: dict[str, Any],
+    approved: bool = False,
+    settings: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Execute one local tool call after checking approvals and arguments.
 
     Dispatches through :data:`TOOL_REGISTRY` instead of a long if/elif chain.
@@ -1058,7 +1222,12 @@ def run_local_tool(name: str, arguments: dict[str, Any], approved: bool = False,
     requested_name = name
     name = TOOL_ALIASES.get(name, name)
     if requested_name != name:
-        log_event("tool.alias", f"Mapped tool name {requested_name} to {name}", requested=requested_name, tool=name)
+        log_event(
+            "tool.alias",
+            f"Mapped tool name {requested_name} to {name}",
+            requested=requested_name,
+            tool=name,
+        )
     spec = TOOL_REGISTRY.get(name)
     if spec is None:
         raise ValueError("Unknown tool")
@@ -1101,7 +1270,13 @@ def tool_timeout_seconds(name: str, settings: dict[str, Any]) -> int:
 
 def command_shell() -> str:
     """Pick an available POSIX shell, including Termux where /bin/sh may not exist."""
-    for candidate in (os.getenv("SHELL"), shutil.which("bash"), shutil.which("sh"), "/system/bin/sh", "/bin/sh"):
+    for candidate in (
+        os.getenv("SHELL"),
+        shutil.which("bash"),
+        shutil.which("sh"),
+        "/system/bin/sh",
+        "/bin/sh",
+    ):
         if candidate and Path(candidate).exists():
             return candidate
     return "sh"
@@ -1200,7 +1375,9 @@ def tail_text(text: str) -> tuple[str, bool]:
     return data[-COMMAND_MAX_OUTPUT_BYTES:].decode("utf-8", errors="replace"), True
 
 
-def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, bool, int, list[str]]:
+def run_shell_process(
+    command: str, cwd: Path
+) -> tuple[int, str, str, bool, bool, int, list[str]]:
     """Run a command with capped output and a hard timeout for the whole process group."""
     started_at = time.perf_counter()
     timed_out = False
@@ -1235,7 +1412,12 @@ def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, boo
         # immediately; the shell itself gets no chance to ignore the stop.
         while True:
             if tool_cancel_requested():
-                log_event("tool.cancelled", "Killed a running command on cancel", tool="run_command", pgid=pgid)
+                log_event(
+                    "tool.cancelled",
+                    "Killed a running command on cancel",
+                    tool="run_command",
+                    pgid=pgid,
+                )
                 kill_process_group(pgid)
                 process.wait()
                 break
@@ -1265,13 +1447,23 @@ def run_shell_process(command: str, cwd: Path) -> tuple[int, str, str, bool, boo
         stdout, stdout_cut = read_command_capture(out_file)
         stderr, stderr_cut = read_command_capture(err_file)
     duration_ms = round((time.perf_counter() - started_at) * 1000)
-    return process.returncode, stdout, stderr, timed_out, stdout_cut or stderr_cut, duration_ms, injected_secrets
+    return (
+        process.returncode,
+        stdout,
+        stderr,
+        timed_out,
+        stdout_cut or stderr_cut,
+        duration_ms,
+        injected_secrets,
+    )
 
 
 def parse_tool_request(answer: str) -> dict[str, Any] | None:
     """Return the first tool call found in an AI answer, if any."""
     requests = parse_tool_requests(answer)
     return requests[0] if requests else None
+
+
 ASCII_LOWERCASE_TABLE = str.maketrans(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"
 )
@@ -1351,10 +1543,16 @@ def parse_tool_requests(answer: str) -> list[dict[str, Any]]:
         try:
             request = json.loads(raw_request.strip())
         except json.JSONDecodeError as exc:
-            log_event("tool.parse_failed", "Could not parse the tool_call", error=str(exc))
+            log_event(
+                "tool.parse_failed", "Could not parse the tool_call", error=str(exc)
+            )
             raise ValueError("Invalid tool_call format") from exc
         tool_request = normalize_tool_payload(request)
-        log_event("tool.request", f"The AI requested {tool_request['name']}", tool=tool_request["name"])
+        log_event(
+            "tool.request",
+            f"The AI requested {tool_request['name']}",
+            tool=tool_request["name"],
+        )
         requests.append(tool_request)
     return requests
 
@@ -1417,7 +1615,9 @@ def normalize_question_request(arguments: Any) -> dict[str, Any]:
 
 def has_tool_marker(answer: str) -> bool:
     """Report whether an answer still contains a tool-call marker."""
-    return isinstance(answer, str) and "<tool_call>" in answer.translate(ASCII_LOWERCASE_TABLE)
+    return isinstance(answer, str) and "<tool_call>" in answer.translate(
+        ASCII_LOWERCASE_TABLE
+    )
 
 
 def strip_tool_markers(answer: str) -> str:

@@ -94,16 +94,103 @@ RETRIEVAL_HALF_LIFE_DAYS = 90
 # Words that carry no topic on their own. Both languages are listed because the
 # conversation itself may be Thai, English or a mix of the two.
 STOPWORDS = {
-    "the", "and", "for", "are", "but", "not", "you", "your", "our", "with",
-    "this", "that", "these", "those", "from", "have", "has", "had", "was",
-    "were", "will", "would", "can", "could", "should", "about", "into", "than",
-    "then", "there", "here", "what", "when", "where", "which", "who", "how",
-    "all", "any", "one", "two", "get", "got", "use", "used", "using", "just",
-    "also", "very", "more", "most", "some", "such", "only", "like", "make",
-    "made", "need", "want", "please", "thank", "thanks", "ok", "okay", "yes",
-    "และ", "หรือ", "ที่", "ใน", "ของ", "ให้", "ได้", "ไป", "มา", "กับ", "ก็",
-    "จะ", "ไม่", "เป็น", "มี", "ทำ", "ใช้", "ครับ", "ค่ะ", "นะ", "น่ะ", "ว่า",
-    "แล้ว", "ยัง", "ต้อง", "อยาก", "ช่วย", "อัน", "นี้", "นั้น", "จาก", "แต่",
+    "the",
+    "and",
+    "for",
+    "are",
+    "but",
+    "not",
+    "you",
+    "your",
+    "our",
+    "with",
+    "this",
+    "that",
+    "these",
+    "those",
+    "from",
+    "have",
+    "has",
+    "had",
+    "was",
+    "were",
+    "will",
+    "would",
+    "can",
+    "could",
+    "should",
+    "about",
+    "into",
+    "than",
+    "then",
+    "there",
+    "here",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "how",
+    "all",
+    "any",
+    "one",
+    "two",
+    "get",
+    "got",
+    "use",
+    "used",
+    "using",
+    "just",
+    "also",
+    "very",
+    "more",
+    "most",
+    "some",
+    "such",
+    "only",
+    "like",
+    "make",
+    "made",
+    "need",
+    "want",
+    "please",
+    "thank",
+    "thanks",
+    "ok",
+    "okay",
+    "yes",
+    "และ",
+    "หรือ",
+    "ที่",
+    "ใน",
+    "ของ",
+    "ให้",
+    "ได้",
+    "ไป",
+    "มา",
+    "กับ",
+    "ก็",
+    "จะ",
+    "ไม่",
+    "เป็น",
+    "มี",
+    "ทำ",
+    "ใช้",
+    "ครับ",
+    "ค่ะ",
+    "นะ",
+    "น่ะ",
+    "ว่า",
+    "แล้ว",
+    "ยัง",
+    "ต้อง",
+    "อยาก",
+    "ช่วย",
+    "อัน",
+    "นี้",
+    "นั้น",
+    "จาก",
+    "แต่",
 }
 
 _EXPLICIT_RE = re.compile(
@@ -241,7 +328,8 @@ def compare_text(text: str) -> str:
 def _link_targets(text: str) -> frozenset[str]:
     """The distinct link targets in one message, compared case-insensitively."""
     return frozenset(
-        match.group(0).lower().rstrip(".,;:)]}") for match in _URL_RE.finditer(str(text or ""))
+        match.group(0).lower().rstrip(".,;:)]}")
+        for match in _URL_RE.finditer(str(text or ""))
     )
 
 
@@ -382,7 +470,9 @@ def normalize_settings(raw: Any) -> dict[str, Any]:
     as_float("threshold", 0.65, 0.0, 1.0)
     as_float("dedupe", 0.92, 0.5, 1.0)
 
-    schedule = str(result.get("schedule") or DEFAULT_MEMORY_SETTINGS["schedule"]).strip()
+    schedule = str(
+        result.get("schedule") or DEFAULT_MEMORY_SETTINGS["schedule"]
+    ).strip()
     try:
         from core.schedule_store import validate_cron
 
@@ -393,7 +483,9 @@ def normalize_settings(raw: Any) -> dict[str, Any]:
         pass
     result["schedule"] = schedule
 
-    window_end = str(result.get("window_end") or DEFAULT_MEMORY_SETTINGS["window_end"]).strip()
+    window_end = str(
+        result.get("window_end") or DEFAULT_MEMORY_SETTINGS["window_end"]
+    ).strip()
     if not re.fullmatch(r"\d{1,2}:\d{2}", window_end):
         window_end = DEFAULT_MEMORY_SETTINGS["window_end"]
     hour, minute = (int(part) for part in window_end.split(":"))
@@ -599,7 +691,9 @@ def ensure_storage() -> None:
         )
         fts_ready = False
         try:
-            connection.execute("CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5(text)")
+            connection.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5(text)"
+            )
             fts_ready = True
         except sqlite3.DatabaseError:
             fts_ready = False
@@ -732,8 +826,7 @@ def _is_scheduled_conversation(
     if not isinstance(messages, list):
         return False
     return any(
-        isinstance(message, dict) and message.get("schedule_id")
-        for message in messages
+        isinstance(message, dict) and message.get("schedule_id") for message in messages
     )
 
 
@@ -759,31 +852,45 @@ def _purge_scheduled_conversations(
             )
         ]
         removed += len(message_ids)
-        connection.execute("DELETE FROM message WHERE conversation_id = ?", (conversation_id,))
+        connection.execute(
+            "DELETE FROM message WHERE conversation_id = ?", (conversation_id,)
+        )
         for message_id in message_ids:
             if fts_ready:
                 try:
-                    connection.execute("DELETE FROM message_fts WHERE rowid = ?", (message_id,))
+                    connection.execute(
+                        "DELETE FROM message_fts WHERE rowid = ?", (message_id,)
+                    )
                 except sqlite3.DatabaseError:
                     pass
             if vec_ready:
                 try:
-                    connection.execute("DELETE FROM message_vec WHERE rowid = ?", (message_id,))
+                    connection.execute(
+                        "DELETE FROM message_vec WHERE rowid = ?", (message_id,)
+                    )
                 except sqlite3.DatabaseError:
                     pass
-        connection.execute("DELETE FROM candidate WHERE conversation_id = ?", (conversation_id,))
-        connection.execute("DELETE FROM source WHERE conversation_id = ?", (conversation_id,))
+        connection.execute(
+            "DELETE FROM candidate WHERE conversation_id = ?", (conversation_id,)
+        )
+        connection.execute(
+            "DELETE FROM source WHERE conversation_id = ?", (conversation_id,)
+        )
     return removed
 
 
-def _find_candidate(connection: sqlite3.Connection, norm_hash: str) -> sqlite3.Row | None:
+def _find_candidate(
+    connection: sqlite3.Connection, norm_hash: str
+) -> sqlite3.Row | None:
     """Find a staged candidate with the same normalised text."""
     return connection.execute(
         "SELECT * FROM candidate WHERE norm_hash = ?", (norm_hash,)
     ).fetchone()
 
 
-def _merge_candidate(connection: sqlite3.Connection, row: sqlite3.Row, timestamp: str) -> None:
+def _merge_candidate(
+    connection: sqlite3.Connection, row: sqlite3.Row, timestamp: str
+) -> None:
     """Record another sighting of an already known candidate.
 
     A promoted entry must stay promoted and a forgotten one must stay forgotten:
@@ -840,7 +947,9 @@ def _stage_candidate(
         return "skipped"
     norm_hash = _hash(comparison.lower())
     # A forgotten memory must stay forgotten even after the index is rebuilt.
-    if connection.execute("SELECT 1 FROM forgotten WHERE text_hash = ?", (norm_hash,)).fetchone():
+    if connection.execute(
+        "SELECT 1 FROM forgotten WHERE text_hash = ?", (norm_hash,)
+    ).fetchone():
         return "skipped"
     existing = _find_candidate(connection, norm_hash)
     if existing is not None:
@@ -890,7 +999,11 @@ def _is_tool_result(message: Any) -> bool:
 
 def _day_note_path(date_text: str | None) -> Path:
     """Return the daily note path for an ISO date."""
-    stamp = date_text if date_text and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_text) else now_local().strftime("%Y-%m-%d")
+    stamp = (
+        date_text
+        if date_text and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_text)
+        else now_local().strftime("%Y-%m-%d")
+    )
     return MEMORY_DIR / f"{stamp}.md"
 
 
@@ -935,7 +1048,11 @@ def _append_daily_note(
     if block_start == -1:
         prefix = "" if existing else f"# Notes for {date_text}\n\n"
         block_text = f"## {title[:80]}\n{marker}\n" + "\n".join(lines) + "\n"
-        addition = ("\n" if existing and not existing.endswith("\n") else "") + prefix + block_text
+        addition = (
+            ("\n" if existing and not existing.endswith("\n") else "")
+            + prefix
+            + block_text
+        )
         with path.open("a", encoding="utf-8") as handle:
             handle.write(addition)
     else:
@@ -943,7 +1060,10 @@ def _append_daily_note(
         if block_end == -1:
             block_end = len(existing)
         head = existing[:block_end].rstrip("\n")
-        path.write_text(f"{head}\n" + "\n".join(lines) + "\n" + existing[block_end:], encoding="utf-8")
+        path.write_text(
+            f"{head}\n" + "\n".join(lines) + "\n" + existing[block_end:],
+            encoding="utf-8",
+        )
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -986,8 +1106,11 @@ def light_sleep(
             (conversation_id,),
         ).fetchone()
         messages = record["messages"]
-        if source is not None and str(source["updated_at"] or "") == updated and \
-                int(source["message_count"] or 0) >= len(messages):
+        if (
+            source is not None
+            and str(source["updated_at"] or "") == updated
+            and int(source["message_count"] or 0) >= len(messages)
+        ):
             continue
         stats["conversations"] += 1
         context_after: dict[int, str] = {}
@@ -1015,17 +1138,30 @@ def light_sleep(
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO message (conversation_id, idx, role, text, norm_hash, ts) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (conversation_id, index, role, text[:MAX_MESSAGE_CHARS], message_hash, updated),
+                (
+                    conversation_id,
+                    index,
+                    role,
+                    text[:MAX_MESSAGE_CHARS],
+                    message_hash,
+                    updated,
+                ),
             )
             inserted = cursor.rowcount > 0
             if inserted:
                 stats["messages"] += 1
                 vector = embed(compare_text(text))
                 message_id = cursor.lastrowid
-                connection.execute("UPDATE message SET embedding = ? WHERE id = ?", (_pack(vector), message_id))
+                connection.execute(
+                    "UPDATE message SET embedding = ? WHERE id = ?",
+                    (_pack(vector), message_id),
+                )
                 if fts_ready:
                     try:
-                        connection.execute("INSERT INTO message_fts(rowid, text) VALUES (?, ?)", (message_id, text))
+                        connection.execute(
+                            "INSERT INTO message_fts(rowid, text) VALUES (?, ?)",
+                            (message_id, text),
+                        )
                     except sqlite3.DatabaseError:
                         pass
                 if vec_ready:
@@ -1068,7 +1204,14 @@ def light_sleep(
             "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET "
             "title = excluded.title, path = excluded.path, updated_at = excluded.updated_at, "
             "message_count = excluded.message_count, ingested_at = excluded.ingested_at",
-            (conversation_id, title[:120], str(path), updated, len(messages), _iso(now)),
+            (
+                conversation_id,
+                title[:120],
+                str(path),
+                updated,
+                len(messages),
+                _iso(now),
+            ),
         )
     if not dry_run and (scheduled_conversations or schedule_ids):
         purged = _purge_scheduled_conversations(
@@ -1240,13 +1383,25 @@ def safe_llm_error(error: str) -> str:
         return ""
     if text == "empty_model_answer":
         return text
-    if any(marker in text for marker in ("401", "403", "unauthorized", "invalid api key", "invalid_key", "permission")):
+    if any(
+        marker in text
+        for marker in (
+            "401",
+            "403",
+            "unauthorized",
+            "invalid api key",
+            "invalid_key",
+            "permission",
+        )
+    ):
         return "auth"
     if any(marker in text for marker in ("429", "rate limit", "quota")):
         return "rate_limit"
     if "timeout" in text or "timed out" in text:
         return "timeout"
-    if any(marker in text for marker in ("connection", "network", "dns", "name or service")):
+    if any(
+        marker in text for marker in ("connection", "network", "dns", "name or service")
+    ):
         return "connection"
     if any(marker in text for marker in ("404", "not found", "model_missing")):
         return "model_missing"
@@ -1353,7 +1508,10 @@ def rem_sleep(
             ),
         )
         for row, _vector in group["rows"]:
-            connection.execute("UPDATE candidate SET cluster_id = ? WHERE id = ?", (cluster_id, row["id"]))
+            connection.execute(
+                "UPDATE candidate SET cluster_id = ? WHERE id = ?",
+                (cluster_id, row["id"]),
+            )
         group["id"] = cluster_id
         group["theme"] = theme_label
         group["keywords"] = keywords(combined, 6)
@@ -1366,7 +1524,9 @@ def rem_sleep(
 # --------------------------------------------------------------------------- #
 
 
-def _importance_of(row: sqlite3.Row, model_reply: dict[str, dict[str, Any]]) -> tuple[float, str]:
+def _importance_of(
+    row: sqlite3.Row, model_reply: dict[str, dict[str, Any]]
+) -> tuple[float, str]:
     """Return the model's importance (or a local estimate) and the theme."""
     reply = model_reply.get(row["id"])
     if reply:
@@ -1391,7 +1551,9 @@ def score_candidates(
     now = now_local()
     lookback = max(1, int(config["lookback_days"]))
     existing = entries()
-    promoted_vectors = [(item["text"], embed(compare_text(item["text"]))) for item in existing]
+    promoted_vectors = [
+        (item["text"], embed(compare_text(item["text"]))) for item in existing
+    ]
     cluster_themes = {
         row["id"]: str(row["theme"] or row["label"] or "")
         for row in connection.execute("SELECT id, theme, label FROM cluster")
@@ -1410,7 +1572,9 @@ def score_candidates(
         importance, theme = _importance_of(row, model_reply)
         if not theme:
             theme = cluster_themes.get(row["cluster_id"], "")
-        similarity = max((cosine(vector, other) for _text, other in promoted_vectors), default=0.0)
+        similarity = max(
+            (cosine(vector, other) for _text, other in promoted_vectors), default=0.0
+        )
         novelty = max(0.0, 1.0 - similarity)
         explicit = 1.0 if _EXPLICIT_RE.search(row["text"]) else 0.0
         duplicate_penalty = 1.0 if similarity >= 0.90 else 0.0
@@ -1522,7 +1686,9 @@ def promote(entries_to_add: list[dict[str, Any]], limit: int) -> list[dict[str, 
         # The hash of the full text is written with the entry so Forget still
         # suppresses it after a reindex removed the candidate row.
         norm_hash = str(item.get("norm_hash") or "").strip()
-        hash_field = f" hash={norm_hash}" if re.fullmatch(r"[0-9a-fA-F]{64}", norm_hash) else ""
+        hash_field = (
+            f" hash={norm_hash}" if re.fullmatch(r"[0-9a-fA-F]{64}", norm_hash) else ""
+        )
         block = (
             f"\n<!-- mem:{item['id']} score={item['score']:.3f} date={today} "
             f"sources={str(item.get('conversation_id') or '')[:36]}{hash_field} -->\n"
@@ -1535,7 +1701,9 @@ def promote(entries_to_add: list[dict[str, Any]], limit: int) -> list[dict[str, 
     return written
 
 
-def write_dreams(stats: dict[str, Any], promoted: list[dict[str, Any]], language: str) -> None:
+def write_dreams(
+    stats: dict[str, Any], promoted: list[dict[str, Any]], language: str
+) -> None:
     """Append the readable nightly summary to DREAMS.md."""
     DREAMS_FILE.parent.mkdir(parents=True, exist_ok=True)
     if DREAMS_FILE.exists():
@@ -1555,7 +1723,11 @@ def write_dreams(stats: dict[str, Any], promoted: list[dict[str, Any]], language
     for item in promoted[:8]:
         lines.append(f"- ⭐ **{item.get('theme') or 'Note'}** — {item['text'][:160]}")
     if not promoted:
-        lines.append("- ไม่มีอะไรผ่านเกณฑ์คืนนี้" if language == "th" else "- Nothing passed the threshold tonight")
+        lines.append(
+            "- ไม่มีอะไรผ่านเกณฑ์คืนนี้"
+            if language == "th"
+            else "- Nothing passed the threshold tonight"
+        )
     # Write through the atomic helper: a crash mid-write must not leave a
     # half-written section in the file. Read-modify-write is safe because the
     # only caller, run(), already holds _RUN_LOCK.
@@ -1637,12 +1809,26 @@ def run(
         connection.isolation_level = None
         connection.execute("BEGIN")
         light = light_sleep(connection, config, run_id, dry_run)
-        stats.update({key: light.get(key, 0) for key in ("messages", "new_candidates", "merged_candidates", "notes_written")})
-        rem, model_reply = rem_sleep(connection, config, settings or {}, run_id, language, stats)
+        stats.update(
+            {
+                key: light.get(key, 0)
+                for key in (
+                    "messages",
+                    "new_candidates",
+                    "merged_candidates",
+                    "notes_written",
+                )
+            }
+        )
+        rem, model_reply = rem_sleep(
+            connection, config, settings or {}, run_id, language, stats
+        )
         # Store only a category: provider errors can carry URLs and key fragments
         # and these stats are persisted and returned by the API.
         llm_kind = str(stats.get("llm_error") or "")
-        stats["llm_error"] = llm_kind if llm_kind in LLM_ERROR_KINDS else safe_llm_error(llm_kind)
+        stats["llm_error"] = (
+            llm_kind if llm_kind in LLM_ERROR_KINDS else safe_llm_error(llm_kind)
+        )
         stats["themes"] = list(
             dict.fromkeys(group["theme"][:40] for group in list(rem.values())[:5])
         )
@@ -1652,7 +1838,9 @@ def run(
         # Items that are already in MEMORY.md must not be counted as new wins in
         # a preview, so both paths apply the same exclusion.
         known = {item["id"] for item in entries()}
-        promoted = [item for item in scored if item["id"] not in known][: int(config["max_items"])]
+        promoted = [item for item in scored if item["id"] not in known][
+            : int(config["max_items"])
+        ]
         if not dry_run and promoted:
             written = promote(promoted, int(config["max_items"]))
             stats["promoted"] = len(written)
@@ -1698,7 +1886,15 @@ def run(
             _set_meta(connection, "last_stats", json.dumps(stats, ensure_ascii=False))
             connection.execute(
                 "INSERT INTO run (id, started_at, finished_at, trigger, status, stats, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (run_id, started, _iso(), trigger, status, json.dumps(stats, ensure_ascii=False), ""),
+                (
+                    run_id,
+                    started,
+                    _iso(),
+                    trigger,
+                    status,
+                    json.dumps(stats, ensure_ascii=False),
+                    "",
+                ),
             )
             connection.execute("COMMIT")
         _log(
@@ -1717,7 +1913,12 @@ def run(
             "dry_run": dry_run,
             "stats": stats,
             "promoted": [
-                {"id": item["id"], "text": item["text"][:400], "score": item["score"], "theme": item.get("theme") or ""}
+                {
+                    "id": item["id"],
+                    "text": item["text"][:400],
+                    "score": item["score"],
+                    "theme": item.get("theme") or "",
+                }
                 for item in promoted
             ],
             "capabilities": safe_capabilities(),
@@ -1821,14 +2022,20 @@ def _context_truncate(text: str, limit: int) -> str:
         return value
     cut = value[:limit]
     combining = {"Mn", "Mc", "Me"}
-    while cut and len(cut) < len(value) and unicodedata.category(value[len(cut)]) in combining:
+    while (
+        cut
+        and len(cut) < len(value)
+        and unicodedata.category(value[len(cut)]) in combining
+    ):
         cut = cut[:-1]
     while cut and cut[-1] in {"\u200d", "\ufe0f"}:
         cut = cut[:-1]
     return cut.rstrip()
 
 
-def _context_score(similarity: float, importance: float, age_days: float | None) -> float:
+def _context_score(
+    similarity: float, importance: float, age_days: float | None
+) -> float:
     """Blend relevance, an entry's promotion score and its age."""
     days = 30.0 if age_days is None else age_days
     recency = 0.5 ** (days / RETRIEVAL_HALF_LIFE_DAYS)
@@ -1864,7 +2071,12 @@ def build_context(query: str, app_settings: Any) -> tuple[str, list[str]]:
             except (TypeError, ValueError):
                 importance = 0.0
             scored.append(
-                (_context_score(similarity, importance, _context_age_days(item.get("date"))), item)
+                (
+                    _context_score(
+                        similarity, importance, _context_age_days(item.get("date"))
+                    ),
+                    item,
+                )
             )
         if not scored:
             return "", []
@@ -1898,7 +2110,12 @@ def build_context(query: str, app_settings: Any) -> tuple[str, list[str]]:
         if not lines:
             return "", []
         block = RETRIEVAL_HEADER + "\n\n" + "\n".join(lines)
-        _log("memory.context", "Attached memories to a chat prompt", count=len(ids), chars=len(block))
+        _log(
+            "memory.context",
+            "Attached memories to a chat prompt",
+            count=len(ids),
+            chars=len(block),
+        )
         return block, ids
     except Exception as exc:
         _log(
@@ -1987,9 +2204,7 @@ def pin(memory_id: str, pinned: bool) -> bool:
         # A write failure is a server error, not a missing entry: let the
         # caller report memory_pin_failed. Writing through the atomic helper
         # keeps the old file intact when the replacement cannot be completed.
-        _atomic_write_memory(
-            text[:start] + updated_line + text[end + len(" -->") :]
-        )
+        _atomic_write_memory(text[:start] + updated_line + text[end + len(" -->") :])
         return True
     finally:
         _RUN_LOCK.release()
@@ -2168,14 +2383,24 @@ def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
     with _session() as connection:
         counts = {
             row["state"]: int(row["count"])
-            for row in connection.execute("SELECT state, COUNT(*) AS count FROM candidate GROUP BY state")
+            for row in connection.execute(
+                "SELECT state, COUNT(*) AS count FROM candidate GROUP BY state"
+            )
         }
         last_run = _get_meta(connection, "last_run_at", "")
         last_status = _get_meta(connection, "last_run_status", "")
         last_date = _get_meta(connection, "last_run_date", "")
         last_stats = _get_meta(connection, "last_stats", "{}")
-        stored_messages = int(connection.execute("SELECT COUNT(*) AS count FROM message").fetchone()["count"])
-        conversations = int(connection.execute("SELECT COUNT(*) AS count FROM source").fetchone()["count"])
+        stored_messages = int(
+            connection.execute("SELECT COUNT(*) AS count FROM message").fetchone()[
+                "count"
+            ]
+        )
+        conversations = int(
+            connection.execute("SELECT COUNT(*) AS count FROM source").fetchone()[
+                "count"
+            ]
+        )
     try:
         parsed_stats = json.loads(last_stats)
     except json.JSONDecodeError:
@@ -2235,7 +2460,10 @@ def reindex() -> dict[str, int]:
                 except sqlite3.DatabaseError:
                     pass
             _set_meta(connection, "last_ingest_at", "")
-        _log("memory.reindex", "Reset the memory index; the next run rebuilds it from history")
+        _log(
+            "memory.reindex",
+            "Reset the memory index; the next run rebuilds it from history",
+        )
         return {"ok": True}
     finally:
         _RUN_LOCK.release()
@@ -2287,7 +2515,9 @@ def _last_schedule_match_minutes(now: datetime, schedule: str) -> int:
         from core.schedule_store import cron_matches
 
         for minute in range(now.hour * 60 + now.minute, -1, -1):
-            moment = now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
+            moment = now.replace(
+                hour=minute // 60, minute=minute % 60, second=0, microsecond=0
+            )
             if cron_matches(schedule, moment):
                 return minute
     except Exception:
@@ -2318,10 +2548,17 @@ def scheduler_tick() -> None:
             end_minutes = 23 * 60 + 59
         now_minutes = now.hour * 60 + now.minute
         with _session() as connection:
-            if cron_matches(config["schedule"], now) and _get_meta(connection, "due_key") != minute_key:
+            if (
+                cron_matches(config["schedule"], now)
+                and _get_meta(connection, "due_key") != minute_key
+            ):
                 _set_meta(connection, "due_key", minute_key)
                 _set_meta(connection, "due_date", today_text)
-                _log("memory.due", "Memory consolidation became due", schedule=config["schedule"])
+                _log(
+                    "memory.due",
+                    "Memory consolidation became due",
+                    schedule=config["schedule"],
+                )
             # Catch-up: a phone asleep at the scheduled minute (or a server
             # started inside the window) still consolidates once it is awake.
             if (
@@ -2331,7 +2568,11 @@ def scheduler_tick() -> None:
                 and _last_schedule_match_minutes(now, config["schedule"]) != -1
             ):
                 _set_meta(connection, "due_date", today_text)
-                _log("memory.due", "Memory consolidation became due (catch-up)", schedule=config["schedule"])
+                _log(
+                    "memory.due",
+                    "Memory consolidation became due (catch-up)",
+                    schedule=config["schedule"],
+                )
             if not _due_today(connection, now) or is_running():
                 return
             if now_minutes > end_minutes:
@@ -2344,10 +2585,17 @@ def scheduler_tick() -> None:
         if language == "auto":
             language = "th"
         threading.Thread(
-            target=_run_from_scheduler, args=(settings, language), daemon=True, name="memory-run"
+            target=_run_from_scheduler,
+            args=(settings, language),
+            daemon=True,
+            name="memory-run",
         ).start()
     except Exception as exc:  # noqa: BLE001 - a tick must never kill the loop
-        _log("memory.scheduler_error", "The memory scheduler tick failed", error=_redact(str(exc))[:300])
+        _log(
+            "memory.scheduler_error",
+            "The memory scheduler tick failed",
+            error=_redact(str(exc))[:300],
+        )
 
 
 def _run_from_scheduler(settings: dict[str, Any], language: str) -> None:

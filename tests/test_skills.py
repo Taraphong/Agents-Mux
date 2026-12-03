@@ -20,7 +20,9 @@ def skills(tmp_path, monkeypatch):
     root = tmp_path / "skills"
     root.mkdir()
     monkeypatch.setattr(module, "SKILLS_ROOT", root)
-    monkeypatch.setattr(module, "SKILLS_ROOT_TEXT", os.path.normpath(os.path.realpath(str(root))))
+    monkeypatch.setattr(
+        module, "SKILLS_ROOT_TEXT", os.path.normpath(os.path.realpath(str(root)))
+    )
     return module
 
 
@@ -58,7 +60,13 @@ def test_write_skill_file_refuses_a_folder_outside_the_skills_root(skills, tmp_p
 
 def test_write_skill_file_refuses_paths_that_leave_the_skill_folder(skills):
     directory = skills.skill_dir("demo")
-    for relative in ("../evil.md", "scripts/../../evil.md", "/etc/passwd", "notes/run.md", ""):
+    for relative in (
+        "../evil.md",
+        "scripts/../../evil.md",
+        "/etc/passwd",
+        "notes/run.md",
+        "",
+    ):
         with pytest.raises(ValueError):
             skills._write_skill_file(directory, relative, "x")
 
@@ -85,7 +93,11 @@ def test_save_skill_refuses_resources_outside_the_folder(skills):
 
 
 def test_skill_info_describes_a_skill_without_frontmatter(skills):
-    write_skill(skills, "legacy", "# Legacy skill\n\nExplains the legacy workflow.\n\nMore text.")
+    write_skill(
+        skills,
+        "legacy",
+        "# Legacy skill\n\nExplains the legacy workflow.\n\nMore text.",
+    )
     info = skills.skill_info(skills_root(skills) / "legacy")
     assert info["description"] == "Explains the legacy workflow."
 
@@ -96,7 +108,10 @@ def test_skill_info_prefers_the_frontmatter_description(skills):
         "modern",
         '---\nname: modern\ndescription: "Modern workflow"\n---\n\nBody text.\n',
     )
-    assert skills.skill_info(skills_root(skills) / "modern")["description"] == "Modern workflow"
+    assert (
+        skills.skill_info(skills_root(skills) / "modern")["description"]
+        == "Modern workflow"
+    )
 
 
 def test_list_skills_describes_legacy_folders(skills):
@@ -159,7 +174,7 @@ def test_save_skill_keeps_the_other_frontmatter_keys(skills):
     saved = skills.save_skill(
         "demo",
         "",
-        '---\nlicense: MIT\nallowed-tools: Read\n---\n\n# Demo\n\nBody.\n',
+        "---\nlicense: MIT\nallowed-tools: Read\n---\n\n# Demo\n\nBody.\n",
     )
     document = (skills_root(skills) / "demo" / "SKILL.md").read_text(encoding="utf-8")
     meta, _body = skills.parse_skill_frontmatter(document)

@@ -20,7 +20,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from core.config import PROJECT_ROOT, SKILLS_ROOT, SKILLS_ROOT_TEXT, TOOL_MAX_WRITE_BYTES
+from core.config import (
+    PROJECT_ROOT,
+    SKILLS_ROOT,
+    SKILLS_ROOT_TEXT,
+    TOOL_MAX_WRITE_BYTES,
+)
 from core.paths import normalized_path_under
 
 SKILL_FILE = "SKILL.md"
@@ -35,7 +40,9 @@ def skill_dir(name: str) -> Path:
     if not safe_name or safe_name in {".", ".."}:
         raise ValueError("Invalid skill name")
     root = (PROJECT_ROOT / SKILLS_ROOT).resolve()
-    directory = normalized_path_under(safe_name, root, "Skill name is outside the allowed folder")
+    directory = normalized_path_under(
+        safe_name, root, "Skill name is outside the allowed folder"
+    )
     if directory.parent != root:
         raise ValueError("Skill name is outside the allowed folder")
     return directory
@@ -59,7 +66,7 @@ def parse_skill_frontmatter(content: str) -> tuple[dict[str, str], str]:
     if end == -1:
         return {}, text.strip("\n")
     header = text[4:end]
-    body = text[end + 4:]
+    body = text[end + 4 :]
     body = body[1:] if body.startswith("\n") else body
     meta: dict[str, str] = {}
     lines = header.split("\n")
@@ -75,7 +82,9 @@ def parse_skill_frontmatter(content: str) -> tuple[dict[str, str], str]:
         value = value.strip()
         if value in {">", "|", ">-", "|-", ">+", "|+"}:
             collected = []
-            while index < len(lines) and (not lines[index].strip() or lines[index][:1] in {" ", "\t"}):
+            while index < len(lines) and (
+                not lines[index].strip() or lines[index][:1] in {" ", "\t"}
+            ):
                 collected.append(lines[index].strip())
                 index += 1
             value = " ".join(part for part in collected if part)
@@ -131,7 +140,9 @@ def skill_files(directory: Path) -> list[str]:
     """List the resource files a skill ships, as paths relative to its folder."""
     items: list[str] = []
     for folder in SKILL_RESOURCE_FOLDERS:
-        base_text = os.path.normpath(os.path.realpath(os.path.join(str(directory), folder)))
+        base_text = os.path.normpath(
+            os.path.realpath(os.path.join(str(directory), folder))
+        )
         # Repeat the normalized prefix check at the access site: CodeQL only
         # treats a path as checked when the normpath()/realpath() result is
         # compared with startswith() against a trusted root (see core/paths.py).
@@ -142,7 +153,9 @@ def skill_files(directory: Path) -> list[str]:
             continue
         for path in sorted(base.rglob("*")):
             relative = path.relative_to(directory)
-            if not path.is_file() or any(part.startswith(".") for part in relative.parts):
+            if not path.is_file() or any(
+                part.startswith(".") for part in relative.parts
+            ):
                 continue
             items.append(relative.as_posix())
     return items
@@ -150,7 +163,9 @@ def skill_files(directory: Path) -> list[str]:
 
 def skill_info(directory: Path) -> dict[str, Any]:
     """Read one skill folder's catalog entry: name, description and resources."""
-    content = (Path(directory) / SKILL_FILE).read_text(encoding="utf-8")[:SKILL_CONTENT_LIMIT]
+    content = (Path(directory) / SKILL_FILE).read_text(encoding="utf-8")[
+        :SKILL_CONTENT_LIMIT
+    ]
     # skill_description() reads the frontmatter and falls back to the first body
     # paragraph, so a skill written before the description field existed still
     # gets a catalog entry instead of an empty one.
@@ -235,8 +250,12 @@ def _write_skill_file(directory: Path, relative_path: str, content: Any) -> str:
     relative = str(relative_path or "").replace("\\", "/").lstrip("/")
     parts = [part for part in relative.split("/") if part not in {"", "."}]
     if not parts or ".." in parts or parts[0] not in SKILL_RESOURCE_FOLDERS:
-        raise ValueError("Skill resources must live in scripts/, references/ or assets/")
-    target_text = os.path.normpath(os.path.realpath(os.path.join(str(directory), *parts)))
+        raise ValueError(
+            "Skill resources must live in scripts/, references/ or assets/"
+        )
+    target_text = os.path.normpath(
+        os.path.realpath(os.path.join(str(directory), *parts))
+    )
     # Check the resolved file against the skills root constant, the same shape
     # CodeQL's py/path-injection query accepts elsewhere in the project.
     if not target_text.startswith(SKILLS_ROOT_TEXT + os.sep):
@@ -271,7 +290,9 @@ def save_skill(
     if not directory_text.startswith(SKILLS_ROOT_TEXT + os.sep):
         raise PermissionError("The skill path is outside the allowed folder")
     directory = Path(directory_text)
-    target_text = os.path.normpath(os.path.realpath(os.path.join(directory_text, SKILL_FILE)))
+    target_text = os.path.normpath(
+        os.path.realpath(os.path.join(directory_text, SKILL_FILE))
+    )
     if not target_text.startswith(SKILLS_ROOT_TEXT + os.sep):
         raise PermissionError("The skill path is outside the allowed folder")
     directory.mkdir(parents=True, exist_ok=True)
@@ -295,7 +316,8 @@ def skills_prompt(settings: dict[str, Any]) -> str:
     if not items:
         return ""
     catalog = "\n".join(
-        f"- `{item['name']}`: {item['description'] or 'No description'}" for item in items
+        f"- `{item['name']}`: {item['description'] or 'No description'}"
+        for item in items
     )
     parts = [
         "## Skills",
@@ -317,7 +339,9 @@ def skills_prompt(settings: dict[str, Any]) -> str:
             continue
         block = f"### Skill: {info['name']}\n{info['content'].strip()}"
         if info["files"]:
-            block += "\n\nSkill resources (read only when needed): " + ", ".join(info["files"])
+            block += "\n\nSkill resources (read only when needed): " + ", ".join(
+                info["files"]
+            )
         blocks.append(block)
     if blocks:
         parts.append("Guidance from the selected Skills:\n\n" + "\n\n".join(blocks))

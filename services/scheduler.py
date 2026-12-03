@@ -24,14 +24,23 @@ from core.config import (
     TOOL_INSTRUCTIONS,
     is_approval_placeholder,
 )
-from core.history import find_schedule_conversation_id, load_history_record, save_history
+from core.history import (
+    find_schedule_conversation_id,
+    load_history_record,
+    save_history,
+)
 from core.log import log_event
 from core.prompts import agent_profile_prompt
 from core.providers import call_provider, clean_messages
 from core.schedule_store import cron_matches, load_schedules, update_schedule
 from core.settings import load_settings
 from core.skills import skills_prompt
-from core.tools import has_tool_marker, parse_tool_requests, run_local_tool, strip_tool_markers
+from core.tools import (
+    has_tool_marker,
+    parse_tool_requests,
+    run_local_tool,
+    strip_tool_markers,
+)
 from services.discord_bot import send_discord_schedule_result
 
 
@@ -84,7 +93,9 @@ def schedule_context_messages(
     for message in previous_messages:
         if not isinstance(message, dict):
             continue
-        if message.get("role") not in {"user", "assistant"} or message.get("tool_result"):
+        if message.get("role") not in {"user", "assistant"} or message.get(
+            "tool_result"
+        ):
             continue
         if job_id and str(message.get("schedule_id") or "") != job_id:
             continue
@@ -128,10 +139,12 @@ def run_schedule_turn(
         if not tool_requests:
             if not repaired and has_tool_marker(answer):
                 repaired = True
-                messages.extend([
-                    {"role": "assistant", "content": answer},
-                    {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
-                ])
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": answer},
+                        {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
+                    ]
+                )
                 answer, usage = call_provider(messages, settings)
                 continue
             break
@@ -139,8 +152,16 @@ def run_schedule_turn(
         for tool_request in tool_requests:
             name = tool_request["name"]
             try:
-                results.append(run_local_tool(name, tool_request["arguments"], approved=True))
-            except (FileNotFoundError, PermissionError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                results.append(
+                    run_local_tool(name, tool_request["arguments"], approved=True)
+                )
+            except (
+                FileNotFoundError,
+                PermissionError,
+                ValueError,
+                OSError,
+                subprocess.SubprocessError,
+            ) as exc:
                 log_event(
                     "schedule.tool_error",
                     f"Scheduled job tool {name} failed",
@@ -149,10 +170,17 @@ def run_schedule_turn(
                     error=str(exc),
                 )
                 results.append({"tool": name, "error": str(exc)[:300]})
-        messages.extend([
-            {"role": "assistant", "content": answer},
-            {"role": "user", "content": TOOL_RESULT_CONTINUATION.format(output=json.dumps(results, ensure_ascii=False))},
-        ])
+        messages.extend(
+            [
+                {"role": "assistant", "content": answer},
+                {
+                    "role": "user",
+                    "content": TOOL_RESULT_CONTINUATION.format(
+                        output=json.dumps(results, ensure_ascii=False)
+                    ),
+                },
+            ]
+        )
         answer, usage = call_provider(messages, settings)
     return answer, usage
 
@@ -224,20 +252,30 @@ def execute_schedule(job: dict[str, Any]) -> None:
         # instead of calling run_command itself. The machine's time is given
         # here because a prompt that asks for the time made the model invent one.
         settings["system_prompt"] = "\n\n".join(
-            part for part in (
+            part
+            for part in (
                 settings.get("system_prompt", ""),
                 agent_profile_prompt(settings),
                 skills_prompt(settings),
                 JOB_RUN_GUIDANCE,
                 schedule_time_note(datetime.now().astimezone()),
                 TOOL_INSTRUCTIONS,
-            ) if part
+            )
+            if part
         )
         conversation_id = schedule_conversation_id(job)
         record = load_history_record(conversation_id)
-        previous_messages = record.get("messages") if isinstance(record.get("messages"), list) else []
-        context_messages = schedule_context_messages(previous_messages, str(job.get("id") or ""))
-        prompt_message = {"role": "user", "content": job["prompt"], "schedule_id": job["id"]}
+        previous_messages = (
+            record.get("messages") if isinstance(record.get("messages"), list) else []
+        )
+        context_messages = schedule_context_messages(
+            previous_messages, str(job.get("id") or "")
+        )
+        prompt_message = {
+            "role": "user",
+            "content": job["prompt"],
+            "schedule_id": job["id"],
+        }
         messages = clean_messages(context_messages + [prompt_message], settings)
         started_at = time.perf_counter()
         raw_answer, usage = run_schedule_turn(messages, settings, job)
@@ -246,23 +284,36 @@ def execute_schedule(job: dict[str, Any]) -> None:
         problem = schedule_answer_problem(raw_answer)
         if problem:
             raise ScheduleAnswerError(problem)
-        save_history({
-            "id": conversation_id,
-            "title": record.get("title") or f"⏰ {job['name']}",
-            "created_at": record.get("created_at"),
-            "base_message_count": len(previous_messages),
-            "messages": [
-                *previous_messages,
-                prompt_message,
-                {"role": "assistant", "content": answer, "duration_ms": duration_ms, "usage": usage, "schedule_id": job["id"]},
-            ],
-        })
+        save_history(
+            {
+                "id": conversation_id,
+                "title": record.get("title") or f"⏰ {job['name']}",
+                "created_at": record.get("created_at"),
+                "base_message_count": len(previous_messages),
+                "messages": [
+                    *previous_messages,
+                    prompt_message,
+                    {
+                        "role": "assistant",
+                        "content": answer,
+                        "duration_ms": duration_ms,
+                        "usage": usage,
+                        "schedule_id": job["id"],
+                    },
+                ],
+            }
+        )
         try:
             send_discord_schedule_result(job, answer)
         except Exception as exc:
             # The answer is already saved in history, so a Discord delivery
             # problem must not mark the AI run itself as failed.
-            log_event("schedule.discord_error", f"Could not send scheduled job {job['name']} to Discord", job=job["id"], error=str(exc))
+            log_event(
+                "schedule.discord_error",
+                f"Could not send scheduled job {job['name']} to Discord",
+                job=job["id"],
+                error=str(exc),
+            )
         update_schedule(
             job["id"],
             last_status="success",
@@ -271,7 +322,12 @@ def execute_schedule(job: dict[str, Any]) -> None:
             retry_at="",
             retry_attempt=0,
         )
-        log_event("schedule.success", f"Scheduled job {job['name']} succeeded", job=job["id"], duration_ms=duration_ms)
+        log_event(
+            "schedule.success",
+            f"Scheduled job {job['name']} succeeded",
+            job=job["id"],
+            duration_ms=duration_ms,
+        )
     except Exception as exc:
         # The job list is returned by /api/schedules, so only a short reason is
         # stored; the message stays in the log above.
@@ -302,7 +358,11 @@ def execute_schedule(job: dict[str, Any]) -> None:
                 retry_at=retry["retry_at"],
             )
         else:
-            log_event("schedule.gave_up", f"Scheduled job {job.get('name', job.get('id', ''))} used all its retries", job=job.get("id"))
+            log_event(
+                "schedule.gave_up",
+                f"Scheduled job {job.get('name', job.get('id', ''))} used all its retries",
+                job=job.get("id"),
+            )
     finally:
         job_id = job.get("id") if isinstance(job, dict) else None
         if job_id:
@@ -338,7 +398,9 @@ def run_due_jobs(now: datetime) -> None:
             except (KeyError, TypeError, ValueError):
                 # Only a broken cron expression lands here: a save failure below must
                 # not be reported as an invalid schedule.
-                update_schedule(job.get("id", ""), last_status="failed", last_error="invalid_cron")
+                update_schedule(
+                    job.get("id", ""), last_status="failed", last_error="invalid_cron"
+                )
                 continue
             if not due:
                 continue
@@ -347,7 +409,11 @@ def run_due_jobs(now: datetime) -> None:
             continue
         with SCHEDULE_RUNNING_LOCK:
             if job_id in SCHEDULE_RUNNING:
-                log_event("schedule.skipped", "Skipped a job that is still running", job=job_id)
+                log_event(
+                    "schedule.skipped",
+                    "Skipped a job that is still running",
+                    job=job_id,
+                )
                 continue
             SCHEDULE_RUNNING.add(job_id)
         try:
@@ -356,13 +422,22 @@ def run_due_jobs(now: datetime) -> None:
                 # dispatch the same retry every minute; a failure writes a new
                 # one before this thread ends.
                 update_schedule(job_id, retry_at="")
-                log_event("schedule.retry_start", f"Retrying scheduled job {job.get('name', job_id)}", job=job_id, attempt=retry_attempt_of(job))
+                log_event(
+                    "schedule.retry_start",
+                    f"Retrying scheduled job {job.get('name', job_id)}",
+                    job=job_id,
+                    attempt=retry_attempt_of(job),
+                )
             else:
                 # A fresh cron run replaces any pending retry and starts its own
                 # chain: inheriting the old count made a frequent job give up
                 # after three failures spread over unrelated runs.
-                job.update({"last_run_key": minute_key, "retry_at": "", "retry_attempt": 0})
-                update_schedule(job_id, last_run_key=minute_key, retry_at="", retry_attempt=0)
+                job.update(
+                    {"last_run_key": minute_key, "retry_at": "", "retry_attempt": 0}
+                )
+                update_schedule(
+                    job_id, last_run_key=minute_key, retry_at="", retry_attempt=0
+                )
             start_job(job)
         except Exception:
             with SCHEDULE_RUNNING_LOCK:
@@ -381,7 +456,11 @@ def schedule_loop() -> None:
             try:
                 run_due_jobs(now)
             except OSError as exc:
-                log_event("schedule.error", "Could not read or save the scheduled jobs", error=str(exc))
+                log_event(
+                    "schedule.error",
+                    "Could not read or save the scheduled jobs",
+                    error=str(exc),
+                )
         time.sleep(15)
 
 
@@ -394,7 +473,11 @@ def start_scheduler() -> None:
         try:
             handle = open(SCHEDULE_LOCK_FILE, "a+", encoding="utf-8")
         except OSError as exc:
-            log_event("schedule.error", "Could not open the scheduler lock file", error=str(exc))
+            log_event(
+                "schedule.error",
+                "Could not open the scheduler lock file",
+                error=str(exc),
+            )
             return
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -403,7 +486,9 @@ def start_scheduler() -> None:
             return
         _SCHEDULER_LOCK_HANDLE = handle
         _SCHEDULER_STARTED = True
-    threading.Thread(target=schedule_loop, name="scheduled-ai-jobs", daemon=True).start()
+    threading.Thread(
+        target=schedule_loop, name="scheduled-ai-jobs", daemon=True
+    ).start()
 
 
 def schedule_conversation_id(job: dict[str, Any]) -> str:
@@ -411,7 +496,9 @@ def schedule_conversation_id(job: dict[str, Any]) -> str:
     conversation_id = str(job.get("conversation_id") or "").strip()
     if re.fullmatch(r"[a-f0-9-]{36}", conversation_id):
         return conversation_id
-    conversation_id = find_schedule_conversation_id(str(job.get("id") or "")) or str(uuid.uuid4())
+    conversation_id = find_schedule_conversation_id(str(job.get("id") or "")) or str(
+        uuid.uuid4()
+    )
     job["conversation_id"] = conversation_id
     job_id = str(job.get("id") or "").strip()
     if job_id:

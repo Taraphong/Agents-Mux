@@ -48,7 +48,9 @@ def clear_session_cookies(response, names=AUTH_SESSION_COOKIE_NAMES) -> None:
     when its flag matches the scheme that created that cookie.
     """
     for name in names:
-        response.delete_cookie(name, path="/", secure=name == AUTH_SESSION_COOKIE, samesite="Lax")
+        response.delete_cookie(
+            name, path="/", secure=name == AUTH_SESSION_COOKIE, samesite="Lax"
+        )
 
 
 @pair_bp.get("/pair")
@@ -56,24 +58,34 @@ def pair_page():
     """Render the pairing page where a client submits the server key."""
     if current_auth_session():
         return redirect("/")
-    return render_template("pair/pair.html", ttl_minutes=AUTH_PAIRING_TTL_MINUTES, session_days=AUTH_SESSION_DAYS)
+    return render_template(
+        "pair/pair.html",
+        ttl_minutes=AUTH_PAIRING_TTL_MINUTES,
+        session_days=AUTH_SESSION_DAYS,
+    )
 
 
 @pair_bp.get("/api/auth/status")
 def auth_status():
     """Report whether this device is paired without exposing any secret."""
     session = current_auth_session() if AUTH_ENABLED else None
-    return no_store(jsonify({
-        "enabled": AUTH_ENABLED,
-        "authenticated": bool(session) or not AUTH_ENABLED,
-        "session": {
-            "id": session.get("id"),
-            "label": session.get("label", ""),
-            "created_at": session.get("created_at"),
-            "last_seen_at": session.get("last_seen_at"),
-            "expires_at": session.get("expires_at"),
-        } if session else None,
-    }))
+    return no_store(
+        jsonify(
+            {
+                "enabled": AUTH_ENABLED,
+                "authenticated": bool(session) or not AUTH_ENABLED,
+                "session": {
+                    "id": session.get("id"),
+                    "label": session.get("label", ""),
+                    "created_at": session.get("created_at"),
+                    "last_seen_at": session.get("last_seen_at"),
+                    "expires_at": session.get("expires_at"),
+                }
+                if session
+                else None,
+            }
+        )
+    )
 
 
 @pair_bp.post("/api/auth/pair")
@@ -84,10 +96,14 @@ def auth_pair():
     body = request.get_json(silent=True) or {}
     client_ip = request.remote_addr or "unknown"
     if not pairing_attempt_allowed(client_ip):
-        return jsonify({"error": status_message(request_language(), "pairing_rate_limited")}), 429
+        return jsonify(
+            {"error": status_message(request_language(), "pairing_rate_limited")}
+        ), 429
     if not consume_pairing_key(body.get("key")):
         record_pairing_failure(client_ip)
-        return jsonify({"error": status_message(request_language(), "pairing_key_invalid")}), 401
+        return jsonify(
+            {"error": status_message(request_language(), "pairing_key_invalid")}
+        ), 401
     token = create_auth_session(
         label=str(body.get("label") or ""),
         user_agent=request.headers.get("User-Agent", ""),
@@ -121,14 +137,17 @@ def auth_sessions_list():
         state = load_auth_state()
         prune_auth_state(state, now)
         save_auth_state(state)
-        items = [{
-            "id": item.get("id"),
-            "label": item.get("label", ""),
-            "created_at": item.get("created_at"),
-            "last_seen_at": item.get("last_seen_at"),
-            "expires_at": item.get("expires_at"),
-            "current": item.get("id") == current.get("id"),
-        } for item in state["sessions"]]
+        items = [
+            {
+                "id": item.get("id"),
+                "label": item.get("label", ""),
+                "created_at": item.get("created_at"),
+                "last_seen_at": item.get("last_seen_at"),
+                "expires_at": item.get("expires_at"),
+                "current": item.get("id") == current.get("id"),
+            }
+            for item in state["sessions"]
+        ]
     items.sort(key=lambda item: str(item.get("last_seen_at") or ""), reverse=True)
     return no_store(jsonify({"items": items, "auth_enabled": AUTH_ENABLED}))
 
@@ -137,7 +156,9 @@ def auth_sessions_list():
 def auth_create_pairing_key():
     """Generate a fresh pairing key for a new device from an authorized session."""
     if not AUTH_ENABLED:
-        return jsonify({"error": status_message(request_language(), "auth_disabled")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "auth_disabled")}
+        ), 400
     body = request.get_json(silent=True) or {}
     record = generate_pairing_key(str(body.get("label") or ""))
     log_event("auth.pairing_key", "Created a new Pairing Key")
@@ -152,7 +173,8 @@ def auth_logout():
         with AUTH_LOCK:
             state = load_auth_state()
             remaining = [
-                item for item in state["sessions"]
+                item
+                for item in state["sessions"]
                 if not any(
                     hmac.compare_digest(str(item.get("token_hash") or ""), digest)
                     for digest in digests
@@ -170,6 +192,8 @@ def auth_logout():
 def auth_revoke_session(session_id: str):
     """Revoke one paired device by id."""
     if not revoke_auth_session(session_id):
-        return jsonify({"error": status_message(request_language(), "device_not_found")}), 404
+        return jsonify(
+            {"error": status_message(request_language(), "device_not_found")}
+        ), 404
     log_event("auth.revoked", "Revoked a connected device", session=session_id)
     return jsonify({"ok": True})
