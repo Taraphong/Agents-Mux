@@ -116,11 +116,25 @@ function applyLanguage() {
 }
 
 function applyTheme(theme) {
-  const light = theme === "light";
+  const auto = theme === "auto";
+  const light =
+    theme === "light" ||
+    (auto &&
+      window.matchMedia &&
+      !window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("light-theme", light);
 }
 
-applyTheme(readPreference(THEME_KEY) === "light" ? "light" : "dark");
+applyTheme(readPreference(THEME_KEY) || "dark");
+if (window.matchMedia) {
+  const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const onSchemeChange = () => {
+    if (readPreference(THEME_KEY) === "auto") applyTheme("auto");
+  };
+  if (schemeQuery.addEventListener)
+    schemeQuery.addEventListener("change", onSchemeChange);
+  else if (schemeQuery.addListener) schemeQuery.addListener(onSchemeChange);
+}
 applyLanguage();
 
 function groupKey(value) {
