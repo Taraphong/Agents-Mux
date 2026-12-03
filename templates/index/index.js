@@ -4804,6 +4804,9 @@ function finishAgentProgress(progress, status) {
   const ok = status >= 200 && status < 300;
   progress.title.textContent = t(ok ? "agent.finished" : "agent.stopped");
   progress.card.classList.toggle("failed", !ok);
+  // The turn is over: stop the working pulse so a finished card never looks
+  // like it is still running.
+  progress.card.classList.add("finished");
 }
 
 async function readAgentEventStream(response, onEvent) {
