@@ -17,6 +17,7 @@ from core.usage import (
     read_usage_entries,
     record_usage,
     summarize_usage,
+    usage_entry,
 )
 
 
@@ -135,6 +136,59 @@ def test_single_day_window_is_split_into_24_hours(ledger_path):
 
     # Longer windows keep the daily series and carry no hourly buckets.
     assert summarize_usage(7)["by_hour"] == []
+
+
+def test_reasoning_inside_output_is_flagged_on_the_entry():
+    inside = usage_entry(
+        "openai",
+        "gpt-4.1",
+        {"input_tokens": 100, "output_tokens": 50, "reasoning_tokens": 20, "total_tokens": 150},
+    )
+    separate = usage_entry(
+        "gemini",
+        "gemini-2.5-pro",
+        {"input_tokens": 100, "output_tokens": 50, "reasoning_tokens": 20, "total_tokens": 170},
+    )
+
+    assert inside["reasoning_in_output"] is True
+    assert "reasoning_in_output" not in separate
+
+
+def test_daily_row_marks_reasoning_already_counted_in_output(ledger_path):
+    write_entries(
+        ledger_path,
+        [
+            entry("openai", "gpt-4.1", input_tokens=100, output_tokens=50, reasoning_tokens=20, total_tokens=150),
+            entry("gemini", "gemini-2.5-pro", input_tokens=100, output_tokens=50, reasoning_tokens=20, total_tokens=170),
+        ],
+    )
+
+    report = summarize_usage(1)
+    row = report["by_day"][-1]
+
+    assert row["input_tokens"] == 200
+    assert row["output_tokens"] == 100
+    assert row["reasoning_tokens"] == 40
+    assert row["reasoning_in_output_tokens"] == 20
+    # What the chart stacks: reasoning counted once, and the height matches the
+    # totals the providers reported.
+    stacked = (
+        row["input_tokens"]
+        + row["output_tokens"]
+        + row["reasoning_tokens"]
+        - row["reasoning_in_output_tokens"]
+    )
+    assert stacked == row["total_tokens"] == 320
+    hour_row = report["by_hour"][datetime.now().astimezone().hour]
+    assert hour_row["reasoning_in_output_tokens"] == 20
+
+
+def test_ledger_lines_without_the_flag_are_inferred(ledger_path):
+    legacy = entry("openai", "gpt-4.1", input_tokens=100, output_tokens=50, reasoning_tokens=20, total_tokens=150)
+    assert "reasoning_in_output" not in legacy
+    write_entries(ledger_path, [legacy])
+
+    assert summarize_usage(1)["by_day"][-1]["reasoning_in_output_tokens"] == 20
 
 
 def test_damaged_lines_are_skipped(ledger_path):

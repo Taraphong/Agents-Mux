@@ -43,6 +43,26 @@ def token_count(value: Any) -> int:
     return 0
 
 
+def reasoning_inside_output(
+    input_tokens: int,
+    output_tokens: int,
+    reasoning_tokens: int,
+    total_tokens: int,
+) -> bool:
+    """Whether the provider already counted the reasoning tokens in its output.
+
+    OpenAI-compatible APIs report ``completion_tokens`` that include
+    ``reasoning_tokens``, so adding the two would count them twice. Gemini
+    reports thoughts beside the answer and adds them to its total. The total the
+    provider sent says which of the two happened.
+    """
+    if reasoning_tokens <= 0 or total_tokens <= 0:
+        return False
+    without = abs(total_tokens - (input_tokens + output_tokens))
+    with_reasoning = abs(total_tokens - (input_tokens + output_tokens + reasoning_tokens))
+    return without < with_reasoning
+
+
 def usage_entry(provider: Any, model: Any, usage: dict[str, Any] | None) -> dict[str, Any] | None:
     """Build one ledger entry, or None when the usage object has no tokens."""
     if not isinstance(usage, dict):
@@ -57,7 +77,7 @@ def usage_entry(provider: Any, model: Any, usage: dict[str, Any] | None) -> dict
         # A provider that reports nothing (or only a finish reason) must not
         # add an empty row that inflates the request count.
         return None
-    return {
+    entry = {
         "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
         "provider": str(provider or "unknown").strip().lower() or "unknown",
         "model": str(model or "").strip(),
@@ -66,6 +86,11 @@ def usage_entry(provider: Any, model: Any, usage: dict[str, Any] | None) -> dict
         "reasoning_tokens": reasoning_tokens,
         "total_tokens": total_tokens,
     }
+    if reasoning_inside_output(input_tokens, output_tokens, reasoning_tokens, total_tokens):
+        # Recorded so a reader never has to guess whether reasoning is part of
+        # output for this line.
+        entry["reasoning_in_output"] = True
+    return entry
 
 
 def record_usage(provider: Any, model: Any, usage: dict[str, Any] | None) -> None:
@@ -82,6 +107,35 @@ def record_usage(provider: Any, model: Any, usage: dict[str, Any] | None) -> Non
                 handle.write(f"{line}\n")
     except OSError as exc:
         log_event("usage.write_failed", "Could not append to the usage ledger", error=str(exc)[:200])
+
+
+def _chart_bucket(**keys: Any) -> dict[str, Any]:
+    """A day/hour row with the extra tally the usage chart needs.
+
+    ``reasoning_in_output_tokens`` counts the reasoning a provider already
+    included in its output, so the stacked bar can colour it without adding it
+    to the height a second time.
+    """
+    return {**keys, "reasoning_in_output_tokens": 0, **_empty_totals()}
+
+
+def _reasoning_already_in_output(entry: dict[str, Any]) -> int:
+    """Reasoning tokens this ledger line already counts inside its output."""
+    reasoning = token_count(entry.get("reasoning_tokens"))
+    if reasoning <= 0:
+        return 0
+    flag = entry.get("reasoning_in_output")
+    if isinstance(flag, bool):
+        return reasoning if flag else 0
+    # Lines written before the flag existed: infer it from the provider's total.
+    if reasoning_inside_output(
+        token_count(entry.get("input_tokens")),
+        token_count(entry.get("output_tokens")),
+        reasoning,
+        token_count(entry.get("total_tokens")),
+    ):
+        return reasoning
+    return 0
 
 
 def _entry_time(value: Any) -> datetime | None:
@@ -204,22 +258,22 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
         )
         _add_tokens(provider_row, entry)
 
-        day_row = by_day.setdefault(day, {"date": day, **_empty_totals()})
+        day_row = by_day.setdefault(day, _chart_bucket(date=day))
         _add_tokens(day_row, entry)
+        day_row["reasoning_in_output_tokens"] += _reasoning_already_in_output(entry)
 
         if window == 1:
-            hour_row = by_hour.setdefault(
-                timestamp.hour, {"hour": timestamp.hour, **_empty_totals()}
-            )
+            hour_row = by_hour.setdefault(timestamp.hour, _chart_bucket(hour=timestamp.hour))
             _add_tokens(hour_row, entry)
+            hour_row["reasoning_in_output_tokens"] += _reasoning_already_in_output(entry)
 
     daily = []
     for offset in range(window):
         day = (first_day + timedelta(days=offset)).isoformat()
-        daily.append(by_day.get(day) or {"date": day, **_empty_totals()})
+        daily.append(by_day.get(day) or _chart_bucket(date=day))
 
     hourly = (
-        [by_hour.get(hour) or {"hour": hour, **_empty_totals()} for hour in range(24)]
+        [by_hour.get(hour) or _chart_bucket(hour=hour) for hour in range(24)]
         if window == 1
         else []
     )
