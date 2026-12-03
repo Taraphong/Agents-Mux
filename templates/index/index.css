@@ -6439,12 +6439,24 @@ body.light-theme .chat-form #send.stop-round {
 .agent-progress.failed .agent-progress-title::after {
   opacity: 0.6;
 }
-/* A finished turn keeps a plain dot and drops the working bar. */
+/* A finished turn keeps a plain dot and drops the working bar while the card
+   fades out; it is removed from the transcript right after. */
 .agent-progress.finished .agent-progress-title::before {
   opacity: 1;
 }
 .agent-progress.finished .agent-progress-title::after {
   opacity: 0;
+}
+.agent-progress.leaving {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-progress.leaving {
+    transition: none;
+  }
 }
 .agent-progress-line {
   font-size: 0.85em;

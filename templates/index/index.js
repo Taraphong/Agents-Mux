@@ -4799,14 +4799,23 @@ function appendAgentToolResult(progress, event) {
   $("messages").scrollTop = $("messages").scrollHeight;
 }
 
+// The progress card is a live status line, not part of the transcript: once the
+// turn ends the answer carries the result, so the card fades out and is gone.
 function finishAgentProgress(progress, status) {
-  if (!progress) return;
+  if (!progress || progress.done) return;
   const ok = status >= 200 && status < 300;
+  progress.done = true;
   progress.title.textContent = t(ok ? "agent.finished" : "agent.stopped");
   progress.card.classList.toggle("failed", !ok);
-  // The turn is over: stop the working pulse so a finished card never looks
-  // like it is still running.
-  progress.card.classList.add("finished");
+  progress.card.classList.add("finished", "leaving");
+  setTimeout(() => progress.card.remove(), 200);
+}
+// A failed request must not leave the working card behind either; the error
+// message below it already explains what happened.
+function discardAgentProgress(progress) {
+  if (!progress || progress.done) return;
+  progress.done = true;
+  progress.card.remove();
 }
 
 async function readAgentEventStream(response, onEvent) {
@@ -4997,6 +5006,9 @@ async function sendChatMessage(
   // Generation of the record these messages belong to, captured before
   // the session can change.
   let targetGeneration = null;
+  // The agent card is removed in the finally block when a request throws
+  // before the turn can finish normally.
+  let agentProgress = null;
   try {
     const savedConversation = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) return;
@@ -5041,11 +5053,11 @@ async function sendChatMessage(
     let data;
     let responseStatus;
     if (agentMode) {
-      const progress = createAgentProgressCard();
-      const result = await runAgentChain(payload, progress);
+      agentProgress = createAgentProgressCard();
+      const result = await runAgentChain(payload, agentProgress);
       responseStatus = result.status;
       data = result.data;
-      finishAgentProgress(progress, responseStatus);
+      finishAgentProgress(agentProgress, responseStatus);
     } else {
       const r = await fetch("/api/chat", {
         method: "POST",
@@ -5137,6 +5149,7 @@ async function sendChatMessage(
     }
     await refreshConnectionState();
   } finally {
+    discardAgentProgress(agentProgress);
     if (sessionToken === chatSessionToken) {
       removeTypingIndicator();
       activeAgentTurnId = null;
