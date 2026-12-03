@@ -120,6 +120,23 @@ def test_daily_series_covers_every_day_and_has_no_gaps(ledger_path):
     assert sum(day["requests"] for day in report["by_day"]) == 1
 
 
+def test_single_day_window_is_split_into_24_hours(ledger_path):
+    now = datetime.now().astimezone()
+    write_entries(ledger_path, [entry("openai", "gpt-4.1"), entry("openai", "gpt-4.1")])
+
+    report = summarize_usage(1)
+
+    assert len(report["by_hour"]) == 24
+    assert [row["hour"] for row in report["by_hour"]] == list(range(24))
+    current_hour = report["by_hour"][now.hour]
+    assert current_hour["requests"] == 2
+    assert current_hour["total_tokens"] == 30
+    assert sum(row["requests"] for row in report["by_hour"]) == 2
+
+    # Longer windows keep the daily series and carry no hourly buckets.
+    assert summarize_usage(7)["by_hour"] == []
+
+
 def test_damaged_lines_are_skipped(ledger_path):
     ledger_path.write_text(
         'not json\n{"ts": "nope", "total_tokens": 99}\n\n'

@@ -7028,7 +7028,7 @@ function showUsageTooltip(day, anchor) {
   const title = document.createElement("strong");
   title.className = "usage-tooltip-title";
   title.textContent = t("usage.dayLabel", {
-    date: usageShortDate(day.date),
+    date: day.label,
     tokens: formatTokenCount(day.total_tokens),
   });
   tip.appendChild(title);
@@ -7064,26 +7064,61 @@ function showUsageTooltip(day, anchor) {
   tip.style.top = `${Math.round(top)}px`;
 }
 
+function usageHourLabel(hour) {
+  const start = String(hour).padStart(2, "0");
+  const end = String(hour + 1).padStart(2, "0");
+  return `${start}:00–${end}:00`;
+}
+
+// A one-day window is read hour by hour: one bar per day would collapse the
+// whole window into a single column.
+function usageChartBuckets(report) {
+  const hours =
+    report && Number(report.days) === 1 && Array.isArray(report.by_hour)
+      ? report.by_hour
+      : null;
+  if (hours && hours.length) {
+    return {
+      hourly: true,
+      rows: hours.map((row) => ({
+        ...row,
+        label: usageHourLabel(row.hour),
+        tick: String(row.hour).padStart(2, "0"),
+      })),
+    };
+  }
+  const days = report && Array.isArray(report.by_day) ? report.by_day : [];
+  return {
+    hourly: false,
+    rows: days.map((row) => ({
+      ...row,
+      label: usageShortDate(row.date),
+      tick: usageShortDate(row.date),
+    })),
+  };
+}
+
 function renderUsageChart(report) {
   const chart = $("usage-chart");
   if (!chart) return;
   chart.innerHTML = "";
   hideUsageTooltip();
   renderUsageLegend();
-  const days = report && Array.isArray(report.by_day) ? report.by_day : [];
-  if (!days.length) return;
+  const { hourly, rows } = usageChartBuckets(report);
+  if (!rows.length) return;
   chart.onscroll = hideUsageTooltip;
-  const series = days.map(usageSegmentValues);
+  const series = rows.map(usageSegmentValues);
   const max = Math.max(
     1,
-    ...days.map(
-      (day, index) => series[index].base || Number(day.total_tokens) || 0,
+    ...rows.map(
+      (row, index) => series[index].base || Number(row.total_tokens) || 0,
     ),
   );
-  const showEvery = days.length <= 14 ? 1 : 5;
-  days.forEach((day, index) => {
+  // Hourly bars label every third hour so 24 columns stay readable.
+  const showEvery = hourly ? 3 : rows.length <= 14 ? 1 : 5;
+  rows.forEach((row, index) => {
     const values = series[index];
-    const total = Number(day.total_tokens) || 0;
+    const total = Number(row.total_tokens) || 0;
     const height = values.base || total;
     const column = document.createElement("div");
     column.className = "usage-bar";
@@ -7091,7 +7126,7 @@ function renderUsageChart(report) {
     column.setAttribute(
       "aria-label",
       t("usage.dayLabel", {
-        date: day.date,
+        date: row.label,
         tokens: formatTokenCount(total),
       }),
     );
@@ -7114,19 +7149,20 @@ function renderUsageChart(report) {
     }
     const label = document.createElement("span");
     label.className = "usage-bar-date";
-    label.textContent = usageShortDate(day.date);
-    const showLabel =
-      showEvery === 1 ||
-      index === 0 ||
-      index === days.length - 1 ||
-      index % showEvery === 0;
+    label.textContent = row.tick;
+    const showLabel = hourly
+      ? index % showEvery === 0
+      : showEvery === 1 ||
+        index === 0 ||
+        index === rows.length - 1 ||
+        index % showEvery === 0;
     label.hidden = !showLabel;
     column.appendChild(stack);
     column.appendChild(label);
     column.addEventListener("pointerenter", () =>
-      showUsageTooltip(day, column),
+      showUsageTooltip(row, column),
     );
-    column.addEventListener("focus", () => showUsageTooltip(day, column));
+    column.addEventListener("focus", () => showUsageTooltip(row, column));
     column.addEventListener("pointerleave", hideUsageTooltip);
     column.addEventListener("blur", hideUsageTooltip);
     chart.appendChild(column);
