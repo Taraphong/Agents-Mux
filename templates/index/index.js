@@ -3024,6 +3024,11 @@ function messageDisplayText(role, content) {
   return t("tool.approvalPlaceholder");
 }
 function addMessage(role, content, meta = null, messageIndex = null) {
+  // A stored stop marker draws the same divider the live cancel path shows.
+  if (role === "divider") {
+    $("messages").appendChild(userStopDivider());
+    return;
+  }
   // A reply from another model is a boundary in the conversation: mark it once
   // so a new model is never mistaken for the previous one. An approval prompt
   // is page text, not a reply, so it does not open a section of its own.
@@ -4501,15 +4506,18 @@ function activeContextMessages() {
     Number.isInteger(boundary) && boundary > 0
       ? Math.min(boundary, messages.length)
       : 0;
-  if (!contextCompaction?.summary || !through) return messages;
-  return [
-    {
-      role: "user",
-      content: `${CONTEXT_SUMMARY_PREFIX}\n\n${contextCompaction.summary}`,
-    },
-    { role: "assistant", content: CONTEXT_SUMMARY_ACK },
-    ...messages.slice(through),
-  ];
+  const turns = !contextCompaction?.summary || !through
+    ? messages
+    : [
+        {
+          role: "user",
+          content: `${CONTEXT_SUMMARY_PREFIX}\n\n${contextCompaction.summary}`,
+        },
+        { role: "assistant", content: CONTEXT_SUMMARY_ACK },
+        ...messages.slice(through),
+      ];
+  // Transcript dividers are page furniture; a provider never sees them.
+  return turns.filter((message) => message.role !== "divider");
 }
 function contextMeterProvider() {
   return connectionState.provider || $("provider")?.value || "openai";
@@ -4924,15 +4932,22 @@ async function cancelActiveAgentTurn() {
   }
 }
 
-// A divider in the transcript records a user-initiated stop. It is a status
-// line, not a message, so it is not saved to history.
-function addUserStopDivider() {
+// A divider in the transcript records a user-initiated stop. It is stored with
+// the conversation as a "divider" message (content names the kind) so the
+// transcript reads the same after a reload.
+const USER_STOP_DIVIDER = "user_stop";
+
+function userStopDivider() {
   const divider = document.createElement("div");
   divider.className = "session-divider user-stop-divider";
   const span = document.createElement("span");
   span.textContent = t("chat.stoppedByUser");
   divider.appendChild(span);
-  $("messages").appendChild(divider);
+  return divider;
+}
+
+function addUserStopDivider() {
+  $("messages").appendChild(userStopDivider());
   $("messages").scrollTop = $("messages").scrollHeight;
 }
 // The turn the user asked to stop; a 409 for this turn draws the divider.
@@ -5141,6 +5156,24 @@ async function sendChatMessage(
     if (userStopTurnId && userStopTurnId === runningTurnId) {
       userStopTurnId = null;
       addUserStopDivider();
+      messages.push({
+        role: "divider",
+        content: USER_STOP_DIVIDER,
+        message_id: newMessageId(),
+      });
+      // Only a conversation that already exists can carry the marker; a stopped
+      // first turn saves nothing, as before.
+      if (targetConversationId) {
+        const saved = await saveConversation(sessionToken);
+        if (!saved) {
+          queuePendingAppend(
+            targetConversationId,
+            [messages[messages.length - 1]],
+            targetGeneration,
+          );
+          showNotice(t("chat.saveWarning"), true);
+        }
+      }
       return;
     }
     // Unexpected error after a successful save – just render the error. An
