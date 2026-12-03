@@ -148,6 +148,7 @@ const I18N = {
     "chat.typingStillWorking": "AI ยังทำงานอยู่ กรุณารออีกนิด",
     "chat.typingElapsed": "· {seconds} วิ",
     "chat.fallbackUsed": " · สำรอง: {model}",
+    "chat.modelFallbackTitle": "ตอบด้วยโมเดลสำรอง: {model}",
     "chat.modelChanged": "สลับโมเดลเป็น {model}",
     "chat.newConversationTitle": "บทสนทนาใหม่",
     "chat.defaultAttachmentPrompt": "ช่วยวิเคราะห์ไฟล์แนบนี้ให้หน่อย",
@@ -233,12 +234,14 @@ const I18N = {
     "settings.group.appearanceDesc": "เลือกธีมขาวหรือดำแบบเรียบ",
     "settings.themeTitle": "ธีมของแอป",
     "settings.themeHint":
-      "แอปมีสองธีม: ขาวและดำ แบบเรียบ ไม่มีกระจกหรือพื้นหลังเบลอ",
+      "เลือกธีมขาวหรือดำแบบเรียบ หรือให้เปลี่ยนตามธีมของอุปกรณ์อัตโนมัติ ไม่มีกระจกหรือพื้นหลังเบลอ",
     "settings.themeGroupAria": "เลือกธีม",
     "settings.themeLight": "ขาว",
     "settings.themeLightDesc": "พื้นหลังสว่าง ตัวอักษรเข้ม",
     "settings.themeDark": "ดำ",
     "settings.themeDarkDesc": "พื้นหลังมืด ตัวอักษรสว่าง",
+    "settings.themeAuto": "ตามระบบ",
+    "settings.themeAutoDesc": "เปลี่ยนตามธีมของอุปกรณ์",
     "settings.languageTitle": "ภาษา",
     "settings.languageHint": "เลือกภาษาที่ใช้แสดงผลทั้งแอป",
     "settings.languageGroupAria": "เลือกภาษา",
@@ -359,6 +362,8 @@ const I18N = {
     "settings.toolPolicyAlways": "ถามทุกครั้ง",
     "settings.toolPolicyNever": "ไม่ต้องถาม",
     "settings.toolApprovalsLoadFailed": "โหลดรายการเครื่องมือไม่สำเร็จ: {error}",
+    "settings.toolApprovalsListTitle": "กฎรายเครื่องมือ",
+    "settings.toolApprovalsListHint": "ตั้งค่าแยกแต่ละเครื่องมือ",
     "settings.agentName": "ชื่อ Agent",
     "settings.agentRole": "บทบาท",
     "settings.responseLanguage": "ภาษาคำตอบ",
@@ -985,6 +990,7 @@ const I18N = {
     "chat.typingStillWorking": "AI is still working — one moment",
     "chat.typingElapsed": "· {seconds}s",
     "chat.fallbackUsed": " · fallback: {model}",
+    "chat.modelFallbackTitle": "Answered by the fallback model: {model}",
     "chat.modelChanged": "Model switched to {model}",
     "chat.newConversationTitle": "New conversation",
     "chat.defaultAttachmentPrompt": "Please analyze this attachment",
@@ -1072,12 +1078,14 @@ const I18N = {
     "settings.group.appearanceDesc": "Choose the plain white or black theme",
     "settings.themeTitle": "App appearance",
     "settings.themeHint":
-      "Two plain themes: white and black, with no glass or blurred backgrounds.",
+      "Pick the plain white or black theme, or follow the device theme automatically. No glass or blurred backgrounds.",
     "settings.themeGroupAria": "Choose a theme",
     "settings.themeLight": "White",
     "settings.themeLightDesc": "Light background, dark text",
     "settings.themeDark": "Black",
     "settings.themeDarkDesc": "Dark background, light text",
+    "settings.themeAuto": "System",
+    "settings.themeAutoDesc": "Follow the device theme",
     "settings.languageTitle": "Language",
     "settings.languageHint": "Choose the language used across the app",
     "settings.languageGroupAria": "Choose a language",
@@ -1200,6 +1208,8 @@ const I18N = {
     "settings.toolPolicyAlways": "Always ask",
     "settings.toolPolicyNever": "Never ask",
     "settings.toolApprovalsLoadFailed": "Could not load the tool list: {error}",
+    "settings.toolApprovalsListTitle": "Per-tool rules",
+    "settings.toolApprovalsListHint": "Set each tool separately",
     "settings.agentName": "Agent name",
     "settings.agentRole": "Role",
     "settings.responseLanguage": "Response language",
@@ -1730,24 +1740,44 @@ function t(key, vars = {}) {
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
 // control on the page reads and writes the same stored choice.
 const THEME_STORAGE_KEY = "ai-control-center-theme";
-const THEMES = ["light", "dark"];
+const THEMES = ["light", "dark", "auto"];
+function systemPrefersDark() {
+  // No media query support means the previous default (dark) is kept.
+  return !window.matchMedia || !window.matchMedia("(prefers-color-scheme: light)").matches;
+}
+function resolveTheme(value) {
+  if (value === "auto") return systemPrefersDark() ? "dark" : "light";
+  return value === "light" ? "light" : "dark";
+}
 function currentTheme() {
   return document.body.classList.contains("light-theme") ? "light" : "dark";
 }
 function applyTheme(value) {
-  const theme = THEMES.includes(value) ? value : "dark";
+  const preference = THEMES.includes(value) ? value : "dark";
+  const theme = resolveTheme(preference);
   document.body.classList.toggle("light-theme", theme === "light");
+  document.body.dataset.themePreference = preference;
   try {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    localStorage.setItem(THEME_STORAGE_KEY, preference);
   } catch (error) {
     // Private mode can refuse storage; the theme still applies to this page.
   }
   document.querySelectorAll("[data-theme-choice]").forEach((button) => {
-    const active = button.dataset.themeChoice === theme;
+    const active = button.dataset.themeChoice === preference;
     button.classList.toggle("active", active);
     button.setAttribute("aria-checked", String(active));
   });
   return theme;
+}
+// "Auto" follows the device scheme and keeps following it while the page stays
+// open; explicit choices ignore later system changes.
+if (window.matchMedia) {
+  const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const onSchemeChange = () => {
+    if (document.body.dataset.themePreference === "auto") applyTheme("auto");
+  };
+  if (schemeQuery.addEventListener) schemeQuery.addEventListener("change", onSchemeChange);
+  else if (schemeQuery.addListener) schemeQuery.addListener(onSchemeChange);
 }
 let storedTheme = "dark";
 try {
@@ -1769,6 +1799,13 @@ const PROVIDER_LABELS_WEB = {
   hf: "Hugging Face",
   or: "OpenRouter",
   groq: "Groq",
+  deepseek: "DeepSeek",
+  xai: "xAI Grok",
+  mistral: "Mistral AI",
+  together: "Together AI",
+  ollama: "Ollama (local)",
+  lmstudio: "LM Studio (local)",
+  custom: "Custom (OpenAI-compatible)",
 };
 const SLASH_COMMANDS = [
   { name: "help", usage: "/help", descKey: "slash.helpDesc" },
@@ -4899,6 +4936,9 @@ async function sendChatMessage(
     return;
   }
   const sessionToken = chatSessionToken;
+  // A new turn starts from the configured model; the previous answer's fallback
+  // label no longer describes what will answer.
+  setChatModelFallback("");
   // A previous send recorded its message but could not persist it. Retry that
   // save first, reusing the recorded message_id, so this submission does not add
   // a duplicate of it.
@@ -5045,6 +5085,9 @@ async function sendChatMessage(
     messages.push(assistantMessage);
     removeTypingIndicator();
     addMessage("assistant", data.answer, assistantMessage, messages.length - 1);
+    // Show the model that really answered when the primary one was retried on
+    // the configured fallback.
+    setChatModelFallback(data.fallback_used || "");
     const saved = await saveConversation(sessionToken);
     if (!saved) {
       queuePendingAppend(
@@ -5601,6 +5644,13 @@ const PROVIDER_BASE_URLS = {
   hf: "https://router.huggingface.co/v1",
   or: "https://openrouter.ai/api/v1",
   groq: "https://api.groq.com/openai/v1",
+  deepseek: "https://api.deepseek.com/v1",
+  xai: "https://api.x.ai/v1",
+  mistral: "https://api.mistral.ai/v1",
+  together: "https://api.together.xyz/v1",
+  ollama: "http://127.0.0.1:11434/v1",
+  lmstudio: "http://127.0.0.1:1234/v1",
+  custom: "",
 };
 function updateModelOptions(provider, selected = "", models = null) {
   const select = $("model_select");
@@ -5834,6 +5884,7 @@ $("model_select").addEventListener("change", () => {
 });
 $("chat-model-select").addEventListener("change", (event) => {
   currentChatSelected = event.target.value;
+  setChatModelFallback("");
   event.target.title = event.target.value
     ? `${t("chat.modelTitle")}: ${event.target.value}`
     : t("chat.modelTitle");
@@ -5846,10 +5897,20 @@ $("context-meter").addEventListener("click", async () => {
 // The composer shows one button that opens a menu holding the model list and
 // the thinking level, instead of two side-by-side selects. The native selects
 // stay in the page (hidden) as the source of truth the rest of the app reads.
+// When a turn had to retry on the fallback model, the composer shows the model
+// that actually answered until the user picks one again.
+let chatModelFallbackLabel = "";
 function chatModelDisplayName() {
+  if (chatModelFallbackLabel) return chatModelFallbackLabel;
   const select = $("chat-model-select");
   const option = select.options[select.selectedIndex];
   return (option?.textContent || select.value || t("model.none")).trim();
+}
+function setChatModelFallback(name) {
+  const next = String(name || "").trim();
+  if (next === chatModelFallbackLabel) return;
+  chatModelFallbackLabel = next;
+  updateChatModelButton();
 }
 function chatThinkingDisplayName() {
   const select = $("chat-thinking-level");
@@ -5861,7 +5922,11 @@ function updateChatModelButton() {
   if (!button) return;
   const name = chatModelDisplayName();
   button.disabled = $("chat-model-select").disabled;
-  button.title = `${t("chat.modelTitle")}: ${name}`;
+  const usingFallback = Boolean(chatModelFallbackLabel);
+  button.classList.toggle("fallback", usingFallback);
+  button.title = usingFallback
+    ? t("chat.modelFallbackTitle", { model: name })
+    : `${t("chat.modelTitle")}: ${name}`;
   $("chat-model-button-label").textContent = name;
   $("chat-thinking-current").textContent = chatThinkingDisplayName();
 }
@@ -5909,6 +5974,7 @@ function rebuildChatModelMenu() {
   updateChatModelButton();
 }
 function chooseChatModel(value) {
+  setChatModelFallback("");
   const select = $("chat-model-select");
   if (select.value !== value) {
     select.value = value;
@@ -6564,10 +6630,7 @@ async function deleteCustomApiKey(name) {
   }
 }
 function updateApiKeyHint(provider) {
-  const label =
-    { openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" }[
-      provider
-    ] || provider;
+  const label = PROVIDER_LABELS_WEB[provider] || provider;
   const has = keyProviders.includes(provider);
   $("api_key").placeholder = has
     ? t("apiKey.hasPlaceholder", { provider: label })
@@ -6645,10 +6708,14 @@ async function loadSettings() {
   customApiKeys = Array.isArray(s.custom_api_keys) ? s.custom_api_keys : [];
   renderCustomApiKeys();
   $("provider").value = s.provider ?? "openai";
+  // A custom provider has no default endpoint: leave the field empty so the
+  // user fills in its Base URL instead of silently showing the OpenAI host.
   $("base_url").value =
     s.base_url ||
-    PROVIDER_BASE_URLS[s.provider ?? "openai"] ||
-    PROVIDER_BASE_URLS.openai;
+    (s.provider === "custom"
+      ? ""
+      : PROVIDER_BASE_URLS[s.provider ?? "openai"] ||
+        PROVIDER_BASE_URLS.openai);
   activeProvider = $("provider").value;
   const loadedBase = $("base_url").value.trim().replace(/\/+$/, "");
   // A masked Base URL still carries credentials on the server; remembering it
