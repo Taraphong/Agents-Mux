@@ -774,6 +774,7 @@ const I18N = {
     "usage.input": "Input",
     "usage.output": "Output",
     "usage.reasoning": "Reasoning",
+    "usage.other": "อื่น ๆ",
     "usage.requests": "จำนวนครั้ง",
     "usage.requestSummary": "{count} ครั้ง",
     "usage.empty": "ยังไม่มีข้อมูลในช่วงเวลานี้",
@@ -1619,6 +1620,7 @@ const I18N = {
     "usage.input": "Input",
     "usage.output": "Output",
     "usage.reasoning": "Reasoning",
+    "usage.other": "Other",
     "usage.requests": "Requests",
     "usage.requestSummary": "{count} requests",
     "usage.empty": "No usage in this period yet",
@@ -6977,11 +6979,16 @@ const USAGE_LEGEND = [
   ["usage.reasoning", "usage-swatch-reasoning"],
 ];
 
-function renderUsageLegend() {
+function renderUsageLegend(includeOther = false) {
   const legend = $("usage-legend");
   if (!legend) return;
   legend.innerHTML = "";
-  USAGE_LEGEND.forEach(([key, swatch]) => {
+  // The grey slice only exists when a provider counted tokens the three named
+  // kinds do not explain, so the legend follows the data.
+  const items = includeOther
+    ? [...USAGE_LEGEND, ["usage.other", "usage-swatch-total"]]
+    : USAGE_LEGEND;
+  items.forEach(([key, swatch]) => {
     const item = document.createElement("span");
     item.className = "usage-legend-item";
     const dot = document.createElement("i");
@@ -6997,9 +7004,25 @@ function usageSegmentValues(day) {
   const input = Math.max(0, Number(day.input_tokens) || 0);
   const output = Math.max(0, Number(day.output_tokens) || 0);
   const reasoning = Math.max(0, Number(day.reasoning_tokens) || 0);
-  // The stack shows the three reported kinds as they came back; the tooltip
-  // still prints the provider's own total, which may fold reasoning in.
-  return { input, output, reasoning, base: input + output + reasoning };
+  const total = Math.max(0, Number(day.total_tokens) || 0);
+  // Some providers already count reasoning inside their output tokens, so the
+  // violet part is carved out of the green one instead of being added again.
+  const insideOutput = Math.min(
+    Math.max(0, Number(day.reasoning_in_output_tokens) || 0),
+    output,
+  );
+  const counted = input + output + reasoning - insideOutput;
+  // The bar is as tall as the token count the provider reported: scale the
+  // parts down when they add up to more, and leave the remainder grey when the
+  // provider counted tokens the three fields do not explain.
+  const scale = total > 0 && counted > total ? total / counted : 1;
+  return {
+    input: input * scale,
+    output: (output - insideOutput) * scale,
+    reasoning: reasoning * scale,
+    other: total > counted ? total - counted : 0,
+    base: total || counted,
+  };
 }
 
 // One shared tooltip: the bars are a few pixels wide, and the chart scrolls, so
@@ -7123,6 +7146,7 @@ function renderUsageChart(report) {
   if (!rows.length) return;
   chart.onscroll = hideUsageTooltip;
   const series = rows.map(usageSegmentValues);
+  if (series.some((values) => values.other > 0)) renderUsageLegend(true);
   const max = Math.max(
     1,
     ...rows.map(
@@ -7153,6 +7177,7 @@ function renderUsageChart(report) {
           ["usage-swatch-input", values.input],
           ["usage-swatch-output", values.output],
           ["usage-swatch-reasoning", values.reasoning],
+          ["usage-swatch-total", values.other],
         ]
       : [["usage-swatch-total", 1]];
     for (const [swatch, value] of segments) {
