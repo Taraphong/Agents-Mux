@@ -154,40 +154,6 @@
           ประวัติการพูดคุย
         </div>
         <div id="history-list"></div>
-        <div class="modal-backdrop" id="history-modal">
-          <div
-            class="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="history-modal-title"
-          >
-            <h3 id="history-modal-title" data-i18n="history.renameTitle">
-              เปลี่ยนชื่อประวัติ
-            </h3>
-            <p id="history-modal-text"></p>
-            <input
-              id="history-modal-input"
-              placeholder="ชื่อประวัติใหม่"
-              data-i18n-placeholder="history.renamePlaceholder"
-            />
-            <div class="modal-actions">
-              <button
-                class="modal-cancel"
-                id="history-modal-cancel"
-                type="button"
-                data-i18n="common.cancel"
-              >
-                ยกเลิก</button
-              ><button
-                id="history-modal-confirm"
-                type="button"
-                data-i18n="common.save"
-              >
-                บันทึก
-              </button>
-            </div>
-          </div>
-        </div>
       </aside>
       <div class="layout">
         <header>
@@ -2653,6 +2619,40 @@
       <span class="logs-scroll-top-icon" aria-hidden="true">↑</span>
       <span data-i18n="logs.scrollTop">เลื่อนขึ้นบน</span>
     </button>
-    <script src="{{ asset_url('index', 'index.js') }}"></script>
-  </body>
+    <div class="modal-backdrop" id="history-modal">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="history-modal-title"
+      >
+        <h3 id="history-modal-title" data-i18n="history.renameTitle">
+          เปลี่ยนชื่อประวัติ
+        </h3>
+        <p id="history-modal-text"></p>
+        <input
+          id="history-modal-input"
+          placeholder="ชื่อประวัติใหม่"
+          data-i18n-placeholder="history.renamePlaceholder"
+        />
+        <div class="modal-actions">
+          <button
+            class="modal-cancel"
+            id="history-modal-cancel"
+            type="button"
+            data-i18n="common.cancel"
+          >
+            ยกเลิก</button
+          ><button
+            id="history-modal-confirm"
+            type="button"
+            data-i18n="common.save"
+          >
+            บันทึก
+          </button>
+        </div>
+      </div>
+    </div>
+<script src="{{ asset_url('index', 'index.js') }}"></script>
+</body>
 </html>
