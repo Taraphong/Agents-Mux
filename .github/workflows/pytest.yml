@@ -14,8 +14,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      # The suite runs the page scripts through the Node harnesses, and the
-      # runner image already provides node.
+      # Node is preinstalled on the runner for the built-in JS test and i18n checks.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
