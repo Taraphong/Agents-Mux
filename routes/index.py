@@ -838,7 +838,10 @@ def history_update(conversation_id: str):
                 return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
             if len(new_messages) > 5000:
                 return jsonify({"error": status_message(request_language(), "history_too_many_messages")}), 400
-            safe_roles = {"user", "assistant"}
+            # "divider" is a stored transcript marker (for example a stop the
+            # user requested); it carries a short kind in content and never
+            # reaches a provider.
+            safe_roles = {"user", "assistant", "divider"}
             stored_messages = record.get("messages") if isinstance(record.get("messages"), list) else []
             stored_by_id = {
                 str(message.get("message_id")): message
@@ -958,6 +961,16 @@ def history_save():
 
 TITLE_INPUT_MAX_LENGTH = 4000
 TITLE_MAX_LENGTH = 100
+# A reasoning model spends its output budget on thoughts before it writes the
+# title. At 200 tokens both a Gemini thinking model and an OpenAI-compatible
+# reasoning model can answer finishReason=length with no text at all, which is
+# how every title request used to end in a 502. 1024 covers the reasoning of a
+# one-line summary; a non-reasoning model still stops as soon as the title is
+# written, so the larger cap costs nothing extra.
+TITLE_MAX_OUTPUT_TOKENS = 1024
+# If a model still reasons past the first budget, one retry gets real headroom
+# on the same model before the configured fallback is used.
+TITLE_RETRY_OUTPUT_TOKENS = 2048
 
 
 def trim_title_tail(title: str) -> str:
@@ -987,7 +1000,12 @@ def clean_generated_title(answer: str) -> str:
     return title[:TITLE_MAX_LENGTH]
 
 
-def summarize_conversation_title(question: str, language: str, settings: dict[str, Any]) -> str:
+def summarize_conversation_title(
+    question: str,
+    language: str,
+    settings: dict[str, Any],
+    max_output_tokens: int = TITLE_MAX_OUTPUT_TOKENS,
+) -> str:
     """Ask the configured model for a short title that names the question."""
     if language == "th":
         instruction = (
@@ -1002,9 +1020,12 @@ def summarize_conversation_title(question: str, language: str, settings: dict[st
             "punctuation, no prefix such as 'Title:', and never answer the message. Reply with the title only."
         )
     title_settings = dict(settings)
-    # A title is a single cheap line: no thinking budget, a small output cap.
+    # A title is a single cheap line: no thinking request, and an output cap
+    # with enough room for a reasoning model's thoughts before the title.
     title_settings["thinking_level"] = "off"
-    title_settings["max_tokens"] = min(max(int(title_settings.get("max_tokens") or 0), 64), 200)
+    title_settings["max_tokens"] = min(
+        max(int(title_settings.get("max_tokens") or 0), 64), max_output_tokens
+    )
     title_settings["temperature"] = 0.2
     answer, _usage = call_provider(
         [
@@ -1039,25 +1060,64 @@ def title_fallback_settings(settings: dict[str, Any]) -> dict[str, Any] | None:
     return fallback
 
 
+def title_budget_truncated(exc: Exception) -> bool:
+    """Return whether an empty reply used up the whole output budget.
+
+    OpenAI-compatible endpoints report ``length`` and Gemini reports
+    ``MAX_TOKENS``; both mean the model ran out of room, not that the request
+    itself was invalid.
+    """
+    finish_reason = str(getattr(exc, "finish_reason", "") or "").strip().lower()
+    return finish_reason in {"length", "max_tokens"}
+
+
 def request_conversation_title(question: str, language: str, settings: dict[str, Any]) -> str:
     """Summarise the question, retrying on the fallback model like /api/chat.
 
     A busy primary model (503/429) would otherwise leave every new chat with the
     raw first message as its title, even though a working fallback is configured.
+    A reasoning model that spends the whole title budget on thoughts is handled
+    the same way: one attempt with more room, then the configured fallback.
     """
     try:
         return summarize_conversation_title(question, language, settings)
-    except requests.HTTPError as exc:
-        status_code = exc.response.status_code if exc.response is not None else None
-        fallback = title_fallback_settings(settings) if status_code in TITLE_FALLBACK_STATUSES else None
+    except (requests.HTTPError, ProviderEmptyResponse) as exc:
+        if isinstance(exc, ProviderEmptyResponse):
+            if not title_budget_truncated(exc):
+                raise
+            log_event(
+                "title.grow_budget",
+                "The title reply used its whole output budget, retrying with more room",
+                finish_reason=str(exc.finish_reason or ""),
+            )
+            try:
+                return summarize_conversation_title(
+                    question, language, settings, TITLE_RETRY_OUTPUT_TOKENS
+                )
+            except (requests.HTTPError, ProviderEmptyResponse) as retry_exc:
+                exc = retry_exc
+        if isinstance(exc, ProviderEmptyResponse):
+            if not title_budget_truncated(exc):
+                raise exc
+            status_code = None
+        else:
+            status_code = exc.response.status_code if exc.response is not None else None
+        fallback = (
+            title_fallback_settings(settings)
+            if status_code is None or status_code in TITLE_FALLBACK_STATUSES
+            else None
+        )
         if fallback is None:
-            raise
+            raise exc
         log_event(
             "title.retry",
             "The primary model could not name the conversation, retrying on the fallback",
             status=status_code,
+            finish_reason=str(getattr(exc, "finish_reason", "") or ""),
         )
-        return summarize_conversation_title(question, language, fallback)
+        return summarize_conversation_title(
+            question, language, fallback, TITLE_RETRY_OUTPUT_TOKENS
+        )
 
 
 @index_bp.post("/api/history/title")

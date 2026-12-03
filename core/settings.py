@@ -74,8 +74,36 @@ DEFAULT_SETTINGS = {
     # even in manual mode; "default" (or missing) follows command_mode.
     "tool_approval_policies": {},
 }
-PROVIDERS = ("openai", "gemini", "anthropic", "hf", "or", "groq")
-PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic", "hf": "Hugging Face", "or": "OpenRouter", "groq": "Groq"}
+PROVIDERS = (
+    "openai",
+    "gemini",
+    "anthropic",
+    "hf",
+    "or",
+    "groq",
+    "deepseek",
+    "xai",
+    "mistral",
+    "together",
+    "ollama",
+    "lmstudio",
+    "custom",
+)
+PROVIDER_LABELS = {
+    "openai": "OpenAI",
+    "gemini": "Gemini",
+    "anthropic": "Anthropic",
+    "hf": "Hugging Face",
+    "or": "OpenRouter",
+    "groq": "Groq",
+    "deepseek": "DeepSeek",
+    "xai": "xAI",
+    "mistral": "Mistral",
+    "together": "Together AI",
+    "ollama": "Ollama",
+    "lmstudio": "LM Studio",
+    "custom": "Custom",
+}
 PROVIDER_ENV_KEYS = {
     "openai": "OPENAI_API_KEY",
     "gemini": "GEMINI_API_KEY",
@@ -83,6 +111,13 @@ PROVIDER_ENV_KEYS = {
     "hf": "HF_API_KEY",
     "or": "OPENROUTER_API_KEY",
     "groq": "GROQ_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "xai": "XAI_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "together": "TOGETHER_API_KEY",
+    "ollama": "OLLAMA_API_KEY",
+    "lmstudio": "LMSTUDIO_API_KEY",
+    "custom": "CUSTOM_API_KEY",
 }
 PROVIDER_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
@@ -91,6 +126,15 @@ PROVIDER_BASE_URLS = {
     "hf": "https://router.huggingface.co/v1",
     "or": "https://openrouter.ai/api/v1",
     "groq": "https://api.groq.com/openai/v1",
+    "deepseek": "https://api.deepseek.com/v1",
+    "xai": "https://api.x.ai/v1",
+    "mistral": "https://api.mistral.ai/v1",
+    "together": "https://api.together.xyz/v1",
+    # Local OpenAI-compatible servers: loopback endpoints may run without a key.
+    "ollama": "http://127.0.0.1:11434/v1",
+    "lmstudio": "http://127.0.0.1:1234/v1",
+    # A custom provider has no default: the Base URL field supplies its endpoint.
+    "custom": "",
 }
 SETTINGS_LOCK = threading.RLock()
 

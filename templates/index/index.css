@@ -161,6 +161,11 @@ body.light-theme .history-action {
 .modal-backdrop.open {
   display: grid;
 }
+/* The history dialog lives at page level: it must sit above the mobile
+   sidebar (z-index 30) and be centred in the viewport, not in the sidebar. */
+#history-modal {
+  z-index: 60;
+}
 .modal {
   width: min(420px, 100%);
   background: #121b30;
@@ -2009,6 +2014,16 @@ body.light-theme select option {
 .model-divider {
   margin: 14px 0 18px;
   text-transform: none;
+}
+/* A stop requested by the user is a transcript divider, not an error. */
+.user-stop-divider {
+  margin: 12px 0 20px;
+  text-transform: none;
+}
+.user-stop-divider::before,
+.user-stop-divider::after {
+  background: currentColor;
+  opacity: 0.25;
 }
 .assistant-shell {
   display: flex;
@@ -5409,25 +5424,60 @@ body:not(.light-theme) .history-actions .history-action:hover:not(:disabled) {
   margin-top: 10px;
 }
 .memory-entry {
-  padding: 10px 12px;
-  border: 1px solid rgba(127, 127, 127, 0.25);
-  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft, rgba(127, 127, 127, 0.25));
+  border-radius: 12px;
+  background: var(--glass-bg-soft, transparent);
 }
 .memory-entry-text {
   white-space: pre-wrap;
   word-break: break-word;
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
+.memory-entry-text strong {
+  font-weight: 600;
+}
+.memory-entry-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--panel-hi, rgba(127, 127, 127, 0.15));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+}
+/* Facts, date and actions sit on their own line, separated from the text. */
 .memory-entry-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  font-size: 0.85em;
-  opacity: 0.85;
+  gap: 8px;
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft, rgba(127, 127, 127, 0.25));
+  color: var(--muted);
+  font-size: 0.76rem;
+  opacity: 1;
+}
+.memory-score,
+.memory-pinned {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+}
+.memory-entry-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 .memory-entry-meta button {
-  margin-left: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  margin: 0;
+  font-size: 0.76rem;
 }
 .memory-dreams {
   max-height: 420px;
@@ -6067,12 +6117,123 @@ body.light-theme .model-menu-thinking {
   align-items: flex-end;
   justify-content: center;
 }
-.usage-bar-fill {
+.usage-bar-stack {
   width: 100%;
   max-width: 36px;
   border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, #38bdf8, #818cf8);
+  overflow: hidden;
+  display: flex;
+  /* Reversed so the first segment sits at the bottom of the column. */
+  flex-direction: column-reverse;
   transition: height 0.3s ease;
+}
+.usage-seg {
+  flex-basis: 0;
+  flex-grow: 0;
+  min-height: 0;
+  transition: filter 0.15s ease;
+}
+/* Colours are the point of this chart: they separate input, output and
+   reasoning where the rest of the panel is deliberately monochrome. */
+.usage-swatch-input {
+  background-color: #60a5fa;
+}
+.usage-swatch-output {
+  background-color: #4ade80;
+}
+.usage-swatch-reasoning {
+  background-color: #c084fc;
+}
+.usage-swatch-total {
+  background-color: var(--muted);
+}
+body.light-theme .usage-swatch-input {
+  background-color: #2563eb;
+}
+body.light-theme .usage-swatch-output {
+  background-color: #16a34a;
+}
+body.light-theme .usage-swatch-reasoning {
+  background-color: #9333ea;
+}
+.usage-bar {
+  transition: opacity 0.15s ease;
+}
+.usage-chart:hover .usage-bar:not(:hover):not(:focus-visible) {
+  opacity: 0.45;
+}
+.usage-bar:hover .usage-seg,
+.usage-bar:focus-visible .usage-seg {
+  filter: brightness(1.15);
+}
+.usage-bar:focus-visible {
+  outline: none;
+}
+.usage-bar:focus-visible .usage-bar-stack {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 8px;
+  color: var(--muted, #94a3b8);
+  font-size: 0.68rem;
+}
+.usage-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.usage-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: none;
+}
+.usage-tooltip {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  min-width: 158px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel, #16181d);
+  color: var(--text, #e6ebf4);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  font-size: 0.72rem;
+  line-height: 1.6;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.usage-tooltip.show {
+  opacity: 1;
+  transform: none;
+}
+.usage-tooltip-title {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.usage-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.usage-tooltip-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #94a3b8);
+}
+.usage-tooltip-row > b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .usage-bar-date {
   position: absolute;
@@ -6233,29 +6394,57 @@ body.light-theme .usage-table td {
   }
 }
 /* Context-window meter in the composer and the compaction marker in the chat */
+/* The composer is a dense toolbar, so the meter names its theme colours
+   explicitly instead of only inheriting them: no composer button rule can
+   invert it, and hover stays in the same palette as the resting state. */
 .context-meter {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted, #94a3b8);
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #2b2b2b);
+  border-radius: 999px;
+  background: var(--field-bg, transparent);
+  color: var(--text, #f8fafc);
   font: inherit;
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .context-meter[hidden] {
   display: none;
 }
 .context-meter:hover {
   background: var(--hover-bg, rgba(148, 163, 184, 0.12));
+  border-color: var(--line, #2b2b2b);
   color: var(--text, #f8fafc);
+}
+body:not(.light-theme) .chat-form .context-meter {
+  background: #101010;
+  border-color: #2b2b2b;
+  color: #f5f5f5;
+}
+body:not(.light-theme) .chat-form .context-meter:hover {
+  background: #1a1a1a;
+  border-color: #3a3a3a;
+  color: #f5f5f5;
+}
+body.light-theme .chat-form .context-meter {
+  background: #ffffff;
+  border-color: #d4d4d4;
+  color: #0a0a0a;
+}
+body.light-theme .chat-form .context-meter:hover {
+  background: #f2f2f2;
+  border-color: #c4c4c4;
+  color: #0a0a0a;
+}
+.context-meter-value {
+  font-weight: 600;
 }
 .context-meter:focus-visible {
   outline: 2px solid var(--text, #f8fafc);
@@ -6263,28 +6452,30 @@ body.light-theme .usage-table td {
 }
 .context-meter-bar {
   display: block;
-  width: 34px;
+  width: 38px;
   height: 6px;
   border-radius: 999px;
-  background: var(--line-soft, rgba(148, 163, 184, 0.25));
+  background: var(--line, rgba(148, 163, 184, 0.25));
   overflow: hidden;
 }
+/* The meter stays in the theme's ink: a subtle bar normally, a stronger one as
+   the window fills, and full text colour once auto-compaction is reached. */
 .context-meter-fill {
   display: block;
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: #38bdf8;
-  transition: width 0.25s ease;
+  background: var(--dim, #64748b);
+  transition: width 0.25s ease, background-color 0.25s ease;
 }
 .context-meter.warn .context-meter-fill {
-  background: #fbbf24;
+  background: var(--muted, #94a3b8);
 }
 .context-meter.danger .context-meter-fill {
-  background: #f87171;
+  background: var(--text, #f8fafc);
 }
 .context-meter-windows {
-  color: var(--dim, #64748b);
+  color: var(--muted, #94a3b8);
 }
 .context-meter.warn .context-meter-windows,
 .context-meter.danger .context-meter-windows {
@@ -6324,7 +6515,7 @@ body.light-theme .usage-table td {
 @media (max-width: 560px) {
   .context-meter {
     height: 26px;
-    padding: 0 4px;
+    padding: 0 7px;
     gap: 4px;
     font-size: 0.65rem;
   }
@@ -6360,13 +6551,89 @@ body.light-theme .chat-form #send.stop-round {
   display: grid;
   gap: 0.2rem;
 }
+.agent-progress-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-progress-title::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+  animation: agent-progress-pulse 1.15s ease-in-out infinite;
+}
+.agent-progress-title::after {
+  content: "";
+  width: 1.5em;
+  height: 0.22em;
+  border-radius: 999px;
+  background: currentColor;
+  animation: agent-progress-pulse 1.15s ease-in-out 0.35s infinite;
+}
+.agent-progress.failed .agent-progress-title::before,
+.agent-progress.failed .agent-progress-title::after,
+.agent-progress.finished .agent-progress-title::before,
+.agent-progress.finished .agent-progress-title::after {
+  animation: none;
+}
+.agent-progress.failed .agent-progress-title::before,
+.agent-progress.failed .agent-progress-title::after {
+  opacity: 0.6;
+}
+/* A finished turn keeps a plain dot and drops the working bar while the card
+   fades out; it is removed from the transcript right after. */
+.agent-progress.finished .agent-progress-title::before {
+  opacity: 1;
+}
+.agent-progress.finished .agent-progress-title::after {
+  opacity: 0;
+}
+.agent-progress.leaving {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-progress.leaving {
+    transition: none;
+  }
+}
 .agent-progress-line {
   font-size: 0.85em;
   opacity: 0.85;
+  animation: agent-line-in 0.24s ease-out both;
 }
 .agent-progress-line.failed,
 .agent-progress.failed .agent-progress-title {
   color: #d92d20;
+}
+@keyframes agent-progress-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes agent-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-progress-title::before,
+  .agent-progress-title::after,
+  .agent-progress-line {
+    animation: none;
+  }
 }
 
 /* ==========================================================================
@@ -6595,9 +6862,6 @@ body.light-theme .usage-stat-total {
   background-color: var(--panel-hi);
   border-color: var(--line);
 }
-.usage-bar-fill {
-  background-color: var(--text);
-}
 .usage-provider-card,
 body.light-theme .usage-provider-card {
   background-color: var(--panel);
@@ -6762,6 +7026,16 @@ body.light-theme .model-button {
 body.light-theme .model-button:hover:not(:disabled) {
   color: var(--text);
 }
+/* The label marks a turn that answered from the fallback model. */
+.model-button.fallback .model-button-label {
+  color: var(--text);
+  font-weight: 600;
+}
+.model-button.fallback .model-button-label::before {
+  content: "•";
+  margin-right: 5px;
+  opacity: 0.6;
+}
 
 /* Models panel: labels, ids and the shown/hidden chip stay monochrome. */
 .models-controls label > span,
@@ -6808,6 +7082,22 @@ body.light-theme .visible-model-state {
 .theme-options .theme-option[data-theme-choice="dark"]:hover {
   background-color: #161616;
 }
+/* "Auto" is not a preview of one theme, so it follows the active app theme. */
+.theme-preview-auto {
+  background: #8a8a8a;
+  color: #ffffff;
+}
+.theme-options .theme-option[data-theme-choice="auto"] {
+  background-color: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
+}
+.theme-options .theme-option[data-theme-choice="auto"] small {
+  color: var(--muted);
+}
+.theme-options .theme-option[data-theme-choice="auto"]:hover {
+  background-color: var(--hover-bg);
+}
 /* Selection ring follows the card's own text colour, so it stays visible on
    both the white and the black card. */
 .theme-option.active {
@@ -6832,4 +7122,75 @@ body.light-theme .visible-model-state {
 }
 .language-options .theme-option small {
   color: var(--muted);
+}
+
+/* Settings: tool approval card ------------------------------------------------
+   Two independent controls on the first row, then one bordered row per tool so
+   the name, the policy and the optional timeout line up in columns instead of
+   flowing together as plain labels. */
+.approval-settings {
+  gap: 12px;
+}
+.approval-settings .hint {
+  margin: 0;
+}
+.approval-toggle {
+  align-self: end;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line-soft, #1e1e1e);
+  border-radius: 9px;
+  background: var(--glass-bg-soft, transparent);
+}
+.approval-toggle span {
+  margin-bottom: 0;
+}
+.approval-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 20px 0 10px;
+}
+.approval-list-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.approval-list-head .hint {
+  margin: 0;
+}
+#tool-approvals-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+#tool-approvals-list > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft, #1e1e1e);
+  border-radius: 9px;
+  background: var(--glass-bg-soft, transparent);
+}
+#tool-approvals-list > label > span:first-child {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+#tool-approvals-list > label select,
+#tool-approvals-list > label input[type="number"] {
+  width: 100%;
+  margin: 0;
+}
+@media (max-width: 560px) {
+  #tool-approvals-list > label {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

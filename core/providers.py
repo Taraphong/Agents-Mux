@@ -52,6 +52,13 @@ FALLBACK_MODELS = {
     "hf": ["meta-llama/Llama-3.1-8B-Instruct", "mistralai/Mistral-7B-Instruct"],
     "or": ["openai/gpt-3.5-turbo", "anthropic/claude-3-haiku-20240307"],
     "groq": ["mixtral-8x7b-32768", "gemma-7b-it"],
+    "deepseek": ["deepseek-chat", "deepseek-reasoner"],
+    "xai": ["grok-4", "grok-3-mini"],
+    "mistral": ["mistral-large-latest", "mistral-small-latest"],
+    "together": ["meta-llama/Llama-3.3-70B-Instruct-Turbo"],
+    "ollama": ["llama3.2", "qwen3"],
+    "lmstudio": [],
+    "custom": [],
 }
 STATUS_CACHE_TTL = 300
 # Each entry keeps the checked key so a result is only reused for the same key;
@@ -183,6 +190,8 @@ def list_models(provider: str, settings: dict[str, Any], timeout: float = 30) ->
     """Fetch the available models for a provider, using its API key."""
     provider = normalize_provider(provider)
     key = get_api_key(provider, settings)
+    if provider == "custom" and not get_base_url(provider, settings):
+        raise RuntimeError(status_message("en", "custom_base_url_missing"))
     # A local llama-server/Ollama serves /models without a key, matching the
     # rule call_openai() and provider_readiness() use for the chat request.
     if not key and not keyless_loopback_provider(provider, settings):
@@ -409,6 +418,15 @@ def provider_key_check(
     key = get_api_key(provider, settings)
     base_url = get_base_url(provider, settings)
     model = str(settings.get("model") or "").strip()
+    # A custom provider is defined by its Base URL; without one the key would
+    # otherwise be sent to the default OpenAI host.
+    if provider == "custom" and not base_url:
+        return {
+            "ready": False,
+            "reason": status_message(language, "custom_base_url_missing"),
+            "status": None,
+            "cached": False,
+        }
     # A verified answer and a lenient one are different results for the same
     # target, so the cache must not hand one out for the other.
     cache_key = f"{provider}|{base_url}|{model}|{language}|{int(verify_model)}"
@@ -525,6 +543,8 @@ def provider_readiness(
     label = PROVIDER_LABELS[provider]
     key = get_api_key(provider, settings)
     base = {"provider": provider, "model": model}
+    if provider == "custom" and not get_base_url(provider, settings):
+        return {**base, "ready": False, "reason": status_message(language, "custom_base_url_missing"), "checked": "local"}
     keyless_local = keyless_loopback_provider(provider, settings)
     if not key and not keyless_local:
         return {**base, "ready": False, "reason": status_message(language, "missing_key", label=label), "checked": "local"}
@@ -1357,6 +1377,8 @@ def call_openai(
     """Send one chat completion request to an OpenAI-compatible endpoint."""
     key = get_api_key(settings["provider"], settings)
     base_url = get_base_url(settings["provider"], settings)
+    if not base_url:
+        raise RuntimeError(status_message("en", "custom_base_url_missing"))
     ensure_secure_model_endpoint(f"{base_url}/chat/completions")
     # A local model server (llama.cpp's llama-server, Ollama) usually needs no
     # key. Only a loopback endpoint may run without one: a remote endpoint that

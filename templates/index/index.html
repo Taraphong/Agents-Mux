@@ -154,40 +154,6 @@
           ประวัติการพูดคุย
         </div>
         <div id="history-list"></div>
-        <div class="modal-backdrop" id="history-modal">
-          <div
-            class="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="history-modal-title"
-          >
-            <h3 id="history-modal-title" data-i18n="history.renameTitle">
-              เปลี่ยนชื่อประวัติ
-            </h3>
-            <p id="history-modal-text"></p>
-            <input
-              id="history-modal-input"
-              placeholder="ชื่อประวัติใหม่"
-              data-i18n-placeholder="history.renamePlaceholder"
-            />
-            <div class="modal-actions">
-              <button
-                class="modal-cancel"
-                id="history-modal-cancel"
-                type="button"
-                data-i18n="common.cancel"
-              >
-                ยกเลิก</button
-              ><button
-                id="history-modal-confirm"
-                type="button"
-                data-i18n="common.save"
-              >
-                บันทึก
-              </button>
-            </div>
-          </div>
-        </div>
       </aside>
       <div class="layout">
         <header>
@@ -643,14 +609,19 @@
                         ><span data-i18n="settings.providerLabel"
                           >Provider</span
                         ><select id="provider">
-                          <option value="openai">
-                            OpenAI / OpenAI-compatible
-                          </option>
+                          <option value="openai">OpenAI / OpenAI-compatible</option>
                           <option value="gemini">Google Gemini</option>
                           <option value="anthropic">Anthropic Claude</option>
                           <option value="hf">Hugging Face</option>
                           <option value="or">OpenRouter</option>
                           <option value="groq">Groq</option>
+                          <option value="deepseek">DeepSeek</option>
+                          <option value="xai">xAI Grok</option>
+                          <option value="mistral">Mistral AI</option>
+                          <option value="together">Together AI</option>
+                          <option value="ollama">Ollama (local)</option>
+                          <option value="lmstudio">LM Studio (local)</option>
+                          <option value="custom">Custom (OpenAI-compatible)</option>
                         </select></label
                       >
                       <label
@@ -688,15 +659,20 @@
                             aria-label="Fallback provider"
                             data-i18n-aria-label="settings.fallbackProviderAria"
                           >
-                            <option value="openai">
-                              OpenAI / OpenAI-compatible
-                            </option>
-                            <option value="gemini">Google Gemini</option>
-                            <option value="anthropic">Anthropic Claude</option>
-                            <option value="hf">Hugging Face</option>
-                            <option value="or">OpenRouter</option>
-                            <option value="groq">Groq</option>
-                          </select>
+                          <option value="openai">OpenAI / OpenAI-compatible</option>
+                          <option value="gemini">Google Gemini</option>
+                          <option value="anthropic">Anthropic Claude</option>
+                          <option value="hf">Hugging Face</option>
+                          <option value="or">OpenRouter</option>
+                          <option value="groq">Groq</option>
+                          <option value="deepseek">DeepSeek</option>
+                          <option value="xai">xAI Grok</option>
+                          <option value="mistral">Mistral AI</option>
+                          <option value="together">Together AI</option>
+                          <option value="ollama">Ollama (local)</option>
+                          <option value="lmstudio">LM Studio (local)</option>
+                          <option value="custom">Custom (OpenAI-compatible)</option>
+                        </select>
                           <select id="fallback_model_select">
                             <option value="" data-i18n="settings.fallbackNone">
                               ไม่ใช้ fallback
@@ -843,7 +819,8 @@
                       <h2 data-i18n="settings.themeTitle">ธีมของแอป</h2>
                     </div>
                     <p class="hint" data-i18n="settings.themeHint">
-                      แอปมีสองธีม: ขาวและดำ แบบเรียบ ไม่มีกระจกหรือพื้นหลังเบลอ
+                      เลือกธีมขาวหรือดำแบบเรียบ หรือให้เปลี่ยนตามธีมของอุปกรณ์
+                      อัตโนมัติ ไม่มีกระจกหรือพื้นหลังเบลอ
                     </p>
                     <div
                       class="theme-options"
@@ -851,6 +828,27 @@
                       aria-label="เลือกธีม"
                       data-i18n-aria-label="settings.themeGroupAria"
                     >
+                      <button
+                        type="button"
+                        class="theme-option"
+                        role="radio"
+                        aria-checked="false"
+                        data-theme-choice="auto"
+                      >
+                        <span
+                          class="theme-preview theme-preview-auto"
+                          aria-hidden="true"
+                        >
+                          <span class="theme-preview-rail"></span>
+                          <span class="theme-preview-body"></span>
+                        </span>
+                        <span class="theme-option-copy">
+                          <strong data-i18n="settings.themeAuto">ตามระบบ</strong>
+                          <small data-i18n="settings.themeAutoDesc"
+                            >เปลี่ยนตามธีมของอุปกรณ์</small
+                          >
+                        </span>
+                      </button>
                       <button
                         type="button"
                         class="theme-option"
@@ -972,14 +970,19 @@
                           aria-label="เลือกค่ายที่ต้องการจัดการโมเดล"
                           data-i18n-aria-label="settings.models.providerAria"
                         >
-                          <option value="openai">
-                            OpenAI / OpenAI-compatible
-                          </option>
+                          <option value="openai">OpenAI / OpenAI-compatible</option>
                           <option value="gemini">Google Gemini</option>
                           <option value="anthropic">Anthropic Claude</option>
                           <option value="hf">Hugging Face</option>
                           <option value="or">OpenRouter</option>
                           <option value="groq">Groq</option>
+                          <option value="deepseek">DeepSeek</option>
+                          <option value="xai">xAI Grok</option>
+                          <option value="mistral">Mistral AI</option>
+                          <option value="together">Together AI</option>
+                          <option value="ollama">Ollama (local)</option>
+                          <option value="lmstudio">LM Studio (local)</option>
+                          <option value="custom">Custom (OpenAI-compatible)</option>
                         </select>
                       </label>
                       <label>
@@ -1189,29 +1192,49 @@
                       “ไม่ต้องถาม” ข้ามการอนุมัติแม้อยู่ในโหมดถาม, และ “ตามโหมด”
                       ใช้กฎของโหมดที่เลือก
                     </p>
-                    <label
-                      ><span data-i18n="settings.agentMode"
-                        >โหมด Agent</span
-                      ><input type="checkbox" id="agent_mode" /></label
-                    >
-                    <p class="hint" data-i18n="settings.agentModeHint">
-                      ให้ Agent ทำงานหลายรอบต่อเนื่องและแสดงผลเครื่องมือแบบสด
-                    </p>
-                    <label
-                      ><span data-i18n="settings.agentToolTimeout"
-                        >เวลาจำกัดของเครื่องมือ (วินาที)</span
-                      ><input
-                        id="agent_tool_timeout"
-                        type="number"
-                        min="5"
-                        max="600"
-                        step="5"
-                    /></label>
-                    <p class="hint" data-i18n="settings.agentToolTimeoutHint">
-                      ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group —
-                      ตั้งแยกได้ในรายการด้านบน
-                    </p>
-                    <div class="grid" id="tool-approvals-list"></div>
+                    <div class="grid approval-settings">
+                      <label class="toggle approval-toggle">
+                        <input type="checkbox" id="agent_mode" />
+                        <span data-i18n="settings.agentMode">โหมด Agent</span>
+                      </label>
+                      <label>
+                        <span data-i18n="settings.agentToolTimeout"
+                          >เวลาจำกัดของเครื่องมือ (วินาที)</span
+                        >
+                        <input
+                          id="agent_tool_timeout"
+                          type="number"
+                          min="5"
+                          max="600"
+                          step="5"
+                        />
+                      </label>
+                      <small
+                        class="hint full"
+                        data-i18n="settings.agentModeHint"
+                        >ให้ Agent ทำงานหลายรอบต่อเนื่องและแสดงผลเครื่องมือแบบสด</small
+                      >
+                      <small
+                        class="hint full"
+                        data-i18n="settings.agentToolTimeoutHint"
+                        >ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process
+                        group — ตั้งแยกได้ในรายการด้านล่าง</small
+                      >
+                    </div>
+                    <div class="approval-list-head">
+                      <h3 data-i18n="settings.toolApprovalsListTitle">
+                        กฎรายเครื่องมือ
+                      </h3>
+                      <span
+                        class="hint"
+                        data-i18n="settings.toolApprovalsListHint"
+                        >ตั้งค่าแยกแต่ละเครื่องมือ</span
+                      >
+                    </div>
+                    <div
+                      class="grid approval-list"
+                      id="tool-approvals-list"
+                    ></div>
                   </div>
                 </div>
                 <div
@@ -1574,20 +1597,20 @@
                         ><span data-i18n="memory.providerLabel"
                           >โมเดลที่ใช้สรุป</span
                         ><select id="memory_provider">
-                          <option
-                            value=""
-                            data-i18n="memory.providerInherit"
-                          >
-                            ใช้ provider ที่ตั้งไว้
-                          </option>
-                          <option value="openai">
-                            OpenAI / OpenAI-compatible
-                          </option>
+                          <option value="" data-i18n="memory.providerInherit">ใช้ provider ที่ตั้งไว้</option>
+                          <option value="openai">OpenAI / OpenAI-compatible</option>
                           <option value="gemini">Google Gemini</option>
                           <option value="anthropic">Anthropic Claude</option>
-                          <option value="groq">Groq</option>
                           <option value="hf">Hugging Face</option>
                           <option value="or">OpenRouter</option>
+                          <option value="groq">Groq</option>
+                          <option value="deepseek">DeepSeek</option>
+                          <option value="xai">xAI Grok</option>
+                          <option value="mistral">Mistral AI</option>
+                          <option value="together">Together AI</option>
+                          <option value="ollama">Ollama (local)</option>
+                          <option value="lmstudio">LM Studio (local)</option>
+                          <option value="custom">Custom (OpenAI-compatible)</option>
                         </select></label
                       >
                       <label
@@ -2115,10 +2138,11 @@
                   <strong id="usage-reasoning">–</strong>
                 </div>
               </div>
+              <div class="usage-legend" id="usage-legend"></div>
               <div
                 class="usage-chart"
                 id="usage-chart"
-                role="img"
+                role="group"
                 data-i18n-aria-label="usage.chartAria"
                 aria-label="กราฟการใช้ token รายวัน"
               ></div>
@@ -2596,6 +2620,40 @@
       <span class="logs-scroll-top-icon" aria-hidden="true">↑</span>
       <span data-i18n="logs.scrollTop">เลื่อนขึ้นบน</span>
     </button>
-    <script src="{{ asset_url('index', 'index.js') }}"></script>
-  </body>
+    <div class="modal-backdrop" id="history-modal">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="history-modal-title"
+      >
+        <h3 id="history-modal-title" data-i18n="history.renameTitle">
+          เปลี่ยนชื่อประวัติ
+        </h3>
+        <p id="history-modal-text"></p>
+        <input
+          id="history-modal-input"
+          placeholder="ชื่อประวัติใหม่"
+          data-i18n-placeholder="history.renamePlaceholder"
+        />
+        <div class="modal-actions">
+          <button
+            class="modal-cancel"
+            id="history-modal-cancel"
+            type="button"
+            data-i18n="common.cancel"
+          >
+            ยกเลิก</button
+          ><button
+            id="history-modal-confirm"
+            type="button"
+            data-i18n="common.save"
+          >
+            บันทึก
+          </button>
+        </div>
+      </div>
+    </div>
+<script src="{{ asset_url('index', 'index.js') }}"></script>
+</body>
 </html>

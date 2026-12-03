@@ -148,6 +148,8 @@ const I18N = {
     "chat.typingStillWorking": "AI ยังทำงานอยู่ กรุณารออีกนิด",
     "chat.typingElapsed": "· {seconds} วิ",
     "chat.fallbackUsed": " · สำรอง: {model}",
+    "chat.modelFallbackTitle": "ตอบด้วยโมเดลสำรอง: {model}",
+    "chat.stoppedByUser": "หยุดโดยผู้ใช้",
     "chat.modelChanged": "สลับโมเดลเป็น {model}",
     "chat.newConversationTitle": "บทสนทนาใหม่",
     "chat.defaultAttachmentPrompt": "ช่วยวิเคราะห์ไฟล์แนบนี้ให้หน่อย",
@@ -233,12 +235,14 @@ const I18N = {
     "settings.group.appearanceDesc": "เลือกธีมขาวหรือดำแบบเรียบ",
     "settings.themeTitle": "ธีมของแอป",
     "settings.themeHint":
-      "แอปมีสองธีม: ขาวและดำ แบบเรียบ ไม่มีกระจกหรือพื้นหลังเบลอ",
+      "เลือกธีมขาวหรือดำแบบเรียบ หรือให้เปลี่ยนตามธีมของอุปกรณ์อัตโนมัติ ไม่มีกระจกหรือพื้นหลังเบลอ",
     "settings.themeGroupAria": "เลือกธีม",
     "settings.themeLight": "ขาว",
     "settings.themeLightDesc": "พื้นหลังสว่าง ตัวอักษรเข้ม",
     "settings.themeDark": "ดำ",
     "settings.themeDarkDesc": "พื้นหลังมืด ตัวอักษรสว่าง",
+    "settings.themeAuto": "ตามระบบ",
+    "settings.themeAutoDesc": "เปลี่ยนตามธีมของอุปกรณ์",
     "settings.languageTitle": "ภาษา",
     "settings.languageHint": "เลือกภาษาที่ใช้แสดงผลทั้งแอป",
     "settings.languageGroupAria": "เลือกภาษา",
@@ -359,6 +363,8 @@ const I18N = {
     "settings.toolPolicyAlways": "ถามทุกครั้ง",
     "settings.toolPolicyNever": "ไม่ต้องถาม",
     "settings.toolApprovalsLoadFailed": "โหลดรายการเครื่องมือไม่สำเร็จ: {error}",
+    "settings.toolApprovalsListTitle": "กฎรายเครื่องมือ",
+    "settings.toolApprovalsListHint": "ตั้งค่าแยกแต่ละเครื่องมือ",
     "settings.agentName": "ชื่อ Agent",
     "settings.agentRole": "บทบาท",
     "settings.responseLanguage": "ภาษาคำตอบ",
@@ -586,8 +592,7 @@ const I18N = {
     "settings.agentModeHint":
       "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
     "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
-    "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group — ตั้งแยกได้ในรายการด้านบน",
-    "settings.toolTimeoutPlaceholder": "ตามค่าเริ่มต้น",
+    "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
     "tool.contentLabel": "เนื้อหา:",
     "tool.settingsChangeLabel": "การตั้งค่าที่จะเปลี่ยน:",
@@ -769,6 +774,7 @@ const I18N = {
     "usage.input": "Input",
     "usage.output": "Output",
     "usage.reasoning": "Reasoning",
+    "usage.other": "อื่น ๆ",
     "usage.requests": "จำนวนครั้ง",
     "usage.requestSummary": "{count} ครั้ง",
     "usage.empty": "ยังไม่มีข้อมูลในช่วงเวลานี้",
@@ -985,6 +991,8 @@ const I18N = {
     "chat.typingStillWorking": "AI is still working — one moment",
     "chat.typingElapsed": "· {seconds}s",
     "chat.fallbackUsed": " · fallback: {model}",
+    "chat.modelFallbackTitle": "Answered by the fallback model: {model}",
+    "chat.stoppedByUser": "Stopped by user",
     "chat.modelChanged": "Model switched to {model}",
     "chat.newConversationTitle": "New conversation",
     "chat.defaultAttachmentPrompt": "Please analyze this attachment",
@@ -1072,12 +1080,14 @@ const I18N = {
     "settings.group.appearanceDesc": "Choose the plain white or black theme",
     "settings.themeTitle": "App appearance",
     "settings.themeHint":
-      "Two plain themes: white and black, with no glass or blurred backgrounds.",
+      "Pick the plain white or black theme, or follow the device theme automatically. No glass or blurred backgrounds.",
     "settings.themeGroupAria": "Choose a theme",
     "settings.themeLight": "White",
     "settings.themeLightDesc": "Light background, dark text",
     "settings.themeDark": "Black",
     "settings.themeDarkDesc": "Dark background, light text",
+    "settings.themeAuto": "System",
+    "settings.themeAutoDesc": "Follow the device theme",
     "settings.languageTitle": "Language",
     "settings.languageHint": "Choose the language used across the app",
     "settings.languageGroupAria": "Choose a language",
@@ -1200,6 +1210,8 @@ const I18N = {
     "settings.toolPolicyAlways": "Always ask",
     "settings.toolPolicyNever": "Never ask",
     "settings.toolApprovalsLoadFailed": "Could not load the tool list: {error}",
+    "settings.toolApprovalsListTitle": "Per-tool rules",
+    "settings.toolApprovalsListHint": "Set each tool separately",
     "settings.agentName": "Agent name",
     "settings.agentRole": "Role",
     "settings.responseLanguage": "Response language",
@@ -1426,8 +1438,7 @@ const I18N = {
     "settings.agentModeHint":
       "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
     "settings.agentToolTimeout": "Tool timeout (seconds)",
-    "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group — override it in the list above.",
-    "settings.toolTimeoutPlaceholder": "Default",
+    "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group.",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
     "tool.contentLabel": "Content:",
     "tool.settingsChangeLabel": "Settings to change:",
@@ -1609,6 +1620,7 @@ const I18N = {
     "usage.input": "Input",
     "usage.output": "Output",
     "usage.reasoning": "Reasoning",
+    "usage.other": "Other",
     "usage.requests": "Requests",
     "usage.requestSummary": "{count} requests",
     "usage.empty": "No usage in this period yet",
@@ -1730,24 +1742,44 @@ function t(key, vars = {}) {
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
 // control on the page reads and writes the same stored choice.
 const THEME_STORAGE_KEY = "ai-control-center-theme";
-const THEMES = ["light", "dark"];
+const THEMES = ["light", "dark", "auto"];
+function systemPrefersDark() {
+  // No media query support means the previous default (dark) is kept.
+  return !window.matchMedia || !window.matchMedia("(prefers-color-scheme: light)").matches;
+}
+function resolveTheme(value) {
+  if (value === "auto") return systemPrefersDark() ? "dark" : "light";
+  return value === "light" ? "light" : "dark";
+}
 function currentTheme() {
   return document.body.classList.contains("light-theme") ? "light" : "dark";
 }
 function applyTheme(value) {
-  const theme = THEMES.includes(value) ? value : "dark";
+  const preference = THEMES.includes(value) ? value : "dark";
+  const theme = resolveTheme(preference);
   document.body.classList.toggle("light-theme", theme === "light");
+  document.body.dataset.themePreference = preference;
   try {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    localStorage.setItem(THEME_STORAGE_KEY, preference);
   } catch (error) {
     // Private mode can refuse storage; the theme still applies to this page.
   }
   document.querySelectorAll("[data-theme-choice]").forEach((button) => {
-    const active = button.dataset.themeChoice === theme;
+    const active = button.dataset.themeChoice === preference;
     button.classList.toggle("active", active);
     button.setAttribute("aria-checked", String(active));
   });
   return theme;
+}
+// "Auto" follows the device scheme and keeps following it while the page stays
+// open; explicit choices ignore later system changes.
+if (window.matchMedia) {
+  const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const onSchemeChange = () => {
+    if (document.body.dataset.themePreference === "auto") applyTheme("auto");
+  };
+  if (schemeQuery.addEventListener) schemeQuery.addEventListener("change", onSchemeChange);
+  else if (schemeQuery.addListener) schemeQuery.addListener(onSchemeChange);
 }
 let storedTheme = "dark";
 try {
@@ -1769,6 +1801,13 @@ const PROVIDER_LABELS_WEB = {
   hf: "Hugging Face",
   or: "OpenRouter",
   groq: "Groq",
+  deepseek: "DeepSeek",
+  xai: "xAI Grok",
+  mistral: "Mistral AI",
+  together: "Together AI",
+  ollama: "Ollama (local)",
+  lmstudio: "LM Studio (local)",
+  custom: "Custom (OpenAI-compatible)",
 };
 const SLASH_COMMANDS = [
   { name: "help", usage: "/help", descKey: "slash.helpDesc" },
@@ -1807,7 +1846,28 @@ let pendingToolResult = null;
 // reads is the answer to its question rather than a new request.
 let pendingQuestionAnswer = false;
 let chatBusy = false;
+// Which send owns the busy state. A finishing turn only clears the composer
+// when it still owns it, so a newer send (or a reset session) is never undone
+// by an older request, and a turn can never leave the Stop button behind.
+let chatBusyOwner = 0;
+let sendSequence = 0;
 let chatSessionToken = 0;
+// TEMP-DIAG(busy-hang): remove this helper and every diagTurn(...) call once
+// the stuck temporary-chat turn has been found. It records the busy state at
+// each exit of a turn so a hang can be traced to the branch that left it set.
+function diagTurn(label, detail = {}) {
+  console.info("[busy-diag]", label, {
+    chatBusy,
+    chatBusyOwner,
+    chatSessionToken,
+    sendSequence,
+    conversationId,
+    temporaryChat,
+    activeAgentTurnId,
+    userStopTurnId,
+    ...detail,
+  });
+}
 let slashMatches = [];
 let slashIndex = 0;
 let keyProviders = [];
@@ -2452,6 +2512,11 @@ function invalidateChatSession() {
   historyLoadToken += 1;
   failedSend = null;
   chatBusy = false;
+  chatBusyOwner = 0;
+  // The turn belonged to the conversation that is being left: a late result
+  // must not be able to cancel it or draw its stop divider in the new one.
+  activeAgentTurnId = null;
+  userStopTurnId = null;
   removeTypingIndicator();
   updateSendState();
 }
@@ -2985,6 +3050,11 @@ function messageDisplayText(role, content) {
   return t("tool.approvalPlaceholder");
 }
 function addMessage(role, content, meta = null, messageIndex = null) {
+  // A stored stop marker draws the same divider the live cancel path shows.
+  if (role === "divider") {
+    $("messages").appendChild(userStopDivider());
+    return;
+  }
   // A reply from another model is a boundary in the conversation: mark it once
   // so a new model is never mistaken for the previous one. An approval prompt
   // is page text, not a reply, so it does not open a section of its own.
@@ -4346,7 +4416,7 @@ function refreshTitleAfterPromptEdit(
   );
   return applyGeneratedTitle(title, conversationIdForTitle, previousTitle);
 }
-async function saveConversation(sessionToken = null) {
+async function saveConversation(sessionToken = null, { skipTitle = false } = {}) {
   if (!messages.length) return null;
   if (temporaryChat) {
     // No record to write: a truthy stand-in lets the turn continue, and its
@@ -4358,10 +4428,18 @@ async function saveConversation(sessionToken = null) {
     sessionToken === null || sessionToken === chatSessionToken;
   const firstUser = messages.find((message) => message.role === "user");
   const title = firstUser?.content || t("chat.newConversationTitle");
-  // Summarising the first question costs one model call, so it runs beside
-  // the save instead of delaying the reply; the question is only the fallback.
+  // A generated title summarises the answer, so it is only asked for once the
+  // turn has produced one: a turn the user stops first never spends that call,
+  // and the question itself stays the title.
+  const hasAnswer = messages.some(
+    (message) =>
+      message.role === "assistant" && String(message.content || "").trim(),
+  );
+  const titleIsPrompt =
+    normalizeConversationTitle(conversationTitle) ===
+    normalizeConversationTitle(title);
   const generatedTitle =
-    !targetConversationId && firstUser?.content
+    !skipTitle && hasAnswer && firstUser?.content && (targetConversationId ? titleIsPrompt : true)
       ? requestGeneratedTitle(firstUser.content)
       : null;
   if (!targetConversationId) {
@@ -4417,6 +4495,12 @@ async function saveConversation(sessionToken = null) {
       persistedMessageCount + pending.length,
       messages.length,
     );
+    if (generatedTitle) {
+      // The first answer is in the record now, so the summary can name it.
+      applyGeneratedTitle(generatedTitle, targetConversationId, title).catch(
+        () => {},
+      );
+    }
     await loadHistoryList();
   }
   return result.record || { id: targetConversationId };
@@ -4462,15 +4546,18 @@ function activeContextMessages() {
     Number.isInteger(boundary) && boundary > 0
       ? Math.min(boundary, messages.length)
       : 0;
-  if (!contextCompaction?.summary || !through) return messages;
-  return [
-    {
-      role: "user",
-      content: `${CONTEXT_SUMMARY_PREFIX}\n\n${contextCompaction.summary}`,
-    },
-    { role: "assistant", content: CONTEXT_SUMMARY_ACK },
-    ...messages.slice(through),
-  ];
+  const turns = !contextCompaction?.summary || !through
+    ? messages
+    : [
+        {
+          role: "user",
+          content: `${CONTEXT_SUMMARY_PREFIX}\n\n${contextCompaction.summary}`,
+        },
+        { role: "assistant", content: CONTEXT_SUMMARY_ACK },
+        ...messages.slice(through),
+      ];
+  // Transcript dividers are page furniture; a provider never sees them.
+  return turns.filter((message) => message.role !== "divider");
 }
 function contextMeterProvider() {
   return connectionState.provider || $("provider")?.value || "openai";
@@ -4762,11 +4849,23 @@ function appendAgentToolResult(progress, event) {
   $("messages").scrollTop = $("messages").scrollHeight;
 }
 
+// The progress card is a live status line, not part of the transcript: once the
+// turn ends the answer carries the result, so the card fades out and is gone.
 function finishAgentProgress(progress, status) {
-  if (!progress) return;
+  if (!progress || progress.done) return;
   const ok = status >= 200 && status < 300;
+  progress.done = true;
   progress.title.textContent = t(ok ? "agent.finished" : "agent.stopped");
   progress.card.classList.toggle("failed", !ok);
+  progress.card.classList.add("finished", "leaving");
+  setTimeout(() => progress.card.remove(), 200);
+}
+// A failed request must not leave the working card behind either; the error
+// message below it already explains what happened.
+function discardAgentProgress(progress) {
+  if (!progress || progress.done) return;
+  progress.done = true;
+  progress.card.remove();
 }
 
 async function readAgentEventStream(response, onEvent) {
@@ -4858,6 +4957,9 @@ async function runAgentChain(payload, progress) {
 
 async function cancelActiveAgentTurn() {
   if (!activeAgentTurnId) return;
+  // Remember which turn the user stopped so its 409 becomes a chat divider
+  // instead of a generic error bubble.
+  userStopTurnId = activeAgentTurnId;
   showNotice(t("agent.cancelling"));
   try {
     await fetch("/api/agent/cancel", {
@@ -4869,6 +4971,27 @@ async function cancelActiveAgentTurn() {
     // The turn keeps running; the server simply never sees the cancel.
   }
 }
+
+// A divider in the transcript records a user-initiated stop. It is stored with
+// the conversation as a "divider" message (content names the kind) so the
+// transcript reads the same after a reload.
+const USER_STOP_DIVIDER = "user_stop";
+
+function userStopDivider() {
+  const divider = document.createElement("div");
+  divider.className = "session-divider user-stop-divider";
+  const span = document.createElement("span");
+  span.textContent = t("chat.stoppedByUser");
+  divider.appendChild(span);
+  return divider;
+}
+
+function addUserStopDivider() {
+  $("messages").appendChild(userStopDivider());
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+// The turn the user asked to stop; a 409 for this turn draws the divider.
+let userStopTurnId = null;
 
 // The send button doubles as Stop while a turn runs: one control, so the
 // composer never grows a second button that shifts the layout.
@@ -4899,6 +5022,10 @@ async function sendChatMessage(
     return;
   }
   const sessionToken = chatSessionToken;
+  userStopTurnId = null;
+  // A new turn starts from the configured model; the previous answer's fallback
+  // label no longer describes what will answer.
+  setChatModelFallback("");
   // A previous send recorded its message but could not persist it. Retry that
   // save first, reusing the recorded message_id, so this submission does not add
   // a duplicate of it.
@@ -4911,6 +5038,10 @@ async function sendChatMessage(
     if (sessionToken !== chatSessionToken) {
       // invalidateChatSession() already reset the busy state for the new
       // session; leave it (and the Send button) to the newer send.
+      diagTurn("return-failed-send-retry-session-changed", {
+        sessionToken,
+        retried: Boolean(retried),
+      });
       return;
     }
     chatBusy = false;
@@ -4946,7 +5077,10 @@ async function sendChatMessage(
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
+  const busyOwner = ++sendSequence;
+  chatBusyOwner = busyOwner;
   chatBusy = true;
+  diagTurn("turn-start", { busyOwner, sessionToken });
   // The same button is the Stop control now, so it stays enabled and switches
   // its icon/label until the turn ends.
   updateSendState();
@@ -4954,9 +5088,21 @@ async function sendChatMessage(
   // Generation of the record these messages belong to, captured before
   // the session can change.
   let targetGeneration = null;
+  // The agent card is removed in the finally block when a request throws
+  // before the turn can finish normally.
+  let agentProgress = null;
+  // Kept outside the try so the catch knows which turn was stopped.
+  let runningTurnId = null;
   try {
     const savedConversation = await saveConversation(sessionToken);
-    if (sessionToken !== chatSessionToken) return;
+    if (sessionToken !== chatSessionToken) {
+      diagTurn("return-after-initial-save-session-changed", {
+        busyOwner,
+        sessionToken,
+        saved: Boolean(savedConversation),
+      });
+      return;
+    }
     if (!savedConversation) {
       // Initial save failed: keep the user message in messages but
       // do NOT send the AI request. Record the failure so a retry
@@ -4966,6 +5112,7 @@ async function sendChatMessage(
         "assistant",
         t("chat.errorPrefix", { message: t("chat.saveWarning") }),
       );
+      diagTurn("return-initial-save-failed", { busyOwner, sessionToken });
       return;
     }
     targetConversationId = savedConversation.id;
@@ -4979,9 +5126,21 @@ async function sendChatMessage(
     // Measure the turn that was just added, then compress the older part of
     // the conversation when the active context is about to overflow.
     await refreshContextReport();
-    if (sessionToken !== chatSessionToken) return;
+    if (sessionToken !== chatSessionToken) {
+      diagTurn("return-after-context-report-session-changed", {
+        busyOwner,
+        sessionToken,
+      });
+      return;
+    }
     await maybeAutoCompactContext();
-    if (sessionToken !== chatSessionToken) return;
+    if (sessionToken !== chatSessionToken) {
+      diagTurn("return-after-compact-session-changed", {
+        busyOwner,
+        sessionToken,
+      });
+      return;
+    }
     const payload = {
       messages: activeContextMessages(),
       thinking_level: $("chat-thinking-level").value,
@@ -4992,17 +5151,18 @@ async function sendChatMessage(
     if (skills?.length) payload.skills = skills;
     const agentMode = agentModeEnabled;
     const turnId = newMessageId();
+    runningTurnId = turnId;
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
     if (agentMode) activeAgentTurnId = turnId;
     let data;
     let responseStatus;
     if (agentMode) {
-      const progress = createAgentProgressCard();
-      const result = await runAgentChain(payload, progress);
+      agentProgress = createAgentProgressCard();
+      const result = await runAgentChain(payload, agentProgress);
       responseStatus = result.status;
       data = result.data;
-      finishAgentProgress(progress, responseStatus);
+      finishAgentProgress(agentProgress, responseStatus);
     } else {
       const r = await fetch("/api/chat", {
         method: "POST",
@@ -5040,11 +5200,19 @@ async function sendChatMessage(
         assistantMessage,
         targetGeneration,
       );
+      diagTurn("return-success-session-changed", {
+        busyOwner,
+        sessionToken,
+        runningTurnId,
+      });
       return;
     }
     messages.push(assistantMessage);
     removeTypingIndicator();
     addMessage("assistant", data.answer, assistantMessage, messages.length - 1);
+    // Show the model that really answered when the primary one was retried on
+    // the configured fallback.
+    setChatModelFallback(data.fallback_used || "");
     const saved = await saveConversation(sessionToken);
     if (!saved) {
       queuePendingAppend(
@@ -5055,6 +5223,38 @@ async function sendChatMessage(
       showNotice(t("chat.saveWarning"), true);
     }
   } catch (e) {
+    // The user pressed Stop and the server confirmed the cancellation: show a
+    // divider instead of an error bubble (the turn did what was asked).
+    if (userStopTurnId && userStopTurnId === runningTurnId) {
+      userStopTurnId = null;
+      addUserStopDivider();
+      messages.push({
+        role: "divider",
+        content: USER_STOP_DIVIDER,
+        message_id: newMessageId(),
+      });
+      // A stopped first turn is still a conversation: save it (and create the
+      // record when it does not exist yet) with the question as its title, so
+      // no model call is spent naming a turn that never answered.
+      const saved = await saveConversation(sessionToken, { skipTitle: true });
+      if (!saved) {
+        if (targetConversationId) {
+          queuePendingAppend(
+            targetConversationId,
+            [messages[messages.length - 1]],
+            targetGeneration,
+          );
+        }
+        showNotice(t("chat.saveWarning"), true);
+      }
+      diagTurn("return-user-stop-divider", {
+        busyOwner,
+        sessionToken,
+        runningTurnId,
+        saved: Boolean(saved),
+      });
+      return;
+    }
     // Unexpected error after a successful save – just render the error. An
     // earlier unsaved message is retried before the next submission instead.
     const errorMessage = {
@@ -5074,6 +5274,12 @@ async function sendChatMessage(
           targetGeneration,
         );
       }
+      diagTurn("return-error-session-changed", {
+        busyOwner,
+        sessionToken,
+        runningTurnId,
+        error: String(e?.message || e),
+      });
       return;
     }
     messages.push(errorMessage);
@@ -5091,10 +5297,20 @@ async function sendChatMessage(
     }
     await refreshConnectionState();
   } finally {
-    if (sessionToken === chatSessionToken) {
+    discardAgentProgress(agentProgress);
+    diagTurn(
+      chatBusyOwner === busyOwner
+        ? "finalize-release-owned"
+        : "finalize-skip-not-owner",
+      { busyOwner, sessionToken, runningTurnId },
+    );
+    if (chatBusyOwner === busyOwner) {
+      // Only the turn that owns the composer may release it, whichever session
+      // it ran in; a newer send keeps its own busy state.
       removeTypingIndicator();
       activeAgentTurnId = null;
       chatBusy = false;
+      chatBusyOwner = 0;
       pendingSkill = null;
       updateSkillChip();
       updateSendState();
@@ -5289,6 +5505,14 @@ function renderMemoryStatus(data) {
     db: paths.database || "?",
   });
 }
+// Memory text often carries **emphasis** and `inline code` from the nightly
+// summary. Escape first, then turn just those two markers into markup so a
+// path or a stray angle bracket can never become HTML.
+function memoryTextHtml(text) {
+  return escapeHtml(text)
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>");
+}
 function renderMemoryEntries(items) {
   const list = $("memory-entries");
   if (!items.length) {
@@ -5299,13 +5523,15 @@ function renderMemoryEntries(items) {
     .map(
       (item) => `
     <div class="memory-entry">
-      <div class="memory-entry-text">${escapeHtml(item.text || "")}</div>
+      <div class="memory-entry-text">${memoryTextHtml(item.text || "")}</div>
       <div class="memory-entry-meta">
-        <span>${escapeHtml(t("memory.score"))} ${Number(item.score || 0).toFixed(2)}</span>
-        <span>${escapeHtml(item.date || "")}</span>
-        ${item.pinned ? `<span>${escapeHtml(t("memory.pinned"))}</span>` : ""}
-        <button type="button" class="memory-pin" data-memory-pin="${escapeHtml(item.id)}" data-pinned="${item.pinned ? "1" : "0"}">${escapeHtml(t(item.pinned ? "memory.unpin" : "memory.pin"))}</button>
-        <button type="button" class="danger" data-memory-id="${escapeHtml(item.id)}">${escapeHtml(t("memory.forget"))}</button>
+        <span class="memory-score">${escapeHtml(t("memory.score"))} ${Number(item.score || 0).toFixed(2)}</span>
+        <span class="memory-date">${escapeHtml(item.date || "")}</span>
+        ${item.pinned ? `<span class="memory-pinned">${escapeHtml(t("memory.pinned"))}</span>` : ""}
+        <div class="memory-entry-actions">
+          <button type="button" class="memory-pin" data-memory-pin="${escapeHtml(item.id)}" data-pinned="${item.pinned ? "1" : "0"}">${escapeHtml(t(item.pinned ? "memory.unpin" : "memory.pin"))}</button>
+          <button type="button" class="danger" data-memory-id="${escapeHtml(item.id)}">${escapeHtml(t("memory.forget"))}</button>
+        </div>
       </div>
     </div>`,
     )
@@ -5601,6 +5827,13 @@ const PROVIDER_BASE_URLS = {
   hf: "https://router.huggingface.co/v1",
   or: "https://openrouter.ai/api/v1",
   groq: "https://api.groq.com/openai/v1",
+  deepseek: "https://api.deepseek.com/v1",
+  xai: "https://api.x.ai/v1",
+  mistral: "https://api.mistral.ai/v1",
+  together: "https://api.together.xyz/v1",
+  ollama: "http://127.0.0.1:11434/v1",
+  lmstudio: "http://127.0.0.1:1234/v1",
+  custom: "",
 };
 function updateModelOptions(provider, selected = "", models = null) {
   const select = $("model_select");
@@ -5834,6 +6067,7 @@ $("model_select").addEventListener("change", () => {
 });
 $("chat-model-select").addEventListener("change", (event) => {
   currentChatSelected = event.target.value;
+  setChatModelFallback("");
   event.target.title = event.target.value
     ? `${t("chat.modelTitle")}: ${event.target.value}`
     : t("chat.modelTitle");
@@ -5846,10 +6080,20 @@ $("context-meter").addEventListener("click", async () => {
 // The composer shows one button that opens a menu holding the model list and
 // the thinking level, instead of two side-by-side selects. The native selects
 // stay in the page (hidden) as the source of truth the rest of the app reads.
+// When a turn had to retry on the fallback model, the composer shows the model
+// that actually answered until the user picks one again.
+let chatModelFallbackLabel = "";
 function chatModelDisplayName() {
+  if (chatModelFallbackLabel) return chatModelFallbackLabel;
   const select = $("chat-model-select");
   const option = select.options[select.selectedIndex];
   return (option?.textContent || select.value || t("model.none")).trim();
+}
+function setChatModelFallback(name) {
+  const next = String(name || "").trim();
+  if (next === chatModelFallbackLabel) return;
+  chatModelFallbackLabel = next;
+  updateChatModelButton();
 }
 function chatThinkingDisplayName() {
   const select = $("chat-thinking-level");
@@ -5861,7 +6105,11 @@ function updateChatModelButton() {
   if (!button) return;
   const name = chatModelDisplayName();
   button.disabled = $("chat-model-select").disabled;
-  button.title = `${t("chat.modelTitle")}: ${name}`;
+  const usingFallback = Boolean(chatModelFallbackLabel);
+  button.classList.toggle("fallback", usingFallback);
+  button.title = usingFallback
+    ? t("chat.modelFallbackTitle", { model: name })
+    : `${t("chat.modelTitle")}: ${name}`;
   $("chat-model-button-label").textContent = name;
   $("chat-thinking-current").textContent = chatThinkingDisplayName();
 }
@@ -5909,6 +6157,7 @@ function rebuildChatModelMenu() {
   updateChatModelButton();
 }
 function chooseChatModel(value) {
+  setChatModelFallback("");
   const select = $("chat-model-select");
   if (select.value !== value) {
     select.value = value;
@@ -6564,10 +6813,7 @@ async function deleteCustomApiKey(name) {
   }
 }
 function updateApiKeyHint(provider) {
-  const label =
-    { openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" }[
-      provider
-    ] || provider;
+  const label = PROVIDER_LABELS_WEB[provider] || provider;
   const has = keyProviders.includes(provider);
   $("api_key").placeholder = has
     ? t("apiKey.hasPlaceholder", { provider: label })
@@ -6610,12 +6856,11 @@ async function loadSettings() {
   if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
   if ($("agent_tool_timeout"))
     $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
-  toolTimeouts = { ...(s.agent_tool_timeouts || {}) };
   // The rows come from the registry-backed endpoint, so a newly registered tool
   // appears here without a second list to maintain; a failed fetch only costs
   // this card, not the rest of the form.
   try {
-    await renderToolApprovalPolicies(s.tool_approval_policies, toolTimeouts);
+    await renderToolApprovalPolicies(s.tool_approval_policies);
   } catch (error) {
     showNotice(
       t("settings.toolApprovalsLoadFailed", { error: error.message }),
@@ -6645,10 +6890,14 @@ async function loadSettings() {
   customApiKeys = Array.isArray(s.custom_api_keys) ? s.custom_api_keys : [];
   renderCustomApiKeys();
   $("provider").value = s.provider ?? "openai";
+  // A custom provider has no default endpoint: leave the field empty so the
+  // user fills in its Base URL instead of silently showing the OpenAI host.
   $("base_url").value =
     s.base_url ||
-    PROVIDER_BASE_URLS[s.provider ?? "openai"] ||
-    PROVIDER_BASE_URLS.openai;
+    (s.provider === "custom"
+      ? ""
+      : PROVIDER_BASE_URLS[s.provider ?? "openai"] ||
+        PROVIDER_BASE_URLS.openai);
   activeProvider = $("provider").value;
   const loadedBase = $("base_url").value.trim().replace(/\/+$/, "");
   // A masked Base URL still carries credentials on the server; remembering it
@@ -6802,36 +7051,239 @@ function usageShortDate(date) {
   );
 }
 
+// The chart legend doubles as the tooltip key: one colour, one label.
+const USAGE_LEGEND = [
+  ["usage.input", "usage-swatch-input"],
+  ["usage.output", "usage-swatch-output"],
+  ["usage.reasoning", "usage-swatch-reasoning"],
+];
+
+function renderUsageLegend(includeOther = false) {
+  const legend = $("usage-legend");
+  if (!legend) return;
+  legend.innerHTML = "";
+  // The grey slice only exists when a provider counted tokens the three named
+  // kinds do not explain, so the legend follows the data.
+  const items = includeOther
+    ? [...USAGE_LEGEND, ["usage.other", "usage-swatch-total"]]
+    : USAGE_LEGEND;
+  items.forEach(([key, swatch]) => {
+    const item = document.createElement("span");
+    item.className = "usage-legend-item";
+    const dot = document.createElement("i");
+    dot.className = `usage-swatch ${swatch}`;
+    const label = document.createElement("span");
+    label.textContent = t(key);
+    item.append(dot, label);
+    legend.appendChild(item);
+  });
+}
+
+function usageSegmentValues(day) {
+  const input = Math.max(0, Number(day.input_tokens) || 0);
+  const output = Math.max(0, Number(day.output_tokens) || 0);
+  const reasoning = Math.max(0, Number(day.reasoning_tokens) || 0);
+  const total = Math.max(0, Number(day.total_tokens) || 0);
+  // Some providers already count reasoning inside their output tokens, so the
+  // violet part is carved out of the green one instead of being added again.
+  const insideOutput = Math.min(
+    Math.max(0, Number(day.reasoning_in_output_tokens) || 0),
+    output,
+  );
+  const counted = input + output + reasoning - insideOutput;
+  // The bar is as tall as the token count the provider reported: scale the
+  // parts down when they add up to more, and leave the remainder grey when the
+  // provider counted tokens the three fields do not explain.
+  const scale = total > 0 && counted > total ? total / counted : 1;
+  return {
+    input: input * scale,
+    output: (output - insideOutput) * scale,
+    reasoning: reasoning * scale,
+    other: total > counted ? total - counted : 0,
+    base: total || counted,
+  };
+}
+
+// One shared tooltip: the bars are a few pixels wide, and the chart scrolls, so
+// a fixed layer above the page is the only place a bubble is not clipped.
+let usageTooltipEl = null;
+
+function usageTooltip() {
+  if (usageTooltipEl && usageTooltipEl.isConnected) return usageTooltipEl;
+  usageTooltipEl = document.createElement("div");
+  usageTooltipEl.className = "usage-tooltip";
+  usageTooltipEl.setAttribute("role", "tooltip");
+  document.body.appendChild(usageTooltipEl);
+  // A scroll would leave the bubble pointing at the wrong bar.
+  document.addEventListener("scroll", hideUsageTooltip, true);
+  return usageTooltipEl;
+}
+
+function hideUsageTooltip() {
+  if (usageTooltipEl) usageTooltipEl.classList.remove("show");
+}
+
+function usageTooltipRow(name, value, swatch) {
+  const row = document.createElement("div");
+  row.className = "usage-tooltip-row";
+  const label = document.createElement("span");
+  if (swatch) {
+    const dot = document.createElement("i");
+    dot.className = `usage-swatch ${swatch}`;
+    label.appendChild(dot);
+  }
+  label.appendChild(document.createTextNode(name));
+  const amount = document.createElement("b");
+  amount.textContent = formatTokenCount(value);
+  row.append(label, amount);
+  return row;
+}
+
+function showUsageTooltip(day, anchor) {
+  const tip = usageTooltip();
+  tip.textContent = "";
+  const title = document.createElement("strong");
+  title.className = "usage-tooltip-title";
+  title.textContent = t("usage.dayLabel", {
+    date: day.label,
+    tokens: formatTokenCount(day.total_tokens),
+  });
+  tip.appendChild(title);
+  tip.appendChild(
+    usageTooltipRow(t("usage.input"), day.input_tokens, "usage-swatch-input"),
+  );
+  tip.appendChild(
+    usageTooltipRow(
+      t("usage.output"),
+      day.output_tokens,
+      "usage-swatch-output",
+    ),
+  );
+  tip.appendChild(
+    usageTooltipRow(
+      t("usage.reasoning"),
+      day.reasoning_tokens,
+      "usage-swatch-reasoning",
+    ),
+  );
+  tip.appendChild(usageTooltipRow(t("usage.requests"), day.requests));
+  tip.classList.add("show");
+  const rect = anchor.getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  const left = Math.max(
+    8,
+    Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8),
+  );
+  const above = rect.top - height - 10;
+  const top = above < 8 ? rect.bottom + 10 : above;
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+function usageHourLabel(hour) {
+  const start = String(hour).padStart(2, "0");
+  const end = String(hour + 1).padStart(2, "0");
+  return `${start}:00–${end}:00`;
+}
+
+// A one-day window is read hour by hour: one bar per day would collapse the
+// whole window into a single column.
+function usageChartBuckets(report) {
+  const hours =
+    report && Number(report.days) === 1 && Array.isArray(report.by_hour)
+      ? report.by_hour
+      : null;
+  if (hours && hours.length) {
+    return {
+      hourly: true,
+      rows: hours.map((row) => ({
+        ...row,
+        label: usageHourLabel(row.hour),
+        tick: String(row.hour).padStart(2, "0"),
+      })),
+    };
+  }
+  const days = report && Array.isArray(report.by_day) ? report.by_day : [];
+  return {
+    hourly: false,
+    rows: days.map((row) => ({
+      ...row,
+      label: usageShortDate(row.date),
+      tick: usageShortDate(row.date),
+    })),
+  };
+}
+
 function renderUsageChart(report) {
   const chart = $("usage-chart");
   if (!chart) return;
   chart.innerHTML = "";
-  const days = report && Array.isArray(report.by_day) ? report.by_day : [];
-  if (!days.length) return;
-  const max = Math.max(1, ...days.map((day) => Number(day.total_tokens) || 0));
-  const showEvery = days.length <= 14 ? 1 : 5;
-  days.forEach((day, index) => {
-    const value = Number(day.total_tokens) || 0;
+  hideUsageTooltip();
+  renderUsageLegend();
+  const { hourly, rows } = usageChartBuckets(report);
+  if (!rows.length) return;
+  chart.onscroll = hideUsageTooltip;
+  const series = rows.map(usageSegmentValues);
+  if (series.some((values) => values.other > 0)) renderUsageLegend(true);
+  const max = Math.max(
+    1,
+    ...rows.map(
+      (row, index) => series[index].base || Number(row.total_tokens) || 0,
+    ),
+  );
+  // Hourly bars label every third hour so 24 columns stay readable.
+  const showEvery = hourly ? 3 : rows.length <= 14 ? 1 : 5;
+  rows.forEach((row, index) => {
+    const values = series[index];
+    const total = Number(row.total_tokens) || 0;
+    const height = values.base || total;
     const column = document.createElement("div");
     column.className = "usage-bar";
-    const fill = document.createElement("div");
-    fill.className = "usage-bar-fill";
-    fill.style.height = value ? `${Math.max(3, (value / max) * 100)}%` : "0";
+    column.tabIndex = 0;
+    column.setAttribute(
+      "aria-label",
+      t("usage.dayLabel", {
+        date: row.label,
+        tokens: formatTokenCount(total),
+      }),
+    );
+    const stack = document.createElement("div");
+    stack.className = "usage-bar-stack";
+    stack.style.height = height ? `${Math.max(3, (height / max) * 100)}%` : "0";
+    const segments = values.base
+      ? [
+          ["usage-swatch-input", values.input],
+          ["usage-swatch-output", values.output],
+          ["usage-swatch-reasoning", values.reasoning],
+          ["usage-swatch-total", values.other],
+        ]
+      : [["usage-swatch-total", 1]];
+    for (const [swatch, value] of segments) {
+      if (value <= 0) continue;
+      const segment = document.createElement("i");
+      segment.className = `usage-seg ${swatch}`;
+      segment.style.flexGrow = String(value);
+      stack.appendChild(segment);
+    }
     const label = document.createElement("span");
     label.className = "usage-bar-date";
-    label.textContent = usageShortDate(day.date);
-    const showLabel =
-      showEvery === 1 ||
-      index === 0 ||
-      index === days.length - 1 ||
-      index % showEvery === 0;
+    label.textContent = row.tick;
+    const showLabel = hourly
+      ? index % showEvery === 0
+      : showEvery === 1 ||
+        index === 0 ||
+        index === rows.length - 1 ||
+        index % showEvery === 0;
     label.hidden = !showLabel;
-    column.appendChild(fill);
+    column.appendChild(stack);
     column.appendChild(label);
-    column.title = t("usage.dayLabel", {
-      date: day.date,
-      tokens: formatTokenCount(value),
-    });
+    column.addEventListener("pointerenter", () =>
+      showUsageTooltip(row, column),
+    );
+    column.addEventListener("focus", () => showUsageTooltip(row, column));
+    column.addEventListener("pointerleave", hideUsageTooltip);
+    column.addEventListener("blur", hideUsageTooltip);
     chart.appendChild(column);
   });
 }
@@ -6999,7 +7451,6 @@ setUsageRangeButtons();
 // Tool approval policies: the Settings page is the only place a user can set
 // them, because the agent itself is not allowed to change its own gates.
 let toolDefinitions = [];
-let toolTimeouts = {};
 
 async function renderToolApprovalPolicies(policies) {
   const list = $("tool-approvals-list");
@@ -7036,37 +7487,11 @@ async function renderToolApprovalPolicies(policies) {
     });
     const saved = (policies || {})[tool.name];
     select.value = saved === "always" || saved === "never" ? saved : "default";
-    // Only run_command has a deadline that can actually kill work, so it is the
-    // only row that offers a per-tool override.
-    if (tool.name === "run_command") {
-      const timeout = document.createElement("input");
-      timeout.type = "number";
-      timeout.min = "5";
-      timeout.max = "600";
-      timeout.step = "5";
-      timeout.dataset.toolTimeout = tool.name;
-      timeout.placeholder = t("settings.toolTimeoutPlaceholder");
-      timeout.title = t("settings.agentToolTimeout");
-      timeout.value = toolTimeouts[tool.name] ?? "";
-      label.append(caption, select, timeout);
-    } else {
-      label.append(caption, select);
-    }
+    // One row per tool: name and policy. The deadline is set once for every
+    // tool by the field above, so the list stays even and easy to scan.
+    label.append(caption, select);
     list.appendChild(label);
   });
-}
-
-function collectToolTimeouts() {
-  const timeouts = {};
-  $("tool-approvals-list")
-    .querySelectorAll("input[data-tool-timeout]")
-    .forEach((input) => {
-      const value = Number(input.value);
-      if (Number.isFinite(value) && value > 0) {
-        timeouts[input.dataset.toolTimeout] = Math.round(value);
-      }
-    });
-  return timeouts;
 }
 
 function collectToolApprovalPolicies() {
@@ -7117,8 +7542,10 @@ function collectSettingsBody() {
     machine_access: $("machine_access").checked,
     tool_approval_policies: collectToolApprovalPolicies(),
     agent_mode: $("agent_mode").checked,
+    // The per-tool deadlines are not editable from the page any more, so the
+    // key is left out of the payload: saving settings keeps whatever the server
+    // already has instead of overwriting it with an empty map.
     agent_tool_timeout: numberValue("agent_tool_timeout", 120),
-    agent_tool_timeouts: collectToolTimeouts(),
     update: {
       auto_check: $("update_auto_check").checked,
       idle_minutes: numberValue("update_idle_minutes", 30),
