@@ -42,17 +42,26 @@ def run(monkeypatch):
         return answer, {"total_tokens": 1}
 
     def fake_run_local_tool(name, arguments, approved=False):
-        state["tools"].append({"name": name, "arguments": arguments, "approved": approved})
+        state["tools"].append(
+            {"name": name, "arguments": arguments, "approved": approved}
+        )
         return {"tool": name, "returncode": 0, "stdout": "ok"}
 
-    monkeypatch.setattr(scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"})
+    monkeypatch.setattr(
+        scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"}
+    )
     monkeypatch.setattr(scheduler, "call_provider", fake_call_provider)
     monkeypatch.setattr(
         scheduler,
         "load_history_record",
-        lambda conversation_id: {"title": "⏰ Weather_MSU", "messages": state["history"]},
+        lambda conversation_id: {
+            "title": "⏰ Weather_MSU",
+            "messages": state["history"],
+        },
     )
-    monkeypatch.setattr(scheduler, "save_history", lambda record: state["saved"].append(record))
+    monkeypatch.setattr(
+        scheduler, "save_history", lambda record: state["saved"].append(record)
+    )
     monkeypatch.setattr(
         scheduler,
         "send_discord_schedule_result",
@@ -147,7 +156,9 @@ def test_the_time_note_carries_the_machine_offset():
         datetime(2026, 11, 25, 19, 26, 9, tzinfo=timezone(timedelta(hours=7)))
     )
 
-    assert note.startswith("Current local time on this machine: 2026-11-25T19:26:09+07:00")
+    assert note.startswith(
+        "Current local time on this machine: 2026-11-25T19:26:09+07:00"
+    )
     assert "never guess" in note
 
 
@@ -162,7 +173,9 @@ def test_the_system_prompt_tells_the_model_the_machine_time(run):
     moment = datetime.fromisoformat(match.group(1))
     assert moment.utcoffset() is not None
     # The time note must stay before the tool rules, which work best last.
-    assert system_prompt.index("Current local time") < system_prompt.index("<tool_call>")
+    assert system_prompt.index("Current local time") < system_prompt.index(
+        "<tool_call>"
+    )
 
 
 def test_a_tool_error_names_the_job_in_the_log(run, monkeypatch):
@@ -184,7 +197,9 @@ def test_a_tool_error_names_the_job_in_the_log(run, monkeypatch):
 
     scheduler.execute_schedule(dict(JOB))
 
-    failure = next(details for event, details in events if event == "schedule.tool_error")
+    failure = next(
+        details for event, details in events if event == "schedule.tool_error"
+    )
     assert failure["job"] == JOB["id"]
     assert failure["name"] == JOB["name"]
     assert failure["tool"] == "read_file"
@@ -211,7 +226,9 @@ def test_an_unreadable_tool_call_names_the_job_in_the_log(run, monkeypatch):
 
 
 def test_a_tool_call_that_never_resolves_marks_the_job_failed(run):
-    marker = '<tool_call>{"name":"run_command","arguments":{"command":"true"}}</tool_call>'
+    marker = (
+        '<tool_call>{"name":"run_command","arguments":{"command":"true"}}</tool_call>'
+    )
     run["answers"] = [marker] * (scheduler.SCHEDULE_TOOL_ROUNDS + 1)
 
     scheduler.execute_schedule(dict(JOB))

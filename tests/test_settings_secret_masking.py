@@ -37,17 +37,29 @@ def settings_app(monkeypatch):
 
     for module in (index_routes, shared_routes):
         monkeypatch.setattr(module, "load_settings", fresh)
-    monkeypatch.setattr(index_routes, "get_api_key", lambda provider, settings=None: "k")
-    monkeypatch.setattr(index_routes, "key_is_configured", lambda provider, settings=None: True)
-    monkeypatch.setattr(index_routes, "stored_custom_api_keys", lambda settings=None: {})
+    monkeypatch.setattr(
+        index_routes, "get_api_key", lambda provider, settings=None: "k"
+    )
+    monkeypatch.setattr(
+        index_routes, "key_is_configured", lambda provider, settings=None: True
+    )
+    monkeypatch.setattr(
+        index_routes, "stored_custom_api_keys", lambda settings=None: {}
+    )
     monkeypatch.setattr(index_routes, "get_discord_token", lambda settings=None: "")
     monkeypatch.setattr(index_routes, "discord_status", lambda: {})
     monkeypatch.setattr(index_routes, "list_skills", lambda: [])
-    monkeypatch.setattr(index_routes, "apply_settings_update", shared_routes.apply_settings_update)
+    monkeypatch.setattr(
+        index_routes, "apply_settings_update", shared_routes.apply_settings_update
+    )
     # The skills filter moved into the shared settings write path.
     monkeypatch.setattr(settings_update_module, "list_skills", lambda: [])
-    monkeypatch.setattr(shared_routes, "save_settings", lambda value: saved.update(value))
-    monkeypatch.setattr(shared_routes, "key_is_configured", lambda provider, settings=None: True)
+    monkeypatch.setattr(
+        shared_routes, "save_settings", lambda value: saved.update(value)
+    )
+    monkeypatch.setattr(
+        shared_routes, "key_is_configured", lambda provider, settings=None: True
+    )
     monkeypatch.setattr(shared_routes, "start_discord_bot", lambda: None)
     monkeypatch.setattr(shared_routes, "stop_discord_bot", lambda: None)
 
@@ -115,6 +127,9 @@ def test_memory_status_keeps_a_url_without_credentials(settings_app, monkeypatch
 
 def test_mask_url_credentials_keeps_the_host():
     assert mask_url_credentials(CHAT_URL) == "https://chat:••••••••@llm.example/v1"
-    assert mask_url_credentials("https://token@host.example/v1") == "https://••••••••@host.example/v1"
+    assert (
+        mask_url_credentials("https://token@host.example/v1")
+        == "https://••••••••@host.example/v1"
+    )
     assert mask_url_credentials("https://host.example/v1") == "https://host.example/v1"
     assert mask_url_credentials("") == ""

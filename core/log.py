@@ -19,7 +19,9 @@ from core.redaction import redact_secrets
 
 # The in-memory log is a rolling window: a server that runs for weeks on Termux
 # must not keep every event in RAM, so only the newest entries are retained.
-APP_LOGS: deque[dict[str, Any]] = deque(maxlen=env_int("AI_WEB_LOG_MAX_ENTRIES", 1000, 50))
+APP_LOGS: deque[dict[str, Any]] = deque(
+    maxlen=env_int("AI_WEB_LOG_MAX_ENTRIES", 1000, 50)
+)
 APP_LOG_LOCK = threading.Lock()
 LOGGER = logging.getLogger("ai-web")
 # The persistent file is trimmed by age so a long-running server does not grow
@@ -97,7 +99,10 @@ def load_persisted_logs() -> None:
 
 def log_event(event: str, message: str, **details: Any) -> None:
     """Append a UI-readable diagnostic record without storing secrets."""
-    if LOG_RETENTION_DAYS > 0 and time.monotonic() - _last_prune_at >= LOG_PRUNE_INTERVAL_SECONDS:
+    if (
+        LOG_RETENTION_DAYS > 0
+        and time.monotonic() - _last_prune_at >= LOG_PRUNE_INTERVAL_SECONDS
+    ):
         prune_old_logs()
     safe_details = {}
     for key, value in details.items():

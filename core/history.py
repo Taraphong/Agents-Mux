@@ -29,7 +29,9 @@ def find_history_file(conversation_id: str) -> Path | None:
     relative path under ``history/history``. The newest copy holds the latest
     writes, so pick that one instead of relying on directory order.
     """
-    if not isinstance(conversation_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", conversation_id):
+    if not isinstance(conversation_id, str) or not re.fullmatch(
+        r"[a-f0-9-]{36}", conversation_id
+    ):
         return None
     matches = list(HISTORY_ROOT.rglob(f"*_{conversation_id}.json"))
     if len(matches) <= 1:
@@ -66,7 +68,9 @@ def history_mutation_lock():
         except OSError as exc:
             # Without the cross-process lock a mutation could race another
             # writer, so fail the request instead of proceeding unlocked.
-            log_event("history.error", "Could not open the history lock file", error=str(exc))
+            log_event(
+                "history.error", "Could not open the history lock file", error=str(exc)
+            )
             raise
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -99,7 +103,9 @@ def history_record_path(path: Path) -> Path:
     would write ``history/history/<date>/<file>.json`` and leave every read
     looking at a stale copy.
     """
-    return normalized_path_under(os.path.abspath(str(path)), HISTORY_ROOT, "Invalid history path")
+    return normalized_path_under(
+        os.path.abspath(str(path)), HISTORY_ROOT, "Invalid history path"
+    )
 
 
 def _write_history_record(path: Path, record: dict[str, Any]) -> None:
@@ -112,7 +118,9 @@ def _write_history_record(path: Path, record: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        temp_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp_path.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         os.replace(temp_path, path)
     finally:
         if temp_path.exists():
@@ -122,7 +130,9 @@ def _write_history_record(path: Path, record: dict[str, Any]) -> None:
 def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:
     """Create or replace a history record while HISTORY_LOCK is held."""
     conversation_id = payload.get("id") or ""
-    if not isinstance(conversation_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", conversation_id):
+    if not isinstance(conversation_id, str) or not re.fullmatch(
+        r"[a-f0-9-]{36}", conversation_id
+    ):
         conversation_id = str(uuid.uuid4())
     now = datetime.now().astimezone()
     existing = find_history_file(conversation_id)
@@ -135,11 +145,21 @@ def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:
             existing_record = {}
     if existing_record.get("locked"):
         # The lock must protect the stored messages too, not only rename/delete.
-        raise HistoryLocked("This conversation is locked; unlock it before saving over it")
+        raise HistoryLocked(
+            "This conversation is locked; unlock it before saving over it"
+        )
     messages = list(payload.get("messages") or [])
-    existing_messages = existing_record.get("messages") if isinstance(existing_record.get("messages"), list) else []
+    existing_messages = (
+        existing_record.get("messages")
+        if isinstance(existing_record.get("messages"), list)
+        else []
+    )
     base_count = payload.get("base_message_count")
-    if isinstance(base_count, int) and not isinstance(base_count, bool) and 0 <= base_count <= len(existing_messages):
+    if (
+        isinstance(base_count, int)
+        and not isinstance(base_count, bool)
+        and 0 <= base_count <= len(existing_messages)
+    ):
         # The caller built its snapshot from the first base_count messages. Keep any
         # messages appended or saved after that snapshot instead of overwriting them.
         if len(messages) <= len(existing_messages) and all(
@@ -154,7 +174,9 @@ def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(message, dict) and message.get("message_id")
             }
             for message in existing_messages[base_count:]:
-                message_id = message.get("message_id") if isinstance(message, dict) else None
+                message_id = (
+                    message.get("message_id") if isinstance(message, dict) else None
+                )
                 if message_id and message_id in known_ids:
                     continue
                 if message in messages:
@@ -174,11 +196,18 @@ def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:
         # Preserve the existing generation so appends that were started against
         # the old record still validate against it.
         record_generation = existing_record.get("generation")
-    path = existing or HISTORY_ROOT / now.strftime("%Y-%m-%d") / f"{now.strftime('%H-%M-%S')}_{conversation_id}.json"
+    path = (
+        existing
+        or HISTORY_ROOT
+        / now.strftime("%Y-%m-%d")
+        / f"{now.strftime('%H-%M-%S')}_{conversation_id}.json"
+    )
     path = history_record_path(path)
     raw_title = payload.get("title")
     existing_title = (
-        existing_record.get("title") if isinstance(existing_record.get("title"), str) else ""
+        existing_record.get("title")
+        if isinstance(existing_record.get("title"), str)
+        else ""
     )
     title = (
         raw_title.strip()[:100]
@@ -199,7 +228,11 @@ def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-def append_history_messages(conversation_id: str, new_messages: list[dict[str, Any]], generation: str | None = None) -> dict[str, Any] | None:
+def append_history_messages(
+    conversation_id: str,
+    new_messages: list[dict[str, Any]],
+    generation: str | None = None,
+) -> dict[str, Any] | None:
     """Append messages to an existing conversation, or return None if it is gone.
 
     The read-modify-write happens under HISTORY_LOCK, so an append can never
@@ -208,7 +241,9 @@ def append_history_messages(conversation_id: str, new_messages: list[dict[str, A
     must match the generation stored in the record; otherwise HistoryConflict
     is raised so the caller can retry or stop instead of appending to stale data.
     """
-    if not isinstance(conversation_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", conversation_id):
+    if not isinstance(conversation_id, str) or not re.fullmatch(
+        r"[a-f0-9-]{36}", conversation_id
+    ):
         return None
     with HISTORY_LOCK:
         path = find_history_file(conversation_id)
@@ -229,7 +264,9 @@ def append_history_messages(conversation_id: str, new_messages: list[dict[str, A
             raise HistoryConflict(
                 f"Record generation {record_generation!r} does not match append generation {generation!r}"
             )
-        record_messages = record.get("messages") if isinstance(record.get("messages"), list) else []
+        record_messages = (
+            record.get("messages") if isinstance(record.get("messages"), list) else []
+        )
         known_ids = {
             message.get("message_id")
             for message in record_messages
@@ -248,19 +285,24 @@ def append_history_messages(conversation_id: str, new_messages: list[dict[str, A
             added = True
         if added:
             record["messages"] = record_messages
-            record["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            record["updated_at"] = (
+                datetime.now().astimezone().isoformat(timespec="seconds")
+            )
             _write_history_record(path, record)
         return record
 
 
-def save_discord_turn(conversation_id: str, title: str, context_messages: list[dict[str, Any]]) -> None:
+def save_discord_turn(
+    conversation_id: str, title: str, context_messages: list[dict[str, Any]]
+) -> None:
     """Persist only the newest Discord exchange so earlier history survives.
 
     The Discord context is a bounded deque, so saving the whole deque would
     truncate the conversation record on every reply.
     """
     turn = [
-        message for message in context_messages[-2:]
+        message
+        for message in context_messages[-2:]
         if isinstance(message, dict) and message.get("role") in {"user", "assistant"}
     ]
     if not turn:
@@ -270,9 +312,15 @@ def save_discord_turn(conversation_id: str, title: str, context_messages: list[d
             append_history_messages(conversation_id, turn)
         except HistoryLocked:
             # A locked conversation must not be written by an automated turn.
-            log_event("discord.locked", "Skipped a turn for a locked conversation", conversation=conversation_id)
+            log_event(
+                "discord.locked",
+                "Skipped a turn for a locked conversation",
+                conversation=conversation_id,
+            )
         return
-    save_history({"id": conversation_id, "title": title, "messages": list(context_messages)})
+    save_history(
+        {"id": conversation_id, "title": title, "messages": list(context_messages)}
+    )
 
 
 def load_history_record(conversation_id: str) -> dict[str, Any]:
@@ -306,10 +354,15 @@ def find_schedule_conversation_id(job_id: str) -> str:
             continue
         if not isinstance(record, dict) or not isinstance(record.get("messages"), list):
             continue
-        if not any(isinstance(message, dict) and message.get("schedule_id") == job_id for message in record["messages"]):
+        if not any(
+            isinstance(message, dict) and message.get("schedule_id") == job_id
+            for message in record["messages"]
+        ):
             continue
         conversation_id = record.get("id")
-        if not isinstance(conversation_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", conversation_id):
+        if not isinstance(conversation_id, str) or not re.fullmatch(
+            r"[a-f0-9-]{36}", conversation_id
+        ):
             continue
         updated_at = str(record.get("updated_at") or "")
         if best is None or updated_at > best[1]:

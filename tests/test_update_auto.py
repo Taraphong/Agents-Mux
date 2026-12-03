@@ -24,18 +24,27 @@ def test_normalize_update_settings_clamps_values():
         "auto_check": False,
         "idle_minutes": 5,
     }
-    assert normalize_update_settings({"auto_check": 0, "idle_minutes": 99999})["idle_minutes"] == 1440
+    assert (
+        normalize_update_settings({"auto_check": 0, "idle_minutes": 99999})[
+            "idle_minutes"
+        ]
+        == 1440
+    )
     assert normalize_update_settings({"idle_minutes": "bad"})["idle_minutes"] == 30
 
 
 def test_update_check_state_reports_a_new_version(tmp_path, monkeypatch):
-    tail = _write_log(tmp_path, monkeypatch, [
-        "📦 Source: owner/repo@main",
-        "   → core/ (4 file(s) changed)",
-        "UPDATE_CHANGED=4",
-        "🆕 4 file(s) differ from owner/repo@main",
-        "🔍 Dry run finished — no files were written",
-    ])
+    tail = _write_log(
+        tmp_path,
+        monkeypatch,
+        [
+            "📦 Source: owner/repo@main",
+            "   → core/ (4 file(s) changed)",
+            "UPDATE_CHANGED=4",
+            "🆕 4 file(s) differ from owner/repo@main",
+            "🔍 Dry run finished — no files were written",
+        ],
+    )
     snapshot = {
         "running": False,
         "job": {"mode": "check", "finished_at": "2026-01-01 10:00:00", "ok": True},
@@ -46,11 +55,15 @@ def test_update_check_state_reports_a_new_version(tmp_path, monkeypatch):
 
 
 def test_update_check_state_reports_up_to_date(tmp_path, monkeypatch):
-    tail = _write_log(tmp_path, monkeypatch, [
-        "   = core/ (unchanged)",
-        "UPDATE_CHANGED=0",
-        "✅ Already up to date (owner/repo@main)",
-    ])
+    tail = _write_log(
+        tmp_path,
+        monkeypatch,
+        [
+            "   = core/ (unchanged)",
+            "UPDATE_CHANGED=0",
+            "✅ Already up to date (owner/repo@main)",
+        ],
+    )
     snapshot = {
         "running": False,
         "job": {"mode": "check", "finished_at": "2026-01-01 10:00:00", "ok": True},
@@ -71,16 +84,22 @@ def test_update_check_state_ignores_an_apply_run(tmp_path, monkeypatch):
 
 def test_update_log_succeeded_accepts_a_check_that_found_changes(tmp_path, monkeypatch):
     # A check with new files ends with the dry-run line and never prints ✅.
-    tail = _write_log(tmp_path, monkeypatch, [
-        "UPDATE_CHANGED=2",
-        "🆕 2 file(s) differ from owner/repo@main",
-        "🔍 Dry run finished — no files were written",
-    ])
+    tail = _write_log(
+        tmp_path,
+        monkeypatch,
+        [
+            "UPDATE_CHANGED=2",
+            "🆕 2 file(s) differ from owner/repo@main",
+            "🔍 Dry run finished — no files were written",
+        ],
+    )
     assert update_job.update_log_succeeded(tail) is True
 
 
 def test_update_log_succeeded_reports_a_failure(tmp_path, monkeypatch):
-    tail = _write_log(tmp_path, monkeypatch, ["❌ Download failed: https://example.invalid"])
+    tail = _write_log(
+        tmp_path, monkeypatch, ["❌ Download failed: https://example.invalid"]
+    )
     assert update_job.update_log_succeeded(tail) is False
 
 
@@ -95,28 +114,48 @@ def test_updater_ships_every_top_level_app_module():
 
 def test_maybe_run_auto_check_waits_for_idle(monkeypatch):
     calls = []
-    monkeypatch.setattr(update_job, "update_auto_settings", lambda: {"auto_check": True, "idle_minutes": 30})
+    monkeypatch.setattr(
+        update_job,
+        "update_auto_settings",
+        lambda: {"auto_check": True, "idle_minutes": 30},
+    )
     monkeypatch.setattr(update_job, "update_idle_seconds", lambda: 60)
-    monkeypatch.setattr(update_job, "update_job_snapshot", lambda: {"running": False, "job": {}})
-    monkeypatch.setattr(update_job, "start_update_job", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        update_job, "update_job_snapshot", lambda: {"running": False, "job": {}}
+    )
+    monkeypatch.setattr(
+        update_job, "start_update_job", lambda *args, **kwargs: calls.append(args)
+    )
     assert update_job.maybe_run_auto_check() is False
     assert calls == []
 
 
 def test_maybe_run_auto_check_respects_the_switch(monkeypatch):
     calls = []
-    monkeypatch.setattr(update_job, "update_auto_settings", lambda: {"auto_check": False, "idle_minutes": 30})
+    monkeypatch.setattr(
+        update_job,
+        "update_auto_settings",
+        lambda: {"auto_check": False, "idle_minutes": 30},
+    )
     monkeypatch.setattr(update_job, "update_idle_seconds", lambda: 999999)
-    monkeypatch.setattr(update_job, "start_update_job", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        update_job, "start_update_job", lambda *args, **kwargs: calls.append(args)
+    )
     assert update_job.maybe_run_auto_check() is False
     assert calls == []
 
 
 def test_maybe_run_auto_check_starts_once_then_cools_down(monkeypatch):
     calls = []
-    monkeypatch.setattr(update_job, "update_auto_settings", lambda: {"auto_check": True, "idle_minutes": 30})
+    monkeypatch.setattr(
+        update_job,
+        "update_auto_settings",
+        lambda: {"auto_check": True, "idle_minutes": 30},
+    )
     monkeypatch.setattr(update_job, "update_idle_seconds", lambda: 31 * 60)
-    monkeypatch.setattr(update_job, "update_job_snapshot", lambda: {"running": False, "job": {}})
+    monkeypatch.setattr(
+        update_job, "update_job_snapshot", lambda: {"running": False, "job": {}}
+    )
     monkeypatch.setattr(
         update_job,
         "start_update_job",
@@ -132,9 +171,17 @@ def test_maybe_run_auto_check_starts_once_then_cools_down(monkeypatch):
 
 def test_maybe_run_auto_check_skips_a_running_job(monkeypatch):
     calls = []
-    monkeypatch.setattr(update_job, "update_auto_settings", lambda: {"auto_check": True, "idle_minutes": 30})
+    monkeypatch.setattr(
+        update_job,
+        "update_auto_settings",
+        lambda: {"auto_check": True, "idle_minutes": 30},
+    )
     monkeypatch.setattr(update_job, "update_idle_seconds", lambda: 999999)
-    monkeypatch.setattr(update_job, "update_job_snapshot", lambda: {"running": True, "job": {}})
-    monkeypatch.setattr(update_job, "start_update_job", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        update_job, "update_job_snapshot", lambda: {"running": True, "job": {}}
+    )
+    monkeypatch.setattr(
+        update_job, "start_update_job", lambda *args, **kwargs: calls.append(args)
+    )
     assert update_job.maybe_run_auto_check() is False
     assert calls == []

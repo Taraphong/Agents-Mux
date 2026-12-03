@@ -50,7 +50,7 @@ def test_only_an_edited_first_question_renames_the_chat():
     src = INDEX_JS.read_text(encoding="utf-8")
 
     save = src[src.index("async function saveMessageEdit(") :]
-    save = save[: save.index("\n}\n$(\"message-modal-cancel\")")]
+    save = save[: save.index('\n}\n$("message-modal-cancel")')]
     # The rename is conditioned on the edited message being the first question.
     assert "const editsFirstQuestion = !prefix.some(" in save
     assert "if (targetConversationId && editsFirstQuestion)" in save
@@ -62,7 +62,9 @@ def test_the_rename_reuses_the_existing_summary_request():
     src = INDEX_JS.read_text(encoding="utf-8")
 
     helper = src[src.index("function refreshTitleAfterPromptEdit(") :]
-    helper = helper[: helper.index("\n}\n", helper.index("return applyGeneratedTitle("))]
+    helper = helper[
+        : helper.index("\n}\n", helper.index("return applyGeneratedTitle("))
+    ]
     assert "requestGeneratedTitle(prompt)" in helper
     # A failed summary still renames the chat to the edited question.
     assert "generated || prompt" in helper

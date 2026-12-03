@@ -47,7 +47,9 @@ def test_legacy_key_migration_writes_normalized_settings(settings_file):
 
 
 def test_load_does_not_rewrite_an_already_migrated_file(settings_file):
-    settings_file.write_text(json.dumps({"api_keys": {"openai": "k"}}), encoding="utf-8")
+    settings_file.write_text(
+        json.dumps({"api_keys": {"openai": "k"}}), encoding="utf-8"
+    )
     before = settings_file.read_text(encoding="utf-8")
     settings_module.load_settings()
     assert settings_file.read_text(encoding="utf-8") == before

@@ -25,7 +25,14 @@ def provider_settings(provider, *, model="local-model", base_url=LOOPBACK):
     return {"provider": provider, "model": model, "base_url": base_url, "api_keys": {}}
 
 
-def write_history(module, messages, *, conversation_id=CONVERSATION_ID, title="Test chat", age_minutes=90):
+def write_history(
+    module,
+    messages,
+    *,
+    conversation_id=CONVERSATION_ID,
+    title="Test chat",
+    age_minutes=90,
+):
     """Write one conversation record where light_sleep will find it.
 
     The timestamp comes from the engine clock, not a fixed date: the scoring
@@ -47,9 +54,7 @@ def write_history(module, messages, *, conversation_id=CONVERSATION_ID, title="T
         "messages": messages,
     }
     path = folder / f"{stamp_dt.strftime('%H-%M-%S')}_{conversation_id}.json"
-    path.write_text(
-        json.dumps(record), encoding="utf-8"
-    )
+    path.write_text(json.dumps(record), encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- #
@@ -125,9 +130,15 @@ def test_model_discovery_only_allows_a_keyless_loopback_endpoint(engine, monkeyp
 
 
 def test_summary_provider_does_not_inherit_the_chat_base_url(engine):
-    chat = {"provider": "openai", "base_url": "https://proxy.example/v1", "model": "chat"}
+    chat = {
+        "provider": "openai",
+        "base_url": "https://proxy.example/v1",
+        "model": "chat",
+    }
 
-    llm = engine._llm_settings(chat, {"provider": "gemini", "model": "g", "base_url": ""})
+    llm = engine._llm_settings(
+        chat, {"provider": "gemini", "model": "g", "base_url": ""}
+    )
 
     assert llm["provider"] == "gemini"
     assert "base_url" not in llm
@@ -136,7 +147,11 @@ def test_summary_provider_does_not_inherit_the_chat_base_url(engine):
 
 
 def test_summary_provider_keeps_a_memory_specific_base_url(engine):
-    chat = {"provider": "openai", "base_url": "https://proxy.example/v1", "model": "chat"}
+    chat = {
+        "provider": "openai",
+        "base_url": "https://proxy.example/v1",
+        "model": "chat",
+    }
     local = "http://127.0.0.1:11434/v1"
 
     llm = engine._llm_settings(
@@ -147,10 +162,18 @@ def test_summary_provider_keeps_a_memory_specific_base_url(engine):
 
 
 def test_summary_same_provider_or_inherited_provider_keeps_the_chat_base_url(engine):
-    chat = {"provider": "openai", "base_url": "https://proxy.example/v1", "model": "chat"}
+    chat = {
+        "provider": "openai",
+        "base_url": "https://proxy.example/v1",
+        "model": "chat",
+    }
 
-    same = engine._llm_settings(chat, {"provider": "openai", "model": "", "base_url": ""})
-    inherited = engine._llm_settings(chat, {"provider": "", "model": "", "base_url": ""})
+    same = engine._llm_settings(
+        chat, {"provider": "openai", "model": "", "base_url": ""}
+    )
+    inherited = engine._llm_settings(
+        chat, {"provider": "", "model": "", "base_url": ""}
+    )
 
     assert same["base_url"] == "https://proxy.example/v1"
     assert inherited["base_url"] == "https://proxy.example/v1"
@@ -162,9 +185,20 @@ def test_summary_same_provider_or_inherited_provider_keeps_the_chat_base_url(eng
 
 
 def test_tool_result_is_read_from_the_stored_marker(engine):
-    assert engine._is_tool_result({"role": "user", "content": "x", "tool_result": True}) is True
-    assert engine._is_tool_result({"role": "user", "content": "x", "tool_result": False}) is False
-    assert engine._is_tool_result({"role": "user", "content": "Tool output should be archived"}) is False
+    assert (
+        engine._is_tool_result({"role": "user", "content": "x", "tool_result": True})
+        is True
+    )
+    assert (
+        engine._is_tool_result({"role": "user", "content": "x", "tool_result": False})
+        is False
+    )
+    assert (
+        engine._is_tool_result(
+            {"role": "user", "content": "Tool output should be archived"}
+        )
+        is False
+    )
     assert engine._is_tool_result(None) is False
 
 
@@ -190,7 +224,9 @@ def test_light_sleep_skips_marked_tool_output_but_indexes_real_messages(engine):
         stats = engine.light_sleep(connection, config, "run-tool", dry_run=True)
         user_texts = [
             row["text"]
-            for row in connection.execute("SELECT text FROM message WHERE role = 'user'")
+            for row in connection.execute(
+                "SELECT text FROM message WHERE role = 'user'"
+            )
         ]
         candidates = [
             row["text"] for row in connection.execute("SELECT text FROM candidate")
@@ -228,20 +264,31 @@ def test_daily_note_appends_only_new_turns(engine):
     # The later turn is inside the existing conversation block, not a new one.
     assert text.count("<!-- conv:") == 1
 
-    assert engine._append_daily_note(CONVERSATION_ID, "Chat", date, [(2, "You", "later question")]) is False
+    assert (
+        engine._append_daily_note(
+            CONVERSATION_ID, "Chat", date, [(2, "You", "later question")]
+        )
+        is False
+    )
     assert engine._append_daily_note(CONVERSATION_ID, "Chat", date, []) is False
 
 
 def test_daily_note_keeps_owner_edits_and_adds_other_conversations(engine):
     date = "2026-11-21"
-    assert engine._append_daily_note(
-        CONVERSATION_ID, "Chat", date, [(0, "You", "hello")]
-    ) is True
+    assert (
+        engine._append_daily_note(CONVERSATION_ID, "Chat", date, [(0, "You", "hello")])
+        is True
+    )
     note = engine._day_note_path(date)
     note.write_text(note.read_text(encoding="utf-8") + "\nmy edit\n", encoding="utf-8")
 
     other = "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"
-    assert engine._append_daily_note(other, "Second chat", date, [(0, "You", "other chat")]) is True
+    assert (
+        engine._append_daily_note(
+            other, "Second chat", date, [(0, "You", "other chat")]
+        )
+        is True
+    )
 
     text = note.read_text(encoding="utf-8")
     assert "my edit" in text
@@ -262,8 +309,16 @@ def test_light_sleep_skips_scheduled_job_conversations(engine):
     write_history(
         engine,
         [
-            {"role": "user", "content": "nightly report about the backup", "schedule_id": "job-1"},
-            {"role": "assistant", "content": "The backup finished at 03:00.", "schedule_id": "job-1"},
+            {
+                "role": "user",
+                "content": "nightly report about the backup",
+                "schedule_id": "job-1",
+            },
+            {
+                "role": "assistant",
+                "content": "The backup finished at 03:00.",
+                "schedule_id": "job-1",
+            },
         ],
         conversation_id=CRON_CONVERSATION_ID,
         title="⏰ Nightly report",
@@ -280,7 +335,9 @@ def test_light_sleep_skips_scheduled_job_conversations(engine):
             row["conversation_id"]
             for row in connection.execute("SELECT conversation_id FROM source")
         ]
-        candidates = [row["text"] for row in connection.execute("SELECT text FROM candidate")]
+        candidates = [
+            row["text"] for row in connection.execute("SELECT text FROM candidate")
+        ]
         connection.execute("ROLLBACK")
 
     assert texts == ["remember that the backup runs to the NAS"]

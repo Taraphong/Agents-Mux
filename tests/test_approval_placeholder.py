@@ -15,7 +15,7 @@ def test_the_approval_placeholder_is_dropped_before_the_provider():
         {"role": "assistant", "content": APPROVAL_PLACEHOLDER},
         {
             "role": "user",
-            "content": "Tool result:\n{\"returncode\": 0}",
+            "content": 'Tool result:\n{"returncode": 0}',
             "tool_result": True,
             "tool_name": "run_command",
         },

@@ -81,11 +81,17 @@ def test_tools_execute_reports_the_real_failure(tmp_path, monkeypatch):
 
     client = make_client()
     arguments = {"job_id": "no-such-job", "enabled": True}
-    approval_id, _expires_at = core.tools.request_tool_approval("update_schedule", arguments)
+    approval_id, _expires_at = core.tools.request_tool_approval(
+        "update_schedule", arguments
+    )
 
     response = client.post(
         "/api/tools/execute",
-        json={"name": "update_schedule", "arguments": arguments, "approval_id": approval_id},
+        json={
+            "name": "update_schedule",
+            "arguments": arguments,
+            "approval_id": approval_id,
+        },
     )
     body = response.get_json()
 

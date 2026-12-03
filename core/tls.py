@@ -45,7 +45,12 @@ def server_tls_state() -> dict[str, Any]:
     """Describe the TLS mode the server will use on its next start."""
     cert = os.getenv("AI_WEB_TLS_CERT", "").strip()
     key = os.getenv("AI_WEB_TLS_KEY", "").strip()
-    adhoc = os.getenv("AI_WEB_TLS_ADHOC", "").strip().lower() in {"1", "true", "yes", "on"}
+    adhoc = os.getenv("AI_WEB_TLS_ADHOC", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     # An explicit ad-hoc request wins, so the saved certificate pair can stay in
     # .env while ad-hoc mode runs and still be reused afterwards.
     if adhoc:
@@ -64,6 +69,8 @@ def server_tls_state() -> dict[str, Any]:
         "pair_available": configured_certificate_pair() is not None,
         "adhoc": adhoc,
     }
+
+
 TLS_ENV_KEYS = ("AI_WEB_TLS_CERT", "AI_WEB_TLS_KEY", "AI_WEB_TLS_ADHOC")
 TLS_ENV_LOCK = threading.Lock()
 
@@ -135,7 +142,12 @@ def tls_configuration() -> Any:
     saved certificate pair, so the pair can be kept in .env while ad-hoc mode
     runs and be reused when the user switches back.
     """
-    adhoc = os.getenv("AI_WEB_TLS_ADHOC", "").strip().lower() in {"1", "true", "yes", "on"}
+    adhoc = os.getenv("AI_WEB_TLS_ADHOC", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     cert = os.getenv("AI_WEB_TLS_CERT", "").strip()
     key = os.getenv("AI_WEB_TLS_KEY", "").strip()
     if adhoc:
@@ -148,6 +160,8 @@ def tls_configuration() -> Any:
             raise SystemExit(f"Certificate/key files not found: {', '.join(missing)}")
         return (cert, key)
     return None
+
+
 TLS_HANDSHAKE_TIMEOUT_SECONDS = 10
 # Seconds close() may spend delivering a response that is still queued.
 RESPONSE_LINGER_SECONDS = 5
@@ -217,16 +231,32 @@ def adhoc_certificate() -> tuple[str, str]:
         f"IP:{name}" if _is_ip_address(name) else f"DNS:{name}" for name in names
     )
     CERT_DIR.mkdir(parents=True, exist_ok=True)
-    temp_key = ADHOC_KEY_FILE.with_name(f".{ADHOC_KEY_FILE.name}.{uuid.uuid4().hex}.tmp")
-    temp_cert = ADHOC_CERT_FILE.with_name(f".{ADHOC_CERT_FILE.name}.{uuid.uuid4().hex}.tmp")
+    temp_key = ADHOC_KEY_FILE.with_name(
+        f".{ADHOC_KEY_FILE.name}.{uuid.uuid4().hex}.tmp"
+    )
+    temp_cert = ADHOC_CERT_FILE.with_name(
+        f".{ADHOC_CERT_FILE.name}.{uuid.uuid4().hex}.tmp"
+    )
     try:
         result = subprocess.run(
             [
-                openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256",
-                "-days", "3650",
-                "-keyout", str(temp_key), "-out", str(temp_cert),
-                "-subj", f"/CN={common_name}",
-                "-addext", f"subjectAltName={san}",
+                openssl,
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-sha256",
+                "-days",
+                "3650",
+                "-keyout",
+                str(temp_key),
+                "-out",
+                str(temp_cert),
+                "-subj",
+                f"/CN={common_name}",
+                "-addext",
+                f"subjectAltName={san}",
             ],
             capture_output=True,
             text=True,
@@ -265,7 +295,9 @@ def build_tls_context(ssl_context: Any) -> Any:
     try:
         return load_ssl_context(*adhoc_certificate())
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        raise SystemExit(f"Could not create the ad-hoc HTTPS certificate: {exc}") from exc
+        raise SystemExit(
+            f"Could not create the ad-hoc HTTPS certificate: {exc}"
+        ) from exc
 
 
 class TLSServer(ThreadedWSGIServer):

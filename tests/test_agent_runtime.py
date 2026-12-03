@@ -55,7 +55,9 @@ def test_agent_mode_hands_back_a_continuation(engine, monkeypatch):
         return ProviderReply(
             text="",
             usage={},
-            tool_calls=[{"id": "", "name": "read_file", "arguments": {"path": "notes.md"}}],
+            tool_calls=[
+                {"id": "", "name": "read_file", "arguments": {"path": "notes.md"}}
+            ],
         )
 
     _settings, calls = patch_chat(monkeypatch, provider)
@@ -96,7 +98,9 @@ def test_without_agent_mode_the_budget_still_fails(engine, monkeypatch):
         return ProviderReply(
             text="",
             usage={},
-            tool_calls=[{"id": "", "name": "read_file", "arguments": {"path": "notes.md"}}],
+            tool_calls=[
+                {"id": "", "name": "read_file", "arguments": {"path": "notes.md"}}
+            ],
         )
 
     patch_chat(monkeypatch, provider)
@@ -136,7 +140,11 @@ def test_continue_runs_the_pending_calls_and_finishes(engine, monkeypatch):
                     "role": "assistant",
                     "content": "",
                     "tool_calls": [
-                        {"id": "call_1", "name": "read_file", "arguments": {"path": "notes.md"}}
+                        {
+                            "id": "call_1",
+                            "name": "read_file",
+                            "arguments": {"path": "notes.md"},
+                        }
                     ],
                 },
             ],
@@ -166,7 +174,9 @@ def test_a_cancelled_turn_stops_before_running_anything(engine, monkeypatch):
     from routes import index as index_routes
 
     with app_module.app.test_request_context(
-        "/api/agent/cancel", method="POST", json={"turn_id": "turn-cancel", "lang": "en"}
+        "/api/agent/cancel",
+        method="POST",
+        json={"turn_id": "turn-cancel", "lang": "en"},
     ):
         assert index_routes.agent_cancel().status_code == 200
 
@@ -187,14 +197,18 @@ def test_a_cancelled_turn_stops_before_running_anything(engine, monkeypatch):
     assert calls == []
 
 
-def test_streaming_reports_each_tool_result_before_the_final_answer(engine, monkeypatch):
+def test_streaming_reports_each_tool_result_before_the_final_answer(
+    engine, monkeypatch
+):
     import app as app_module
 
     replies = [
         ProviderReply(
             text="",
             usage={},
-            tool_calls=[{"id": "call_1", "name": "read_file", "arguments": {"path": "notes.md"}}],
+            tool_calls=[
+                {"id": "call_1", "name": "read_file", "arguments": {"path": "notes.md"}}
+            ],
         ),
         ProviderReply(text="finished", usage={}),
     ]
@@ -248,9 +262,7 @@ def test_closing_the_stream_cancels_the_running_turn(engine, monkeypatch):
         "stream": True,
         "turn_id": "turn-disconnect",
     }
-    with app_module.app.test_request_context(
-        "/api/chat", method="POST", json=body
-    ):
+    with app_module.app.test_request_context("/api/chat", method="POST", json=body):
         response = index_routes._stream_agent_response(body)
         iterator = iter(response.response)
         first = next(iterator)
@@ -267,9 +279,13 @@ def test_per_tool_timeout_overrides_the_default():
     assert tool_timeout_seconds("run_command", settings) == 17
     assert tool_timeout_seconds("read_file", settings) == 120
     # Out-of-range values are clamped, never used as-is.
-    assert tool_timeout_seconds(
-        "run_command", {"agent_tool_timeout": 120, "agent_tool_timeouts": {"run_command": 9999}}
-    ) == 600
+    assert (
+        tool_timeout_seconds(
+            "run_command",
+            {"agent_tool_timeout": 120, "agent_tool_timeouts": {"run_command": 9999}},
+        )
+        == 600
+    )
 
 
 def test_the_command_deadline_kills_the_process_group(monkeypatch):

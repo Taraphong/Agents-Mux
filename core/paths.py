@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 
 
-def normalized_path_under(raw_path: str, root: Path, message: str, error: type[Exception] = ValueError) -> Path:
+def normalized_path_under(
+    raw_path: str, root: Path, message: str, error: type[Exception] = ValueError
+) -> Path:
     """Normalize a user path and keep it inside *root*.
 
     The shape matters: CodeQL's py/path-injection query only treats a path as
@@ -18,6 +20,8 @@ def normalized_path_under(raw_path: str, root: Path, message: str, error: type[E
     candidate_text = os.path.normpath(
         os.path.realpath(os.path.join(root_text, os.path.expanduser(raw_path.strip())))
     )
-    if candidate_text != root_text and not candidate_text.startswith(root_text + os.sep):
+    if candidate_text != root_text and not candidate_text.startswith(
+        root_text + os.sep
+    ):
         raise error(message)
     return Path(candidate_text)

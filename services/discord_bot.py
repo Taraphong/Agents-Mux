@@ -80,14 +80,18 @@ def discord_status() -> dict[str, Any]:
     return {
         "enabled": bool(load_settings().get("discord_enabled")),
         "configured": bool(token),
-        "connected": bool(DISCORD_BOT and getattr(DISCORD_BOT, "is_ready", lambda: False)()),
+        "connected": bool(
+            DISCORD_BOT and getattr(DISCORD_BOT, "is_ready", lambda: False)()
+        ),
     }
 
 
 def split_discord_message(text: str, limit: int = 2000) -> list[str]:
     """Split a long reply into Discord-sized message chunks."""
     text = str(text or "")
-    return [text[index:index + limit] for index in range(0, len(text), limit)] or ["(No response text)"]
+    return [text[index : index + limit] for index in range(0, len(text), limit)] or [
+        "(No response text)"
+    ]
 
 
 def ticked_models(provider: str, settings: dict[str, Any]) -> list[str] | None:
@@ -106,7 +110,10 @@ async def model_listing(provider: str) -> str:
     current_model = str(settings.get("model") or "") if active == provider else ""
     ticked = ticked_models(provider, settings)
     try:
-        names = [str(item["id"]) for item in await asyncio.to_thread(list_models, provider, settings)]
+        names = [
+            str(item["id"])
+            for item in await asyncio.to_thread(list_models, provider, settings)
+        ]
         remember_model_names(provider, names)
         note = ""
     except Exception as exc:
@@ -123,19 +130,31 @@ async def model_listing(provider: str) -> str:
     # shortlist hides it, so it is never silently dropped here either.
     if current_model and current_model not in names:
         names.insert(0, current_model)
-    rows = [("✅ " if name == current_model else "• ") + f"`{name}`" for name in names[:25]]
+    rows = [
+        ("✅ " if name == current_model else "• ") + f"`{name}`" for name in names[:25]
+    ]
     if len(names) > 25:
         rows.append(f"… +{len(names) - 25} more")
     if not rows:
-        rows = ["No models ticked in Settings." if ticked is not None else "No models available."]
+        rows = [
+            "No models ticked in Settings."
+            if ticked is not None
+            else "No models available."
+        ]
     return "\n".join(([title] if not note else [title, note]) + rows)
 
 
 def stop_discord_bot() -> None:
     """Ask the running Discord client to close, if it is connected."""
-    if DISCORD_BOT is not None and DISCORD_LOOP is not None and not DISCORD_LOOP.is_closed():
+    if (
+        DISCORD_BOT is not None
+        and DISCORD_LOOP is not None
+        and not DISCORD_LOOP.is_closed()
+    ):
         try:
-            DISCORD_LOOP.call_soon_threadsafe(lambda: __import__("asyncio").create_task(DISCORD_BOT.close()))
+            DISCORD_LOOP.call_soon_threadsafe(
+                lambda: __import__("asyncio").create_task(DISCORD_BOT.close())
+            )
         except RuntimeError:
             pass
 
@@ -147,7 +166,11 @@ def start_discord_bot() -> None:
     token = get_discord_token(settings)
     if not settings.get("discord_enabled") or not token:
         return
-    if DISCORD_THREAD and DISCORD_THREAD.is_alive() and same_secret(DISCORD_ACTIVE_TOKEN, token):
+    if (
+        DISCORD_THREAD
+        and DISCORD_THREAD.is_alive()
+        and same_secret(DISCORD_ACTIVE_TOKEN, token)
+    ):
         return
     if DISCORD_THREAD and DISCORD_THREAD.is_alive():
         stop_discord_bot()
@@ -195,14 +218,22 @@ def start_discord_bot() -> None:
                     try:
                         await command_tree.sync()
                         commands_synced = True
-                        log_event("discord.commands", "Registered the Discord slash commands")
+                        log_event(
+                            "discord.commands", "Registered the Discord slash commands"
+                        )
                     except Exception as exc:
-                        log_event("discord.error", "Could not register the Discord slash commands", error=str(exc))
+                        log_event(
+                            "discord.error",
+                            "Could not register the Discord slash commands",
+                            error=str(exc),
+                        )
                 # Global commands are the only registration, so the guild-scoped
                 # copies left by older versions must go. If the global sync
                 # failed, keep them: no commands is worse than duplicates.
                 if commands_synced:
-                    pending = [guild for guild in self.guilds if guild.id not in cleared_guilds]
+                    pending = [
+                        guild for guild in self.guilds if guild.id not in cleared_guilds
+                    ]
                     failures: list[str] = []
                     cleared_now = 0
                     for guild in pending:
@@ -221,12 +252,21 @@ def start_discord_bot() -> None:
                         else:
                             failures.append(last_error)
                     if pending:
-                        details: dict[str, Any] = {"servers": len(self.guilds), "cleared_now": cleared_now}
+                        details: dict[str, Any] = {
+                            "servers": len(self.guilds),
+                            "cleared_now": cleared_now,
+                        }
                         if failures:
                             details["failed"] = "; ".join(failures)[:300]
-                        log_event("discord.commands", "Cleared duplicate guild slash commands", **details)
+                        log_event(
+                            "discord.commands",
+                            "Cleared duplicate guild slash commands",
+                            **details,
+                        )
                     # A guild that never succeeded is retried on the next READY event.
-                    uncleared = sum(1 for guild in self.guilds if guild.id not in cleared_guilds)
+                    uncleared = sum(
+                        1 for guild in self.guilds if guild.id not in cleared_guilds
+                    )
             if uncleared:
                 log_event(
                     "discord.error",
@@ -258,11 +298,13 @@ def start_discord_bot() -> None:
             if mentioned:
                 content = re.sub(rf"<@!?{self.user.id}>", "", content).strip()
             elif content.lower().startswith(prefix.lower()):
-                content = content[len(prefix):].strip()
+                content = content[len(prefix) :].strip()
             elif message.guild is not None:
                 return
             if not content:
-                await message.reply(f"Type a message after {prefix} or mention the bot to start chatting.")
+                await message.reply(
+                    f"Type a message after {prefix} or mention the bot to start chatting."
+                )
                 return
 
             answer = await ask_agent(
@@ -295,10 +337,14 @@ def start_discord_bot() -> None:
         """Reject an interaction unless the author is a server administrator."""
         if is_server_admin(interaction):
             return True
-        await interaction.response.send_message("This command is available to server administrators only.", ephemeral=True)
+        await interaction.response.send_message(
+            "This command is available to server administrators only.", ephemeral=True
+        )
         return False
 
-    async def check_model_availability(provider: str, model: str, settings: dict[str, Any]) -> dict[str, Any]:
+    async def check_model_availability(
+        provider: str, model: str, settings: dict[str, Any]
+    ) -> dict[str, Any]:
         """Check a provider and model off the event loop without saving settings."""
         probe_settings = dict(settings)
         probe_settings["provider"] = provider
@@ -318,7 +364,9 @@ def start_discord_bot() -> None:
         """
         with DISCORD_CONTEXT_LOCK:
             context = DISCORD_CONTEXTS.setdefault(context_key, deque(maxlen=12))
-            context.append({"role": "user", "content": content, "message_id": str(uuid.uuid4())})
+            context.append(
+                {"role": "user", "content": content, "message_id": str(uuid.uuid4())}
+            )
             messages = list(context)
         try:
             settings_for_chat = load_settings()
@@ -328,14 +376,28 @@ def start_discord_bot() -> None:
             messages = clean_messages(messages, settings_for_chat)
             fallback_used = ""
             try:
-                answer, _usage = await asyncio.to_thread(call_provider, messages, settings_for_chat)
+                answer, _usage = await asyncio.to_thread(
+                    call_provider, messages, settings_for_chat
+                )
             except requests.HTTPError as primary_error:
                 channel_fallbacks = settings_for_chat.get("discord_fallback_models")
-                channel_fallback = channel_fallbacks.get(context_key) if isinstance(channel_fallbacks, dict) else ""
-                fallback_model = str(channel_fallback or settings_for_chat.get("fallback_model") or "").strip()
-                fallback_provider = normalize_provider(settings_for_chat.get("fallback_provider"))
+                channel_fallback = (
+                    channel_fallbacks.get(context_key)
+                    if isinstance(channel_fallbacks, dict)
+                    else ""
+                )
+                fallback_model = str(
+                    channel_fallback or settings_for_chat.get("fallback_model") or ""
+                ).strip()
+                fallback_provider = normalize_provider(
+                    settings_for_chat.get("fallback_provider")
+                )
                 primary_provider = normalize_provider(settings_for_chat.get("provider"))
-                status_code = primary_error.response.status_code if primary_error.response is not None else None
+                status_code = (
+                    primary_error.response.status_code
+                    if primary_error.response is not None
+                    else None
+                )
                 same_target = fallback_model == settings_for_chat.get("model") and (
                     bool(channel_fallback) or fallback_provider == primary_provider
                 )
@@ -352,7 +414,9 @@ def start_discord_bot() -> None:
                         settings_for_chat["base_url"] = ""
                     settings_for_chat["provider"] = fallback_provider
                 settings_for_chat["model"] = fallback_model
-                answer, _usage = await asyncio.to_thread(call_provider, messages, settings_for_chat)
+                answer, _usage = await asyncio.to_thread(
+                    call_provider, messages, settings_for_chat
+                )
                 fallback_used = fallback_model
             for _ in range(3):
                 try:
@@ -370,7 +434,10 @@ def start_discord_bot() -> None:
                         channel=context_key,
                     )
                     stripped = TOOL_CALL_BLOCK_PATTERN.sub("", answer).strip()
-                    answer = stripped or "Creating or editing scheduled jobs is available to server administrators only."
+                    answer = (
+                        stripped
+                        or "Creating or editing scheduled jobs is available to server administrators only."
+                    )
                     break
                 result = await asyncio.to_thread(
                     run_local_tool,
@@ -378,33 +445,57 @@ def start_discord_bot() -> None:
                     tool_request["arguments"],
                     True,
                 )
-                messages.extend([
-                    {"role": "assistant", "content": answer},
-                    {"role": "user", "content": f"Scheduled job result:\n{json.dumps(result, ensure_ascii=False)}\n\nReply in plain text, confirming the name, the time, the Cron expression and what the AI will do. Never show a tool_call or JSON."},
-                ])
-                answer, _usage = await asyncio.to_thread(call_provider, messages, settings_for_chat)
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": answer},
+                        {
+                            "role": "user",
+                            "content": f"Scheduled job result:\n{json.dumps(result, ensure_ascii=False)}\n\nReply in plain text, confirming the name, the time, the Cron expression and what the AI will do. Never show a tool_call or JSON.",
+                        },
+                    ]
+                )
+                answer, _usage = await asyncio.to_thread(
+                    call_provider, messages, settings_for_chat
+                )
             with DISCORD_CONTEXT_LOCK:
-                DISCORD_CONTEXTS[context_key].append({
-                    "role": "assistant",
-                    "content": answer,
-                    "message_id": str(uuid.uuid4()),
-                })
-                conversation_id = DISCORD_CONVERSATION_IDS.setdefault(context_key, str(uuid.uuid4()))
+                DISCORD_CONTEXTS[context_key].append(
+                    {
+                        "role": "assistant",
+                        "content": answer,
+                        "message_id": str(uuid.uuid4()),
+                    }
+                )
+                conversation_id = DISCORD_CONVERSATION_IDS.setdefault(
+                    context_key, str(uuid.uuid4())
+                )
                 history_messages = list(DISCORD_CONTEXTS[context_key])
             save_discord_turn(
                 conversation_id,
                 f"Discord · {channel_title}"[:100],
                 history_messages,
             )
-            log_event("discord.message", "Replied to a Discord message", channel=context_key)
+            log_event(
+                "discord.message", "Replied to a Discord message", channel=context_key
+            )
             if fallback_used:
-                log_event("discord.fallback", "Used the fallback model for Discord", model=fallback_used, channel=context_key)
+                log_event(
+                    "discord.fallback",
+                    "Used the fallback model for Discord",
+                    model=fallback_used,
+                    channel=context_key,
+                )
             return answer
         except Exception as exc:
-            log_event("discord.error", "Could not reply to the Discord message", error=str(exc))
+            log_event(
+                "discord.error",
+                "Could not reply to the Discord message",
+                error=str(exc),
+            )
             return "Sorry, the AI could not be reached right now. Check the settings on the web page."
 
-    @command_tree.command(name="ai", description="Send a task to or chat with the AI agent")
+    @command_tree.command(
+        name="ai", description="Send a task to or chat with the AI agent"
+    )
     async def ai_command(interaction: Any, prompt: str) -> None:
         """Handle the /ai slash command."""
         await interaction.response.defer()
@@ -417,15 +508,22 @@ def start_discord_bot() -> None:
         for chunk in split_discord_message(answer):
             await interaction.followup.send(chunk)
 
-    @command_tree.command(name="clear", description="Clear this channel's conversation context")
+    @command_tree.command(
+        name="clear", description="Clear this channel's conversation context"
+    )
     async def clear_command(interaction: Any) -> None:
         """Handle the /clear slash command."""
         with DISCORD_CONTEXT_LOCK:
             DISCORD_CONTEXTS.pop(str(interaction.channel_id), None)
             DISCORD_CONVERSATION_IDS.pop(str(interaction.channel_id), None)
-        await interaction.response.send_message("This channel's conversation context has been cleared.")
+        await interaction.response.send_message(
+            "This channel's conversation context has been cleared."
+        )
 
-    @command_tree.command(name="new", description="Start a new chat and create a new history entry on the web")
+    @command_tree.command(
+        name="new",
+        description="Start a new chat and create a new history entry on the web",
+    )
     async def new_command(interaction: Any) -> None:
         """Handle the /new slash command."""
         context_key = str(interaction.channel_id)
@@ -434,11 +532,13 @@ def start_discord_bot() -> None:
         with DISCORD_CONTEXT_LOCK:
             DISCORD_CONTEXTS.pop(context_key, None)
             DISCORD_CONVERSATION_IDS[context_key] = conversation_id
-        record = save_history({
-            "id": conversation_id,
-            "title": f"Discord · {channel_title}"[:100],
-            "messages": [],
-        })
+        record = save_history(
+            {
+                "id": conversation_id,
+                "title": f"Discord · {channel_title}"[:100],
+                "messages": [],
+            }
+        )
         await interaction.response.send_message(
             f"Started a new chat; the history appears on the web immediately (ID: `{record['id'][:8]}`)"
         )
@@ -448,13 +548,17 @@ def start_discord_bot() -> None:
         settings = load_settings()
         selected = getattr(getattr(interaction, "namespace", None), "provider", None)
         # Namespace returns None for an option the user has not filled in yet.
-        selected = getattr(selected, "value", selected) or settings.get("provider", "openai")
+        selected = getattr(selected, "value", selected) or settings.get(
+            "provider", "openai"
+        )
         selected_provider = normalize_provider(selected)
         try:
             # Answers from memory: a provider fetch would risk Discord's 3s limit.
             names = model_names_for_autocomplete(selected_provider, settings)
         except Exception as exc:
-            log_event("discord.models", "Model autocomplete failed", error=str(exc)[:200])
+            log_event(
+                "discord.models", "Model autocomplete failed", error=str(exc)[:200]
+            )
             names = list(FALLBACK_MODELS.get(selected_provider, []))
         # The web page only offers models ticked in Settings, so the Discord
         # choices come from the same shortlist.
@@ -469,17 +573,25 @@ def start_discord_bot() -> None:
             if not query or query in name.lower()
         ][:25]
 
-    @command_tree.command(name="models", description="Change the AI agent's provider and model")
+    @command_tree.command(
+        name="models", description="Change the AI agent's provider and model"
+    )
     @discord.app_commands.autocomplete(model=model_autocomplete)
-    @discord.app_commands.choices(provider=[
-        discord.app_commands.Choice(name="OpenAI / compatible", value="openai"),
-        discord.app_commands.Choice(name="Google Gemini", value="gemini"),
-        discord.app_commands.Choice(name="Anthropic Claude", value="anthropic"),
-        discord.app_commands.Choice(name="Hugging Face", value="hf"),
-        discord.app_commands.Choice(name="OpenRouter", value="or"),
-        discord.app_commands.Choice(name="Groq", value="groq"),
-    ])
-    async def models_command(interaction: Any, provider: discord.app_commands.Choice[str], model: str | None = None) -> None:
+    @discord.app_commands.choices(
+        provider=[
+            discord.app_commands.Choice(name="OpenAI / compatible", value="openai"),
+            discord.app_commands.Choice(name="Google Gemini", value="gemini"),
+            discord.app_commands.Choice(name="Anthropic Claude", value="anthropic"),
+            discord.app_commands.Choice(name="Hugging Face", value="hf"),
+            discord.app_commands.Choice(name="OpenRouter", value="or"),
+            discord.app_commands.Choice(name="Groq", value="groq"),
+        ]
+    )
+    async def models_command(
+        interaction: Any,
+        provider: discord.app_commands.Choice[str],
+        model: str | None = None,
+    ) -> None:
         """Handle the /models slash command."""
         selected_provider = normalize_provider(provider.value)
         if model and not await require_server_admin(interaction):
@@ -501,8 +613,14 @@ def start_discord_bot() -> None:
             current["model"] = model.strip()[:200]
             save_settings(current)
         STATUS_CACHE.clear()
-        availability = await check_model_availability(selected_provider, current["model"], current)
-        state = "ready" if availability.get("ready") else f"not available yet: {availability.get('reason', 'check failed')}"
+        availability = await check_model_availability(
+            selected_provider, current["model"], current
+        )
+        state = (
+            "ready"
+            if availability.get("ready")
+            else f"not available yet: {availability.get('reason', 'check failed')}"
+        )
         await interaction.followup.send(
             f"Agent changed to `{PROVIDER_LABELS[selected_provider]}` / `{current['model']}` · {state}"
         )
@@ -511,9 +629,13 @@ def start_discord_bot() -> None:
     async def ping_command(interaction: Any) -> None:
         """Handle the /ping slash command."""
         latency_ms = round(client.latency * 1000)
-        await interaction.response.send_message(f"Pong! Discord latency: `{latency_ms} ms`")
+        await interaction.response.send_message(
+            f"Pong! Discord latency: `{latency_ms} ms`"
+        )
 
-    @command_tree.command(name="fallback", description="Set a fallback model for this Discord channel")
+    @command_tree.command(
+        name="fallback", description="Set a fallback model for this Discord channel"
+    )
     @discord.app_commands.autocomplete(model=model_autocomplete)
     async def fallback_command(interaction: Any, model: str | None = None) -> None:
         """Handle the /fallback slash command for a channel."""
@@ -528,14 +650,28 @@ def start_discord_bot() -> None:
             # model that would actually be used is shown and checked.
             provider = normalize_provider(current.get("provider", "openai"))
             channel_model = channel_fallbacks.get(channel_key)
-            global_model = str(current.get("fallback_model") or "").strip() if current.get("fallback_enabled") else ""
+            global_model = (
+                str(current.get("fallback_model") or "").strip()
+                if current.get("fallback_enabled")
+                else ""
+            )
             fallback_model = channel_model or global_model
             if not fallback_model:
                 fallback_line = "Fallback: not configured"
             else:
-                fallback_provider = provider if channel_model else normalize_provider(current.get("fallback_provider"))
-                availability = await check_model_availability(fallback_provider, fallback_model, current)
-                state = "ready" if availability.get("ready") else availability.get("reason", "check failed")
+                fallback_provider = (
+                    provider
+                    if channel_model
+                    else normalize_provider(current.get("fallback_provider"))
+                )
+                availability = await check_model_availability(
+                    fallback_provider, fallback_model, current
+                )
+                state = (
+                    "ready"
+                    if availability.get("ready")
+                    else availability.get("reason", "check failed")
+                )
                 scope = " · channel" if channel_model else ""
                 fallback_line = f"Fallback: {PROVIDER_LABELS[fallback_provider]} / `{fallback_model}`{scope} · {state}"
             await interaction.followup.send(
@@ -564,8 +700,14 @@ def start_discord_bot() -> None:
             latest["discord_fallback_models"] = latest_fallbacks
             save_settings(latest)
         if channel_key in latest_fallbacks:
-            availability = await check_model_availability(latest.get("provider", "openai"), latest_fallbacks[channel_key], latest)
-            state = "ready" if availability.get("ready") else f"not available yet: {availability.get('reason', 'check failed')}"
+            availability = await check_model_availability(
+                latest.get("provider", "openai"), latest_fallbacks[channel_key], latest
+            )
+            state = (
+                "ready"
+                if availability.get("ready")
+                else f"not available yet: {availability.get('reason', 'check failed')}"
+            )
             message += f" · {state}"
         await interaction.followup.send(message)
 
@@ -574,7 +716,9 @@ def start_discord_bot() -> None:
         """Handle the /thread slash command."""
         channel = interaction.channel
         if not hasattr(channel, "create_thread"):
-            await interaction.response.send_message("This command only works in a server text channel.", ephemeral=True)
+            await interaction.response.send_message(
+                "This command only works in a server text channel.", ephemeral=True
+            )
             return
         try:
             thread = await channel.create_thread(
@@ -582,9 +726,13 @@ def start_discord_bot() -> None:
                 type=discord.ChannelType.public_thread,
                 auto_archive_duration=1440,
             )
-            await interaction.response.send_message(f"Created the thread: {thread.mention}")
+            await interaction.response.send_message(
+                f"Created the thread: {thread.mention}"
+            )
         except Exception as exc:
-            await interaction.response.send_message(f"Could not create the thread: {str(exc)[:300]}", ephemeral=True)
+            await interaction.response.send_message(
+                f"Could not create the thread: {str(exc)[:300]}", ephemeral=True
+            )
 
     @command_tree.command(name="status", description="Check the AI agent status")
     async def status_command(interaction: Any) -> None:
@@ -594,12 +742,18 @@ def start_discord_bot() -> None:
         availability = await check_model_availability(
             current.get("provider", "openai"), current.get("model", ""), current
         )
-        state = "ready" if availability.get("ready") else f"unavailable: {availability.get('reason', 'check failed')}"
+        state = (
+            "ready"
+            if availability.get("ready")
+            else f"unavailable: {availability.get('reason', 'check failed')}"
+        )
         await interaction.followup.send(
             f"Discord: connected\nProvider: {current.get('provider', 'openai')}\nModel: {current.get('model', 'not selected')}\nAI status: {state}"
         )
 
-    @command_tree.command(name="model", description="Show or change the model the agent uses")
+    @command_tree.command(
+        name="model", description="Show or change the model the agent uses"
+    )
     @discord.app_commands.autocomplete(model=model_autocomplete)
     async def model_command(interaction: Any, model: str | None = None) -> None:
         """Handle the /model slash command."""
@@ -611,8 +765,14 @@ def start_discord_bot() -> None:
         if not model or not model.strip():
             # The same three lines the web page prints for /model; the ticked
             # list belongs to /models.
-            availability = await check_model_availability(provider, str(current.get("model") or ""), current)
-            state = "ready" if availability.get("ready") else f"not ready: {availability.get('reason', 'check failed')}"
+            availability = await check_model_availability(
+                provider, str(current.get("model") or ""), current
+            )
+            state = (
+                "ready"
+                if availability.get("ready")
+                else f"not ready: {availability.get('reason', 'check failed')}"
+            )
             await interaction.followup.send(
                 f"Provider: {PROVIDER_LABELS[provider]}\n"
                 f"Model: `{current.get('model') or 'not selected'}`\n"
@@ -626,12 +786,19 @@ def start_discord_bot() -> None:
             save_settings(latest)
         STATUS_CACHE.clear()
         availability = await check_model_availability(provider, latest["model"], latest)
-        state = "ready" if availability.get("ready") else f"not available yet: {availability.get('reason', 'check failed')}"
+        state = (
+            "ready"
+            if availability.get("ready")
+            else f"not available yet: {availability.get('reason', 'check failed')}"
+        )
         await interaction.followup.send(
             f"Model changed to `{latest['model']}` on `{PROVIDER_LABELS[provider]}` · {state}"
         )
 
-    @command_tree.command(name="invite", description="Create a bot invite link with Administrator permission")
+    @command_tree.command(
+        name="invite",
+        description="Create a bot invite link with Administrator permission",
+    )
     async def invite_command(interaction: Any) -> None:
         """Handle the /invite slash command."""
         if not await require_server_admin(interaction):
@@ -674,6 +841,7 @@ def start_discord_bot() -> None:
         """Run the Discord client in its own event loop for the bot thread."""
         global DISCORD_LOOP
         import asyncio
+
         DISCORD_LOOP = asyncio.new_event_loop()
         asyncio.set_event_loop(DISCORD_LOOP)
         try:
@@ -683,5 +851,7 @@ def start_discord_bot() -> None:
         finally:
             DISCORD_LOOP.close()
 
-    DISCORD_THREAD = threading.Thread(target=run_client, name="discord-bot", daemon=True)
+    DISCORD_THREAD = threading.Thread(
+        target=run_client, name="discord-bot", daemon=True
+    )
     DISCORD_THREAD.start()

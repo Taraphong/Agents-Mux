@@ -6,11 +6,11 @@ runs, Auto runs it inside the turn, and the old ``ask``/``fast`` values keep
 working for settings saved by an older checkout.
 """
 
-import pytest
-
 from core.providers import ProviderReply
 
-TOOL_ANSWER = '<tool_call>{"name":"run_command","arguments":{"command":"pwd"}}</tool_call>'
+TOOL_ANSWER = (
+    '<tool_call>{"name":"run_command","arguments":{"command":"pwd"}}</tool_call>'
+)
 FINAL_ANSWER = "The working directory is /home/user."
 
 
@@ -105,11 +105,17 @@ def test_a_saved_fast_mode_never_asks(engine, monkeypatch):
     monkeypatch.setattr(index_routes, "rate_limit_response", lambda *_a, **_k: None)
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
     monkeypatch.setattr(index_routes, "build_system_prompt", lambda *_a, **_k: "system")
-    monkeypatch.setattr(index_routes, "call_provider_reply", lambda *_a, **_k: ProviderReply(text=answers.pop(0), usage={}))
+    monkeypatch.setattr(
+        index_routes,
+        "call_provider_reply",
+        lambda *_a, **_k: ProviderReply(text=answers.pop(0), usage={}),
+    )
     monkeypatch.setattr(
         index_routes,
         "run_local_tool",
-        lambda name, arguments, approved=False: tool_calls.append(approved) or {"tool": name},
+        lambda name, arguments, approved=False: (
+            tool_calls.append(approved) or {"tool": name}
+        ),
     )
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)

@@ -73,7 +73,9 @@ def test_the_block_sits_before_the_tool_instructions(engine):
     )
 
     assert "the deploy key lives in the safe" in prompt
-    assert prompt.index("the deploy key lives in the safe") < prompt.index(TOOL_INSTRUCTIONS)
+    assert prompt.index("the deploy key lives in the safe") < prompt.index(
+        TOOL_INSTRUCTIONS
+    )
     assert prompt.startswith("You are a helpful assistant.")
 
 
@@ -102,7 +104,9 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
 
     settings = chat_settings()
     settings.update({"provider": "openai", "model": "test-model", "base_url": ""})
-    monkeypatch.setattr(index_routes, "rate_limit_response", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        index_routes, "rate_limit_response", lambda *_args, **_kwargs: None
+    )
     monkeypatch.setattr(index_routes, "load_settings", lambda: settings)
     monkeypatch.setattr(index_routes, "call_provider_reply", fake_provider)
     monkeypatch.setattr(index_routes, "log_event", lambda *_args, **_kwargs: None)

@@ -16,7 +16,9 @@ def started(monkeypatch):
     """Record which background loops would be started."""
     calls: list[str] = []
     monkeypatch.setattr(app, "start_scheduler", lambda: calls.append("cron"))
-    monkeypatch.setattr(memory_engine, "start_scheduler", lambda: calls.append("memory"))
+    monkeypatch.setattr(
+        memory_engine, "start_scheduler", lambda: calls.append("memory")
+    )
     monkeypatch.setattr(app, "start_update_watcher", lambda: calls.append("update"))
     return calls
 

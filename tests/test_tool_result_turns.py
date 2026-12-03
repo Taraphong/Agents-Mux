@@ -19,7 +19,9 @@ def test_tool_result_turn_is_wrapped_for_the_model():
     ]
     prepared = prepare_tool_result_turns(messages)
 
-    assert prepared[-1]["content"].startswith("The user approved the tool `run_command`")
+    assert prepared[-1]["content"].startswith(
+        "The user approved the tool `run_command`"
+    )
     assert '{"cod": 200}' in prepared[-1]["content"]
     assert "tool_result" not in prepared[-1]
     # The page and the history still render the stored turn unchanged.
@@ -44,7 +46,14 @@ def test_a_result_without_a_tool_name_still_produces_a_turn():
 
 def test_empty_output_does_not_break_the_wrapper():
     prepared = prepare_tool_result_turns(
-        [{"role": "user", "content": "", "tool_result": True, "tool_name": "list_files"}]
+        [
+            {
+                "role": "user",
+                "content": "",
+                "tool_result": True,
+                "tool_name": "list_files",
+            }
+        ]
     )
     assert prepared[0]["content"].endswith("unless it is the answer.")
 
@@ -52,7 +61,16 @@ def test_empty_output_does_not_break_the_wrapper():
 def test_braces_in_the_output_are_not_formatted_again():
     output = 'Tool result:\n{"nested": {"a": 1}}'
     prepared = prepare_tool_result_turns(
-        [{"role": "user", "content": output, "tool_result": True, "tool_name": "read_file"}]
+        [
+            {
+                "role": "user",
+                "content": output,
+                "tool_result": True,
+                "tool_name": "read_file",
+            }
+        ]
     )
     assert output in prepared[0]["content"]
-    assert "{" not in TOOL_RESULT_CONTINUATION.replace("{name}", "").replace("{output}", "")
+    assert "{" not in TOOL_RESULT_CONTINUATION.replace("{name}", "").replace(
+        "{output}", ""
+    )

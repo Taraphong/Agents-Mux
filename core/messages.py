@@ -106,8 +106,8 @@ STATUS_MESSAGES = {
         "compact_failed": "บีบอัด context ไม่สำเร็จ: {detail}",
         "compact_empty": "โมเดลไม่ได้ส่งสรุปกลับมา — ลองอีกครั้งหรือเปลี่ยนโมเดล",
         "rate_limited": "ทำรายการถี่เกินไป กรุณารอสักครู่แล้วลองใหม่",
-        "agent_setting_locked": "AI แก้ไข \"{field}\" ไม่ได้ เพราะเป็นการตั้งค่าที่เก็บข้อมูลลับหรือควบคุมสิทธิ์ของเครื่องมือ — เปลี่ยนได้จากหน้า Settings เท่านั้น",
-        "agent_setting_unknown": "ไม่รู้จักการตั้งค่า \"{field}\" — ใช้ get_settings เพื่อดูรายชื่อที่แก้ไขได้",
+        "agent_setting_locked": 'AI แก้ไข "{field}" ไม่ได้ เพราะเป็นการตั้งค่าที่เก็บข้อมูลลับหรือควบคุมสิทธิ์ของเครื่องมือ — เปลี่ยนได้จากหน้า Settings เท่านั้น',
+        "agent_setting_unknown": 'ไม่รู้จักการตั้งค่า "{field}" — ใช้ get_settings เพื่อดูรายชื่อที่แก้ไขได้',
     },
     "en": {
         "invalid_key": "{label} API key is invalid or unauthorized",
@@ -205,8 +205,8 @@ STATUS_MESSAGES = {
         "compact_failed": "Could not compress the context: {detail}",
         "compact_empty": "The model returned no summary; try again or switch models",
         "rate_limited": "Too many requests; wait a moment and try again",
-        "agent_setting_locked": "The AI cannot change \"{field}\": it stores a secret or controls tool permissions. Change it on the Settings page",
-        "agent_setting_unknown": "Unknown setting \"{field}\" — call get_settings for the names it may change",
+        "agent_setting_locked": 'The AI cannot change "{field}": it stores a secret or controls tool permissions. Change it on the Settings page',
+        "agent_setting_unknown": 'Unknown setting "{field}" — call get_settings for the names it may change',
     },
 }
 

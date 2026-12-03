@@ -119,7 +119,10 @@ def test_a_job_without_a_usable_retry_time_shows_nothing(value):
 def test_a_successful_job_shows_no_retry():
     now = datetime(2026, 11, 26, 6, 2, tzinfo=TZ)
 
-    assert render({"retry_at": "", "last_status": "success"}, now) == {"th": "", "en": ""}
+    assert render({"retry_at": "", "last_status": "success"}, now) == {
+        "th": "",
+        "en": "",
+    }
 
 
 def test_switching_language_rebuilds_the_job_list():

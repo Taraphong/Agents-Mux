@@ -30,7 +30,9 @@ def rotate(tmp_path: Path, content: bytes, **env: str) -> Path:
 
 
 def test_rotates_a_log_that_reached_the_size_limit(tmp_path):
-    log = rotate(tmp_path, b"a" * 150, AI_WEB_LOG_MAX_BYTES="100", AI_WEB_LOG_BACKUPS="2")
+    log = rotate(
+        tmp_path, b"a" * 150, AI_WEB_LOG_MAX_BYTES="100", AI_WEB_LOG_BACKUPS="2"
+    )
 
     assert not log.exists()
     assert (tmp_path / "ai-web.log.1").read_bytes() == b"a" * 150
@@ -38,15 +40,25 @@ def test_rotates_a_log_that_reached_the_size_limit(tmp_path):
 
 def test_keeps_only_the_configured_number_of_backups(tmp_path):
     for marker in (b"one", b"two", b"three"):
-        rotate(tmp_path, marker.ljust(150, b"."), AI_WEB_LOG_MAX_BYTES="100", AI_WEB_LOG_BACKUPS="2")
+        rotate(
+            tmp_path,
+            marker.ljust(150, b"."),
+            AI_WEB_LOG_MAX_BYTES="100",
+            AI_WEB_LOG_BACKUPS="2",
+        )
 
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["ai-web.log.1", "ai-web.log.2"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "ai-web.log.1",
+        "ai-web.log.2",
+    ]
     assert (tmp_path / "ai-web.log.1").read_bytes().startswith(b"three")
     assert (tmp_path / "ai-web.log.2").read_bytes().startswith(b"two")
 
 
 def test_zero_backups_disables_rotation(tmp_path):
-    log = rotate(tmp_path, b"a" * 150, AI_WEB_LOG_MAX_BYTES="100", AI_WEB_LOG_BACKUPS="0")
+    log = rotate(
+        tmp_path, b"a" * 150, AI_WEB_LOG_MAX_BYTES="100", AI_WEB_LOG_BACKUPS="0"
+    )
 
     assert log.read_bytes() == b"a" * 150
     assert sorted(path.name for path in tmp_path.iterdir()) == ["ai-web.log"]
@@ -54,7 +66,9 @@ def test_zero_backups_disables_rotation(tmp_path):
 
 def test_non_numeric_values_fall_back_to_the_defaults(tmp_path):
     # 150 bytes is far below the 5 MB default, so nothing rotates.
-    log = rotate(tmp_path, b"a" * 150, AI_WEB_LOG_MAX_BYTES="abc", AI_WEB_LOG_BACKUPS="xx")
+    log = rotate(
+        tmp_path, b"a" * 150, AI_WEB_LOG_MAX_BYTES="abc", AI_WEB_LOG_BACKUPS="xx"
+    )
 
     assert log.read_bytes() == b"a" * 150
     assert sorted(path.name for path in tmp_path.iterdir()) == ["ai-web.log"]

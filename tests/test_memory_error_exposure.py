@@ -30,7 +30,9 @@ def client(monkeypatch, tmp_path):
     return app.test_client()
 
 
-def test_vector_probe_keeps_the_sqlite_error_out_of_capabilities(engine, tmp_path, monkeypatch):
+def test_vector_probe_keeps_the_sqlite_error_out_of_capabilities(
+    engine, tmp_path, monkeypatch
+):
     import core.log
     from core.log import APP_LOGS
 
@@ -47,7 +49,10 @@ def test_vector_probe_keeps_the_sqlite_error_out_of_capabilities(engine, tmp_pat
     assert str(broken) not in str(caps)
 
     logged = [entry for entry in APP_LOGS if entry.get("event") == "memory.vector"]
-    assert any("broken-vec0.so" in str(entry.get("details", {}).get("error", "")) for entry in logged)
+    assert any(
+        "broken-vec0.so" in str(entry.get("details", {}).get("error", ""))
+        for entry in logged
+    )
 
 
 def test_vector_table_failure_logs_the_sqlite_error(engine, tmp_path, monkeypatch):
@@ -58,7 +63,9 @@ def test_vector_table_failure_logs_the_sqlite_error(engine, tmp_path, monkeypatc
     # Pretend the extension loaded so ensure_storage() tries the vec0 table;
     # this test machine has no vec0 module, which raises a DatabaseError.
     monkeypatch.setattr(
-        engine, "_vec_state", lambda _connection: {"checked": True, "ready": True, "error": ""}
+        engine,
+        "_vec_state",
+        lambda _connection: {"checked": True, "ready": True, "error": ""},
     )
     # The fixture already built the schema; drop it so ensure_storage() runs the
     # CREATE VIRTUAL TABLE branch that touches vec0 again.
@@ -78,7 +85,9 @@ def test_vector_table_failure_logs_the_sqlite_error(engine, tmp_path, monkeypatc
     assert logged and "vec0" in str(logged[-1].get("details", {}).get("error", ""))
 
 
-def test_model_summary_failure_returns_a_category_and_logs_the_detail(engine, tmp_path, monkeypatch):
+def test_model_summary_failure_returns_a_category_and_logs_the_detail(
+    engine, tmp_path, monkeypatch
+):
     import core.log
     from core.log import APP_LOGS
 
@@ -101,7 +110,9 @@ def test_model_summary_failure_returns_a_category_and_logs_the_detail(engine, tm
     assert MARKER not in error
 
     logged = [entry for entry in APP_LOGS if entry.get("event") == "memory.llm"]
-    assert any(MARKER in str(entry.get("details", {}).get("error", "")) for entry in logged)
+    assert any(
+        MARKER in str(entry.get("details", {}).get("error", "")) for entry in logged
+    )
 
 
 @pytest.mark.parametrize(
@@ -142,7 +153,9 @@ def test_memory_run_failure_returns_a_generic_message(client, monkeypatch):
     assert "memory run failed" in body["error"].lower()
 
     logged = [entry for entry in APP_LOGS if entry.get("event") == "memory.error"]
-    assert any(MARKER in str(entry.get("details", {}).get("error", "")) for entry in logged)
+    assert any(
+        MARKER in str(entry.get("details", {}).get("error", "")) for entry in logged
+    )
 
 
 def test_memory_run_busy_stays_a_conflict(client, monkeypatch):
