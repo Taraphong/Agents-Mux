@@ -6117,12 +6117,123 @@ body.light-theme .model-menu-thinking {
   align-items: flex-end;
   justify-content: center;
 }
-.usage-bar-fill {
+.usage-bar-stack {
   width: 100%;
   max-width: 36px;
   border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, #38bdf8, #818cf8);
+  overflow: hidden;
+  display: flex;
+  /* Reversed so the first segment sits at the bottom of the column. */
+  flex-direction: column-reverse;
   transition: height 0.3s ease;
+}
+.usage-seg {
+  flex-basis: 0;
+  flex-grow: 0;
+  min-height: 0;
+  transition: filter 0.15s ease;
+}
+/* Colours are the point of this chart: they separate input, output and
+   reasoning where the rest of the panel is deliberately monochrome. */
+.usage-swatch-input {
+  background-color: #60a5fa;
+}
+.usage-swatch-output {
+  background-color: #4ade80;
+}
+.usage-swatch-reasoning {
+  background-color: #c084fc;
+}
+.usage-swatch-total {
+  background-color: var(--muted);
+}
+body.light-theme .usage-swatch-input {
+  background-color: #2563eb;
+}
+body.light-theme .usage-swatch-output {
+  background-color: #16a34a;
+}
+body.light-theme .usage-swatch-reasoning {
+  background-color: #9333ea;
+}
+.usage-bar {
+  transition: opacity 0.15s ease;
+}
+.usage-chart:hover .usage-bar:not(:hover):not(:focus-visible) {
+  opacity: 0.45;
+}
+.usage-bar:hover .usage-seg,
+.usage-bar:focus-visible .usage-seg {
+  filter: brightness(1.15);
+}
+.usage-bar:focus-visible {
+  outline: none;
+}
+.usage-bar:focus-visible .usage-bar-stack {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 8px;
+  color: var(--muted, #94a3b8);
+  font-size: 0.68rem;
+}
+.usage-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.usage-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: none;
+}
+.usage-tooltip {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  min-width: 158px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel, #16181d);
+  color: var(--text, #e6ebf4);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  font-size: 0.72rem;
+  line-height: 1.6;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.usage-tooltip.show {
+  opacity: 1;
+  transform: none;
+}
+.usage-tooltip-title {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.usage-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.usage-tooltip-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #94a3b8);
+}
+.usage-tooltip-row > b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .usage-bar-date {
   position: absolute;
@@ -6727,9 +6838,6 @@ body.light-theme .network-option small {
 body.light-theme .usage-stat-total {
   background-color: var(--panel-hi);
   border-color: var(--line);
-}
-.usage-bar-fill {
-  background-color: var(--text);
 }
 .usage-provider-card,
 body.light-theme .usage-provider-card {
