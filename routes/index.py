@@ -838,7 +838,10 @@ def history_update(conversation_id: str):
                 return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
             if len(new_messages) > 5000:
                 return jsonify({"error": status_message(request_language(), "history_too_many_messages")}), 400
-            safe_roles = {"user", "assistant"}
+            # "divider" is a stored transcript marker (for example a stop the
+            # user requested); it carries a short kind in content and never
+            # reaches a provider.
+            safe_roles = {"user", "assistant", "divider"}
             stored_messages = record.get("messages") if isinstance(record.get("messages"), list) else []
             stored_by_id = {
                 str(message.get("message_id")): message
