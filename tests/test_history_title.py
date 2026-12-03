@@ -122,18 +122,24 @@ def test_an_empty_answer_is_reported_as_a_failed_summary(title_app):
     response = request_title(title_app)
 
     assert response.status_code == 502
-    assert response.get_json()["error"] == status_message("th", "title_generation_failed")
+    assert response.get_json()["error"] == status_message(
+        "th", "title_generation_failed"
+    )
     assert [entry["event"] for entry in title_app.logs] == ["title.empty"]
     assert len(title_app.calls) == 1
 
 
 def test_a_provider_with_no_text_reports_a_failed_summary(title_app):
-    title_app.answers = [ProviderEmptyResponse("Gemini response contained no text", "SAFETY")]
+    title_app.answers = [
+        ProviderEmptyResponse("Gemini response contained no text", "SAFETY")
+    ]
 
     response = request_title(title_app)
 
     assert response.status_code == 502
-    assert response.get_json()["error"] == status_message("th", "title_generation_failed")
+    assert response.get_json()["error"] == status_message(
+        "th", "title_generation_failed"
+    )
     assert [entry["event"] for entry in title_app.logs] == ["title.failed"]
     assert len(title_app.calls) == 1
 
@@ -144,7 +150,9 @@ def test_a_provider_failure_without_a_fallback_answers_502(title_app):
     response = request_title(title_app)
 
     assert response.status_code == 502
-    assert response.get_json()["error"] == status_message("th", "title_generation_failed")
+    assert response.get_json()["error"] == status_message(
+        "th", "title_generation_failed"
+    )
     assert [entry["event"] for entry in title_app.logs] == ["title.failed"]
     # Nothing is retried when no fallback model is configured.
     assert len(title_app.calls) == 1
@@ -152,7 +160,11 @@ def test_a_provider_failure_without_a_fallback_answers_502(title_app):
 
 def test_a_busy_primary_model_retries_on_the_fallback_model(title_app):
     title_app.settings.update(
-        {"fallback_enabled": True, "fallback_provider": "gemini", "fallback_model": "gemini-fallback"}
+        {
+            "fallback_enabled": True,
+            "fallback_provider": "gemini",
+            "fallback_model": "gemini-fallback",
+        }
     )
     title_app.answers = [http_error(503), "หัวข้อจากโมเดลสำรอง"]
 
@@ -191,15 +203,25 @@ def test_a_reasoning_reply_that_ran_out_of_room_retries_with_a_bigger_budget(tit
     assert response.status_code == 200
     assert response.get_json() == {"title": "หัวข้อที่ได้หลังจากให้พื้นที่คิดเพิ่ม"}
     assert len(title_app.calls) == 2
-    assert title_app.calls[0]["settings"]["max_tokens"] == index_routes.TITLE_MAX_OUTPUT_TOKENS
-    assert title_app.calls[1]["settings"]["max_tokens"] == index_routes.TITLE_RETRY_OUTPUT_TOKENS
+    assert (
+        title_app.calls[0]["settings"]["max_tokens"]
+        == index_routes.TITLE_MAX_OUTPUT_TOKENS
+    )
+    assert (
+        title_app.calls[1]["settings"]["max_tokens"]
+        == index_routes.TITLE_RETRY_OUTPUT_TOKENS
+    )
     assert title_app.calls[1]["settings"]["model"] == "gpt-test"
     assert [entry["event"] for entry in title_app.logs] == ["title.grow_budget"]
 
 
 def test_a_still_truncated_reply_falls_back_instead_of_failing(title_app):
     title_app.settings.update(
-        {"fallback_enabled": True, "fallback_provider": "gemini", "fallback_model": "gemini-fallback"}
+        {
+            "fallback_enabled": True,
+            "fallback_provider": "gemini",
+            "fallback_model": "gemini-fallback",
+        }
     )
     title_app.answers = [
         ProviderEmptyResponse("no text (finishReason=MAX_TOKENS)", "MAX_TOKENS"),
@@ -213,14 +235,24 @@ def test_a_still_truncated_reply_falls_back_instead_of_failing(title_app):
     assert response.get_json() == {"title": "หัวข้อจากโมเดลสำรอง"}
     assert len(title_app.calls) == 3
     assert title_app.calls[2]["settings"]["model"] == "gemini-fallback"
-    assert title_app.calls[2]["settings"]["max_tokens"] == index_routes.TITLE_RETRY_OUTPUT_TOKENS
-    assert [entry["event"] for entry in title_app.logs] == ["title.grow_budget", "title.retry"]
+    assert (
+        title_app.calls[2]["settings"]["max_tokens"]
+        == index_routes.TITLE_RETRY_OUTPUT_TOKENS
+    )
+    assert [entry["event"] for entry in title_app.logs] == [
+        "title.grow_budget",
+        "title.retry",
+    ]
     assert title_app.logs[1]["details"]["finish_reason"] == "MAX_TOKENS"
 
 
 def test_an_authentication_error_is_not_retried(title_app):
     title_app.settings.update(
-        {"fallback_enabled": True, "fallback_provider": "gemini", "fallback_model": "gemini-fallback"}
+        {
+            "fallback_enabled": True,
+            "fallback_provider": "gemini",
+            "fallback_model": "gemini-fallback",
+        }
     )
     title_app.answers = [http_error(401)]
 
@@ -251,7 +283,9 @@ def test_a_fallback_pointing_at_the_same_model_is_not_used(title_app):
 
 
 def test_the_question_is_required(title_app):
-    response = title_app.client.post("/api/history/title", json={"question": "  ", "lang": "th"})
+    response = title_app.client.post(
+        "/api/history/title", json={"question": "  ", "lang": "th"}
+    )
 
     assert response.status_code == 400
     assert title_app.calls == []

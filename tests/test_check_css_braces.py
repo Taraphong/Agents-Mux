@@ -33,12 +33,7 @@ def write_css(tmp_path: Path, text: str) -> Path:
 def test_unclosed_block_reports_the_line_that_opened_it(checker, tmp_path, capsys):
     path = write_css(
         tmp_path,
-        ".a { color: red; }\n"
-        ".b {\n"
-        "  color: blue;\n"
-        "}\n"
-        ".c {\n"
-        "  color: green;\n",
+        ".a { color: red; }\n.b {\n  color: blue;\n}\n.c {\n  color: green;\n",
     )
 
     problems = checker.scan(path)
@@ -65,7 +60,7 @@ def test_braces_inside_comments_and_strings_are_ignored(checker, tmp_path):
     path = write_css(
         tmp_path,
         "/* a comment may contain } and { freely */\n"
-        ".a::after { content: \"}\"; }\n"
+        '.a::after { content: "}"; }\n'
         ".b { background: url('x{y}.png'); }\n"
         "/* another } here */\n",
     )

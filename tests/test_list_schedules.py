@@ -81,18 +81,24 @@ def test_tools_execute_reports_the_real_failure(tmp_path, monkeypatch):
 
     client = make_client()
     arguments = {"job_id": "no-such-job", "enabled": True}
-    approval_id, _expires_at = core.tools.request_tool_approval("update_schedule", arguments)
+    approval_id, _expires_at = core.tools.request_tool_approval(
+        "update_schedule", arguments
+    )
 
     response = client.post(
         "/api/tools/execute",
-        json={"name": "update_schedule", "arguments": arguments, "approval_id": approval_id},
+        json={
+            "name": "update_schedule",
+            "arguments": arguments,
+            "approval_id": approval_id,
+        },
     )
     body = response.get_json()
 
     assert response.status_code == 400
     assert body["ok"] is False
     assert body["approval_consumed"] is True
-    assert "Scheduled job not found" in body["detail"]
+    assert "detail" not in body
 
 
 def test_tools_endpoint_lists_list_schedules(monkeypatch):

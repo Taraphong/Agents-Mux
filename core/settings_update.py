@@ -162,7 +162,7 @@ def _reject_locked_agent_keys(body: dict[str, Any]) -> None:
     def locked(field: str) -> None:
         raise SettingsUpdateError(
             "agent_setting_locked",
-            f"The AI cannot change \"{field}\": the Settings page owns the secrets, "
+            f'The AI cannot change "{field}": the Settings page owns the secrets, '
             "the endpoints a key is sent to, and the tool and bot permissions. "
             "Ask the user to change it there.",
             field=field,
@@ -174,7 +174,7 @@ def _reject_locked_agent_keys(body: dict[str, Any]) -> None:
         if key not in AGENT_SETTING_KEYS:
             raise SettingsUpdateError(
                 "agent_setting_unknown",
-                f"Unknown setting \"{key}\". Read get_settings for the names it may change.",
+                f'Unknown setting "{key}". Read get_settings for the names it may change.',
                 field=key,
             )
     memory = body.get("memory")
@@ -198,12 +198,16 @@ def apply_settings_payload(
     :class:`SettingsUpdateError` for a value that must not be stored.
     """
     if not isinstance(body, dict):
-        raise SettingsUpdateError("invalid_body", "The settings payload must be a JSON object")
+        raise SettingsUpdateError(
+            "invalid_body", "The settings payload must be a JSON object"
+        )
     if agent:
         _reject_locked_agent_keys(body)
     previous_provider = normalize_provider(current.get("provider"))
     previous_base_url = current.get("base_url")
-    previous_memory = current.get("memory") if isinstance(current.get("memory"), dict) else {}
+    previous_memory = (
+        current.get("memory") if isinstance(current.get("memory"), dict) else {}
+    )
     previous_memory_base_url = previous_memory.get("base_url")
     for key in ALLOWED_SETTING_KEYS:
         if key in body:
@@ -218,44 +222,71 @@ def apply_settings_payload(
         # stops hf/or/groq requests from being sent to the previous endpoint.
         current["base_url"] = ""
     current["agent_name"] = str(current.get("agent_name") or "Mux").strip()[:80]
-    current["agent_role"] = str(current.get("agent_role") or "A versatile AI assistant").strip()[:500]
+    current["agent_role"] = str(
+        current.get("agent_role") or "A versatile AI assistant"
+    ).strip()[:500]
     language = str(current.get("response_language") or "auto").strip().lower()
-    current["response_language"] = language if language in {"auto", "th", "en"} else "auto"
-    current["response_style"] = str(current.get("response_style") or "Friendly, concise, and clear").strip()[:500]
+    current["response_language"] = (
+        language if language in {"auto", "th", "en"} else "auto"
+    )
+    current["response_style"] = str(
+        current.get("response_style") or "Friendly, concise, and clear"
+    ).strip()[:500]
     current["use_markdown"] = bool(current.get("use_markdown", True))
-    current["ask_clarifying_questions"] = bool(current.get("ask_clarifying_questions", True))
+    current["ask_clarifying_questions"] = bool(
+        current.get("ask_clarifying_questions", True)
+    )
     thinking_level = str(current.get("thinking_level") or "off").strip().lower()
-    current["thinking_level"] = thinking_level if thinking_level in {"off", "low", "medium", "high"} else "off"
+    current["thinking_level"] = (
+        thinking_level if thinking_level in {"off", "low", "medium", "high"} else "off"
+    )
     current["fallback_enabled"] = bool(current.get("fallback_enabled"))
     current["fallback_provider"] = normalize_provider(current.get("fallback_provider"))
     current["fallback_model"] = str(current.get("fallback_model") or "")[:200]
     current["visible_models"] = normalize_visible_models(current.get("visible_models"))
-    current["gemini_live_model"] = str(current.get("gemini_live_model") or "").strip()[:120]
+    current["gemini_live_model"] = str(current.get("gemini_live_model") or "").strip()[
+        :120
+    ]
     current["gemini_agent"] = str(current.get("gemini_agent") or "").strip()[:100]
-    current["gemini_decision_model"] = str(current.get("gemini_decision_model") or "").strip()[:100]
+    current["gemini_decision_model"] = str(
+        current.get("gemini_decision_model") or ""
+    ).strip()[:100]
     current["discord_enabled"] = bool(current.get("discord_enabled"))
-    current["discord_prefix"] = str(current.get("discord_prefix") or "!ai").strip()[:30] or "!ai"
+    current["discord_prefix"] = (
+        str(current.get("discord_prefix") or "!ai").strip()[:30] or "!ai"
+    )
     # Invalid allowlist entries reject the save instead of being skipped: a
     # dropped typo would empty the list and silently lift the restriction.
-    allowed_users, invalid_users = parse_discord_ids(current.get("discord_allowed_users"))
-    allowed_channels, invalid_channels = parse_discord_ids(current.get("discord_allowed_channels"))
+    allowed_users, invalid_users = parse_discord_ids(
+        current.get("discord_allowed_users")
+    )
+    allowed_channels, invalid_channels = parse_discord_ids(
+        current.get("discord_allowed_channels")
+    )
     if invalid_users or invalid_channels:
         raise SettingsUpdateError(
             "discord_ids_invalid",
-            "Discord IDs must be numbers only: " + ", ".join((invalid_users + invalid_channels)[:5]),
+            "Discord IDs must be numbers only: "
+            + ", ".join((invalid_users + invalid_channels)[:5]),
             ids=", ".join((invalid_users + invalid_channels)[:5]),
         )
     current["discord_allowed_users"] = allowed_users
     current["discord_allowed_channels"] = allowed_channels
     current["machine_access"] = bool(current.get("machine_access", True))
     current["agent_mode"] = bool(current.get("agent_mode", False))
-    current["agent_tool_timeout"] = normalize_tool_timeout(current.get("agent_tool_timeout"))
-    current["agent_tool_timeouts"] = normalize_tool_timeouts(current.get("agent_tool_timeouts"))
+    current["agent_tool_timeout"] = normalize_tool_timeout(
+        current.get("agent_tool_timeout")
+    )
+    current["agent_tool_timeouts"] = normalize_tool_timeouts(
+        current.get("agent_tool_timeouts")
+    )
     current["update"] = normalize_update_settings(current.get("update"))
     current["temperature"] = _bounded_number(
         current.get("temperature"), 0.0, 2.0, DEFAULT_SETTINGS["temperature"]
     )
-    current["top_p"] = _bounded_number(current.get("top_p"), 0.0, 1.0, DEFAULT_SETTINGS["top_p"])
+    current["top_p"] = _bounded_number(
+        current.get("top_p"), 0.0, 1.0, DEFAULT_SETTINGS["top_p"]
+    )
     current["max_tokens"] = _bounded_int(
         current.get("max_tokens"), 1, 200_000, DEFAULT_SETTINGS["max_tokens"]
     )
@@ -268,7 +299,11 @@ def apply_settings_payload(
         valid_policies = {"always", "never", "default"}
         cleaned_policies: dict[str, str] = {}
         for tool_name, policy in raw_policies.items():
-            if isinstance(tool_name, str) and isinstance(policy, str) and policy in valid_policies:
+            if (
+                isinstance(tool_name, str)
+                and isinstance(policy, str)
+                and policy in valid_policies
+            ):
                 cleaned_policies[tool_name] = policy
         current["tool_approval_policies"] = cleaned_policies
     raw_skills = current.get("skills")
@@ -280,7 +315,11 @@ def apply_settings_payload(
     ]
     if allow_secrets:
         discord_token = body.get("discord_token")
-        if isinstance(discord_token, str) and discord_token.strip() and discord_token != MASK:
+        if (
+            isinstance(discord_token, str)
+            and discord_token.strip()
+            and discord_token != MASK
+        ):
             current["discord_token"] = discord_token.strip()
         new_key = body.get("api_key")
         if isinstance(new_key, str) and new_key.strip() and new_key != MASK:
@@ -298,9 +337,14 @@ def apply_settings_payload(
             custom_value = custom_key.get("value")
             if isinstance(custom_value, str) and "\x00" in custom_value:
                 raise SettingsUpdateError(
-                    "custom_key_nul", "A Custom API key value must not contain NUL characters"
+                    "custom_key_nul",
+                    "A Custom API key value must not contain NUL characters",
                 )
-            if isinstance(custom_value, str) and custom_value.strip() and custom_value.strip() != MASK:
+            if (
+                isinstance(custom_value, str)
+                and custom_value.strip()
+                and custom_value.strip() != MASK
+            ):
                 keys = stored_custom_api_keys(current)
                 keys[custom_name] = custom_value.strip()
                 current["custom_api_keys"] = keys
@@ -316,7 +360,9 @@ def apply_settings_payload(
                 current["custom_api_keys"] = keys
     current.pop("api_key", None)
     memory_update = current.get("memory")
-    if isinstance(memory_update, dict) and MASK[:2] in str(memory_update.get("base_url") or ""):
+    if isinstance(memory_update, dict) and MASK[:2] in str(
+        memory_update.get("base_url") or ""
+    ):
         # The memory Base URL is masked the same way, so the mask keeps the
         # stored endpoint instead of overwriting it.
         current["memory"] = {**memory_update, "base_url": previous_memory_base_url}
@@ -338,11 +384,16 @@ def settings_snapshot(settings: dict[str, Any] | None = None) -> dict[str, Any]:
     both Base URLs.
     """
     settings = load_settings() if settings is None else settings
-    snapshot = {key: value for key, value in settings.items() if key not in SECRET_SETTING_KEYS}
+    snapshot = {
+        key: value for key, value in settings.items() if key not in SECRET_SETTING_KEYS
+    }
     snapshot["base_url"] = mask_url_credentials(snapshot.get("base_url"))
     memory = snapshot.get("memory")
     if isinstance(memory, dict):
-        snapshot["memory"] = {**memory, "base_url": mask_url_credentials(memory.get("base_url"))}
+        snapshot["memory"] = {
+            **memory,
+            "base_url": mask_url_credentials(memory.get("base_url")),
+        }
     provider = normalize_provider(settings.get("provider"))
     snapshot["provider"] = provider
     snapshot["has_api_key"] = bool(stored_api_keys(settings).get(provider))

@@ -1,0 +1,35 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+extend-exclude = ["llm-wiki", "workspace", "vendor"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["core", "routes", "services"]
+check_untyped_defs = true
+ignore_missing_imports = true
+follow_imports = "skip"
+# Existing type debt is tracked separately; keep the remaining mypy checks active.
+disable_error_code = [
+    "arg-type",
+    "assignment",
+    "call-overload",
+    "index",
+    "misc",
+    "no-redef",
+    "return-value",
+    "union-attr",
+    "var-annotated",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["core", "routes", "services"]
+
+[tool.coverage.report]
+fail_under = 45
+show_missing = true
+skip_covered = true

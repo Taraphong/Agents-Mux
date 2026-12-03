@@ -24,7 +24,9 @@ def module_files():
             if path.name == "__init__.py":
                 name = package
             else:
-                name = f"{package}." + ".".join(path.relative_to(PROJECT_ROOT / package).with_suffix("").parts)
+                name = f"{package}." + ".".join(
+                    path.relative_to(PROJECT_ROOT / package).with_suffix("").parts
+                )
             yield name, path
 
 
@@ -66,7 +68,7 @@ def find_cycle(graph):
         stack.append(node)
         for neighbour in graph[node]:
             if state.get(neighbour) == 1:
-                return stack[stack.index(neighbour):] + [neighbour]
+                return stack[stack.index(neighbour) :] + [neighbour]
             if not state.get(neighbour):
                 found = visit(neighbour, stack)
                 if found:
@@ -89,7 +91,11 @@ def test_providers_never_import_the_memory_engine():
 
 
 def test_each_entry_module_imports_in_a_fresh_interpreter():
-    for statement in ("import memory_engine", "import core.providers", "import core.prompts"):
+    for statement in (
+        "import memory_engine",
+        "import core.providers",
+        "import core.prompts",
+    ):
         result = subprocess.run(
             [sys.executable, "-c", statement],
             cwd=PROJECT_ROOT,

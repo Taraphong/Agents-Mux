@@ -53,7 +53,11 @@ def entry(provider="openai", model="gpt-4.1", **tokens):
 
 
 def test_record_usage_writes_one_parseable_entry(ledger_path):
-    record_usage("openai", "gpt-4.1", {"input_tokens": 12, "output_tokens": 4, "total_tokens": 16})
+    record_usage(
+        "openai",
+        "gpt-4.1",
+        {"input_tokens": 12, "output_tokens": 4, "total_tokens": 16},
+    )
 
     entries = read_usage_entries()
     assert len(entries) == 1
@@ -80,9 +84,20 @@ def test_summarize_groups_by_provider_and_model(ledger_path):
     write_entries(
         ledger_path,
         [
-            entry("openai", "gpt-4.1", input_tokens=10, output_tokens=5, total_tokens=15),
-            entry("openai", "gpt-4.1", input_tokens=20, output_tokens=10, total_tokens=30),
-            entry("gemini", "gemini-2.5-pro", input_tokens=100, output_tokens=40, reasoning_tokens=8, total_tokens=148),
+            entry(
+                "openai", "gpt-4.1", input_tokens=10, output_tokens=5, total_tokens=15
+            ),
+            entry(
+                "openai", "gpt-4.1", input_tokens=20, output_tokens=10, total_tokens=30
+            ),
+            entry(
+                "gemini",
+                "gemini-2.5-pro",
+                input_tokens=100,
+                output_tokens=40,
+                reasoning_tokens=8,
+                total_tokens=148,
+            ),
         ],
     )
 
@@ -142,12 +157,22 @@ def test_reasoning_inside_output_is_flagged_on_the_entry():
     inside = usage_entry(
         "openai",
         "gpt-4.1",
-        {"input_tokens": 100, "output_tokens": 50, "reasoning_tokens": 20, "total_tokens": 150},
+        {
+            "input_tokens": 100,
+            "output_tokens": 50,
+            "reasoning_tokens": 20,
+            "total_tokens": 150,
+        },
     )
     separate = usage_entry(
         "gemini",
         "gemini-2.5-pro",
-        {"input_tokens": 100, "output_tokens": 50, "reasoning_tokens": 20, "total_tokens": 170},
+        {
+            "input_tokens": 100,
+            "output_tokens": 50,
+            "reasoning_tokens": 20,
+            "total_tokens": 170,
+        },
     )
 
     assert inside["reasoning_in_output"] is True
@@ -158,8 +183,22 @@ def test_daily_row_marks_reasoning_already_counted_in_output(ledger_path):
     write_entries(
         ledger_path,
         [
-            entry("openai", "gpt-4.1", input_tokens=100, output_tokens=50, reasoning_tokens=20, total_tokens=150),
-            entry("gemini", "gemini-2.5-pro", input_tokens=100, output_tokens=50, reasoning_tokens=20, total_tokens=170),
+            entry(
+                "openai",
+                "gpt-4.1",
+                input_tokens=100,
+                output_tokens=50,
+                reasoning_tokens=20,
+                total_tokens=150,
+            ),
+            entry(
+                "gemini",
+                "gemini-2.5-pro",
+                input_tokens=100,
+                output_tokens=50,
+                reasoning_tokens=20,
+                total_tokens=170,
+            ),
         ],
     )
 
@@ -184,7 +223,14 @@ def test_daily_row_marks_reasoning_already_counted_in_output(ledger_path):
 
 
 def test_ledger_lines_without_the_flag_are_inferred(ledger_path):
-    legacy = entry("openai", "gpt-4.1", input_tokens=100, output_tokens=50, reasoning_tokens=20, total_tokens=150)
+    legacy = entry(
+        "openai",
+        "gpt-4.1",
+        input_tokens=100,
+        output_tokens=50,
+        reasoning_tokens=20,
+        total_tokens=150,
+    )
     assert "reasoning_in_output" not in legacy
     write_entries(ledger_path, [legacy])
 
@@ -211,13 +257,20 @@ def test_days_are_clamped_to_the_four_offered_windows():
 
 def test_reasoning_details_are_read_from_each_provider_path():
     openai_usage = {"completion_tokens_details": {"reasoning_tokens": 21}}
-    assert reasoning_token_count(openai_usage, ("completion_tokens_details", "reasoning_tokens")) == 21
+    assert (
+        reasoning_token_count(
+            openai_usage, ("completion_tokens_details", "reasoning_tokens")
+        )
+        == 21
+    )
 
     gemini_usage = {"thoughtsTokenCount": 9}
     assert reasoning_token_count(gemini_usage, ("thoughtsTokenCount",)) == 9
 
     assert reasoning_token_count({}, ("thoughtsTokenCount",)) is None
-    assert reasoning_token_count({"reasoning_tokens": True}, ("reasoning_tokens",)) is None
+    assert (
+        reasoning_token_count({"reasoning_tokens": True}, ("reasoning_tokens",)) is None
+    )
 
 
 def test_reasoning_detail_does_not_mutate_the_original_usage():

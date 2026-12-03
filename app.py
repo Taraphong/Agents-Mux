@@ -58,7 +58,9 @@ from services.scheduler import start_scheduler  # noqa: E402
 app = Flask(__name__)
 # Reject oversized bodies before they reach the JSON parser or the history
 # writer. The default fits a 10 MB attachment plus base64 overhead.
-app.config["MAX_CONTENT_LENGTH"] = env_int("AI_WEB_MAX_CONTENT_BYTES", 16 * 1024 * 1024, 64 * 1024)
+app.config["MAX_CONTENT_LENGTH"] = env_int(
+    "AI_WEB_MAX_CONTENT_BYTES", 16 * 1024 * 1024, 64 * 1024
+)
 
 if AUTH_TRUST_PROXY:
     # Honour X-Forwarded-Proto/Host when TLS terminates at a reverse proxy so
@@ -73,7 +75,9 @@ try:
     # templates must exist before the first chat turn or scheduled job runs.
     ensure_wiki()
 except OSError as exc:
-    LOGGER.warning("Could not create the agent working folder or llm-wiki vault: %s", exc)
+    LOGGER.warning(
+        "Could not create the agent working folder or llm-wiki vault: %s", exc
+    )
 
 
 @app.before_request
@@ -86,14 +90,32 @@ def reject_cross_site_mutation():
     # defeated by a spoofed or proxy-supplied Host / X-Forwarded-Host.
     fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
     if fetch_site in {"cross-site", "same-site"}:
-        log_event("security.cross_site", "Rejected a cross-site request", path=request.path, method=request.method, site=fetch_site)
-        return jsonify({"error": status_message(request_language(), "cross_origin")}), 403
+        log_event(
+            "security.cross_site",
+            "Rejected a cross-site request",
+            path=request.path,
+            method=request.method,
+            site=fetch_site,
+        )
+        return jsonify(
+            {"error": status_message(request_language(), "cross_origin")}
+        ), 403
     origin = request.headers.get("Origin", "").strip()
     if origin:
         parsed = urlsplit(origin)
-        if not (parsed.scheme in {"http", "https"} and parsed.netloc.lower() == request.host.lower()):
-            log_event("security.cross_origin", "Rejected a request from another origin", path=request.path, method=request.method)
-            return jsonify({"error": status_message(request_language(), "cross_origin")}), 403
+        if not (
+            parsed.scheme in {"http", "https"}
+            and parsed.netloc.lower() == request.host.lower()
+        ):
+            log_event(
+                "security.cross_origin",
+                "Rejected a request from another origin",
+                path=request.path,
+                method=request.method,
+            )
+            return jsonify(
+                {"error": status_message(request_language(), "cross_origin")}
+            ), 403
     # Only a request that will actually be served counts as the owner being
     # active: recording it before these checks let rejected cross-site requests
     # postpone the nightly memory run. An unpaired client is rejected below.
@@ -105,7 +127,9 @@ def reject_cross_site_mutation():
 @app.errorhandler(413)
 def request_too_large(_error):
     """Answer an oversized upload with JSON instead of Werkzeug's HTML page."""
-    return jsonify({"error": status_message(request_language(allow_body=False), "body_too_large")}), 413
+    return jsonify(
+        {"error": status_message(request_language(allow_body=False), "body_too_large")}
+    ), 413
 
 
 @app.before_request
@@ -119,7 +143,12 @@ def require_web_auth():
     if current_auth_session():
         return None
     if path.startswith("/api/"):
-        return jsonify({"error": status_message(request_language(), "pairing_required"), "auth_required": True}), 401
+        return jsonify(
+            {
+                "error": status_message(request_language(), "pairing_required"),
+                "auth_required": True,
+            }
+        ), 401
     return redirect("/pair", code=302)
 
 
@@ -152,10 +181,16 @@ def auth_cli(argv: list[str]) -> bool:
     if "--pairing-key" not in argv and "--revoke-sessions" not in argv:
         return False
     if "--revoke-sessions" in argv:
-        print(f"✅ Revoked every connected device ({revoke_all_auth_sessions()})", flush=True)
+        print(
+            f"✅ Revoked every connected device ({revoke_all_auth_sessions()})",
+            flush=True,
+        )
     if "--pairing-key" in argv:
         if not AUTH_ENABLED:
-            print("Web auth is off — set AI_WEB_AUTH=on to create a Pairing Key", flush=True)
+            print(
+                "Web auth is off — set AI_WEB_AUTH=on to create a Pairing Key",
+                flush=True,
+            )
             return True
         label = "cli"
         if "--label" in argv:
@@ -217,9 +252,17 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", "5000"))
     ssl_context = tls_configuration()
     scheme = "https" if ssl_context else "http"
-    print(f"🔒 Serving at {scheme}://<ip>:{port}" if ssl_context else f"🌐 Serving at http://<ip>:{port}", flush=True)
+    print(
+        f"🔒 Serving at {scheme}://<ip>:{port}"
+        if ssl_context
+        else f"🌐 Serving at http://<ip>:{port}",
+        flush=True,
+    )
     if ssl_context:
-        print("   Session cookies are marked Secure because request.is_secure is true", flush=True)
+        print(
+            "   Session cookies are marked Secure because request.is_secure is true",
+            flush=True,
+        )
         # Handshake per connection so a client that never sends TLS data
         # cannot block the accept loop.
         server = TLSServer("0.0.0.0", port, app, build_tls_context(ssl_context))

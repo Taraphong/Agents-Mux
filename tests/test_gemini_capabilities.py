@@ -29,9 +29,15 @@ def clear_capability_cache():
 
 def catalog():
     return [
-        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+        {
+            "name": "models/gemini-2.5-flash",
+            "supportedGenerationMethods": ["generateContent"],
+        },
         {"name": "models/aqa", "supportedGenerationMethods": ["generateAnswer"]},
-        {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]},
+        {
+            "name": "models/gemini-embedding-001",
+            "supportedGenerationMethods": ["embedContent"],
+        },
         {"name": "models/lyria-3.5", "supportedGenerationMethods": ["generateContent"]},
     ]
 
@@ -44,9 +50,13 @@ def probed(monkeypatch):
     def fake_probe(name, group, methods, settings, key):
         return answers.get(name, GEMINI_PROBE_READY)
 
-    monkeypatch.setattr(core.providers, "gemini_model_metadata", lambda settings: catalog())
     monkeypatch.setattr(
-        core.providers, "gemini_agent_presets", lambda settings: (["antigravity"], False)
+        core.providers, "gemini_model_metadata", lambda settings: catalog()
+    )
+    monkeypatch.setattr(
+        core.providers,
+        "gemini_agent_presets",
+        lambda settings: (["antigravity"], False),
     )
     monkeypatch.setattr(core.providers, "gemini_probe_model", fake_probe)
     monkeypatch.setattr(
@@ -152,10 +162,18 @@ def test_probe_uses_each_group_method(monkeypatch):
     monkeypatch.setattr(core.providers, "gemini_post", fake_post)
 
     assert gemini_probe_group(
-        "multimodal", ["gemini-2.5-flash"], {"gemini-2.5-flash": {"generateContent"}}, SETTINGS, "k"
+        "multimodal",
+        ["gemini-2.5-flash"],
+        {"gemini-2.5-flash": {"generateContent"}},
+        SETTINGS,
+        "k",
     ) == {"ready": ["gemini-2.5-flash"], "unverified": []}
     assert gemini_probe_group(
-        "other", ["gemini-embedding-001"], {"gemini-embedding-001": {"embedContent"}}, SETTINGS, "k"
+        "other",
+        ["gemini-embedding-001"],
+        {"gemini-embedding-001": {"embedContent"}},
+        SETTINGS,
+        "k",
     ) == {"ready": ["gemini-embedding-001"], "unverified": []}
     assert gemini_probe_group(
         "other", ["lyria-3.5"], {"lyria-3.5": {"generateContent"}}, SETTINGS, "k"
@@ -181,7 +199,9 @@ def test_probe_is_bounded_and_skips_media_models(monkeypatch):
     monkeypatch.setattr(
         core.providers,
         "gemini_probe_model",
-        lambda name, group, methods, settings, key: probed.append(name) or GEMINI_PROBE_READY,
+        lambda name, group, methods, settings, key: (
+            probed.append(name) or GEMINI_PROBE_READY
+        ),
     )
     names = [f"model-{index}" for index in range(30)]
 
@@ -192,8 +212,14 @@ def test_probe_is_bounded_and_skips_media_models(monkeypatch):
     assert len(probed) == limit
 
     probed.clear()
-    media = ["gemini-2.5-flash", "gemini-2.5-flash-preview-tts", "gemini-2.5-flash-image"]
-    assert gemini_probe_group("multimodal", media, {}, SETTINGS, "k")["ready"] == ["gemini-2.5-flash"]
+    media = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-preview-tts",
+        "gemini-2.5-flash-image",
+    ]
+    assert gemini_probe_group("multimodal", media, {}, SETTINGS, "k")["ready"] == [
+        "gemini-2.5-flash"
+    ]
     assert probed == ["gemini-2.5-flash"]
 
 
@@ -212,7 +238,11 @@ def test_a_rate_limit_is_retried_once_before_a_model_is_unverified(monkeypatch):
     monkeypatch.setattr(core.providers.time, "sleep", lambda seconds: None)
 
     assert gemini_probe_group(
-        "multimodal", ["gemini-2.5-flash"], {"gemini-2.5-flash": {"generateContent"}}, SETTINGS, "k"
+        "multimodal",
+        ["gemini-2.5-flash"],
+        {"gemini-2.5-flash": {"generateContent"}},
+        SETTINGS,
+        "k",
     ) == {"ready": ["gemini-2.5-flash"], "unverified": []}
 
 
@@ -240,7 +270,11 @@ def test_a_network_failure_is_unverified_not_unavailable(monkeypatch):
     monkeypatch.setattr(core.providers, "gemini_post", exploding_post)
 
     assert gemini_probe_group(
-        "multimodal", ["gemini-2.5-flash"], {"gemini-2.5-flash": {"generateContent"}}, SETTINGS, "k"
+        "multimodal",
+        ["gemini-2.5-flash"],
+        {"gemini-2.5-flash": {"generateContent"}},
+        SETTINGS,
+        "k",
     ) == {"ready": [], "unverified": ["gemini-2.5-flash"]}
 
 

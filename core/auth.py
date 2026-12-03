@@ -99,8 +99,12 @@ def auth_expired(record: dict[str, Any], now: datetime) -> bool:
 
 def prune_auth_state(state: dict[str, Any], now: datetime) -> None:
     """Drop expired keys and sessions so the store does not grow forever."""
-    state["pairing_keys"] = [item for item in state["pairing_keys"] if not auth_expired(item, now)]
-    state["sessions"] = [item for item in state["sessions"] if not auth_expired(item, now)]
+    state["pairing_keys"] = [
+        item for item in state["pairing_keys"] if not auth_expired(item, now)
+    ]
+    state["sessions"] = [
+        item for item in state["sessions"] if not auth_expired(item, now)
+    ]
 
 
 def normalize_pairing_key(raw_key: Any) -> str:
@@ -111,7 +115,7 @@ def normalize_pairing_key(raw_key: Any) -> str:
 
 def format_pairing_key(key: str) -> str:
     """Group a pairing key into readable blocks, e.g. ABCD-EFGH-JKLM."""
-    return "-".join(key[index:index + 4] for index in range(0, len(key), 4))
+    return "-".join(key[index : index + 4] for index in range(0, len(key), 4))
 
 
 def generate_pairing_key(label: str = "") -> dict[str, Any]:
@@ -121,20 +125,32 @@ def generate_pairing_key(label: str = "") -> dict[str, Any]:
         state = load_auth_state()
         prune_auth_state(state, now)
         while True:
-            key = "".join(secrets.choice(AUTH_KEY_ALPHABET) for _ in range(AUTH_KEY_LENGTH))
+            key = "".join(
+                secrets.choice(AUTH_KEY_ALPHABET) for _ in range(AUTH_KEY_LENGTH)
+            )
             digest = hash_auth_token(key)
-            if not any(hmac.compare_digest(str(item.get("hash") or ""), digest) for item in state["pairing_keys"]):
+            if not any(
+                hmac.compare_digest(str(item.get("hash") or ""), digest)
+                for item in state["pairing_keys"]
+            ):
                 break
         record = {
             "id": secrets.token_hex(8),
             "hash": digest,
             "label": str(label or "").strip()[:60],
             "created_at": auth_timestamp(now),
-            "expires_at": auth_timestamp(now + timedelta(minutes=AUTH_PAIRING_TTL_MINUTES)),
+            "expires_at": auth_timestamp(
+                now + timedelta(minutes=AUTH_PAIRING_TTL_MINUTES)
+            ),
         }
         state["pairing_keys"].append(record)
         save_auth_state(state)
-    return {"key": format_pairing_key(key), "id": record["id"], "expires_at": record["expires_at"], "ttl_minutes": AUTH_PAIRING_TTL_MINUTES}
+    return {
+        "key": format_pairing_key(key),
+        "id": record["id"],
+        "expires_at": record["expires_at"],
+        "ttl_minutes": AUTH_PAIRING_TTL_MINUTES,
+    }
 
 
 def consume_pairing_key(raw_key: Any) -> bool:
@@ -163,7 +179,11 @@ def pairing_attempt_allowed(client_ip: str) -> bool:
     """Rate-limit pairing attempts per client address."""
     now = time.time()
     with AUTH_LOCK:
-        recent = [stamp for stamp in AUTH_PAIRING_FAILURES.get(client_ip, []) if now - stamp < AUTH_PAIRING_FAILURE_WINDOW]
+        recent = [
+            stamp
+            for stamp in AUTH_PAIRING_FAILURES.get(client_ip, [])
+            if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
+        ]
         AUTH_PAIRING_FAILURES[client_ip] = recent
         return len(recent) < AUTH_PAIRING_MAX_FAILURES
 
@@ -173,11 +193,15 @@ def record_pairing_failure(client_ip: str) -> None:
     with AUTH_LOCK:
         AUTH_PAIRING_FAILURES.setdefault(client_ip, []).append(time.time())
         if len(AUTH_PAIRING_FAILURES) > 500:
-            for stale_ip in [ip for ip, stamps in AUTH_PAIRING_FAILURES.items() if not stamps]:
+            for stale_ip in [
+                ip for ip, stamps in AUTH_PAIRING_FAILURES.items() if not stamps
+            ]:
                 AUTH_PAIRING_FAILURES.pop(stale_ip, None)
 
 
-def create_auth_session(label: str = "", user_agent: str = "", client_ip: str = "") -> str:
+def create_auth_session(
+    label: str = "", user_agent: str = "", client_ip: str = ""
+) -> str:
     """Create a paired-device session and return its raw cookie token once."""
     token = secrets.token_urlsafe(32)
     now = auth_now()
@@ -224,7 +248,10 @@ def current_auth_session() -> dict[str, Any] | None:
                 if auth_expired(item, now):
                     continue
                 try:
-                    recently_seen = (now - datetime.fromisoformat(str(item.get("last_seen_at") or ""))).total_seconds() <= 60
+                    recently_seen = (
+                        now
+                        - datetime.fromisoformat(str(item.get("last_seen_at") or ""))
+                    ).total_seconds() <= 60
                 except (TypeError, ValueError):
                     recently_seen = False
                 if not recently_seen:
@@ -281,7 +308,6 @@ def print_pairing_banner(record: dict[str, Any] | None) -> None:
         "\n" + "=" * 62 + "\n"
         f"  Pairing Key: {record['key']}\n"
         f"  valid until {record['expires_at']} and single use\n"
-        "  on the client, open /pair and enter this key\n"
-        + "=" * 62 + "\n",
+        "  on the client, open /pair and enter this key\n" + "=" * 62 + "\n",
         flush=True,
     )

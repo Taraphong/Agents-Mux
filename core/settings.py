@@ -56,10 +56,14 @@ DEFAULT_SETTINGS = {
     "discord_enabled": bool(os.getenv("DISCORD_BOT_TOKEN", "").strip()),
     "discord_prefix": os.getenv("DISCORD_BOT_PREFIX", "!ai"),
     "discord_allowed_users": [
-        item.strip() for item in os.getenv("DISCORD_ALLOWED_USER_IDS", "").split(",") if item.strip()
+        item.strip()
+        for item in os.getenv("DISCORD_ALLOWED_USER_IDS", "").split(",")
+        if item.strip()
     ],
     "discord_allowed_channels": [
-        item.strip() for item in os.getenv("DISCORD_ALLOWED_CHANNEL_IDS", "").split(",") if item.strip()
+        item.strip()
+        for item in os.getenv("DISCORD_ALLOWED_CHANNEL_IDS", "").split(",")
+        if item.strip()
     ],
     "machine_access": True,
     "custom_api_keys": {},
@@ -143,11 +147,15 @@ def normalize_update_settings(value: Any) -> dict[str, Any]:
     """Clamp the idle auto-check settings into their supported range."""
     current = value if isinstance(value, dict) else {}
     try:
-        minutes = int(current.get("idle_minutes", DEFAULT_UPDATE_SETTINGS["idle_minutes"]))
+        minutes = int(
+            current.get("idle_minutes", DEFAULT_UPDATE_SETTINGS["idle_minutes"])
+        )
     except (TypeError, ValueError):
         minutes = DEFAULT_UPDATE_SETTINGS["idle_minutes"]
     return {
-        "auto_check": bool(current.get("auto_check", DEFAULT_UPDATE_SETTINGS["auto_check"])),
+        "auto_check": bool(
+            current.get("auto_check", DEFAULT_UPDATE_SETTINGS["auto_check"])
+        ),
         "idle_minutes": max(5, min(1440, minutes)),
     }
 
@@ -247,7 +255,9 @@ def normalize_discord_ids(value: Any, limit: int = 100) -> list[str]:
     return parse_discord_ids(value, limit)[0]
 
 
-def discord_access_allowed(settings: dict[str, Any], channel_id: Any, user_id: Any) -> bool:
+def discord_access_allowed(
+    settings: dict[str, Any], channel_id: Any, user_id: Any
+) -> bool:
     """Return whether a Discord channel/user pair passes the allowlists.
 
     An empty allowlist means "no restriction", so existing installs keep
@@ -267,6 +277,8 @@ def stored_api_keys(settings: dict[str, Any]) -> dict[str, str]:
     raw = settings.get("api_keys")
     keys = raw if isinstance(raw, dict) else {}
     return {provider: str(keys.get(provider) or "").strip() for provider in PROVIDERS}
+
+
 CUSTOM_KEY_NAME_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 
 
@@ -274,7 +286,9 @@ def normalize_custom_key_name(value: Any) -> str:
     """Validate a user-chosen name for an extra API key (used as an env var)."""
     name = re.sub(r"[\s-]+", "_", str(value or "").strip()).upper()
     if not CUSTOM_KEY_NAME_PATTERN.fullmatch(name):
-        raise ValueError("The key name must start with A-Z and use only A-Z, 0-9 and _ (64 characters max)")
+        raise ValueError(
+            "The key name must start with A-Z and use only A-Z, 0-9 and _ (64 characters max)"
+        )
     return name
 
 
@@ -335,10 +349,16 @@ def load_settings() -> dict[str, Any]:
         # by an earlier build is dropped instead of carried into the next save.
         settings.pop("agent_max_rounds", None)
         settings["agent_mode"] = bool(settings.get("agent_mode", False))
-        settings["agent_tool_timeout"] = normalize_tool_timeout(settings.get("agent_tool_timeout"))
-        settings["agent_tool_timeouts"] = normalize_tool_timeouts(settings.get("agent_tool_timeouts"))
+        settings["agent_tool_timeout"] = normalize_tool_timeout(
+            settings.get("agent_tool_timeout")
+        )
+        settings["agent_tool_timeouts"] = normalize_tool_timeouts(
+            settings.get("agent_tool_timeouts")
+        )
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
-        settings["visible_models"] = normalize_visible_models(settings.get("visible_models"))
+        settings["visible_models"] = normalize_visible_models(
+            settings.get("visible_models")
+        )
         settings["update"] = normalize_update_settings(settings.get("update"))
         # Validate tool_approval_policies on load: must be a mapping of tool name -> policy.
         raw_policies = settings.get("tool_approval_policies")
@@ -348,7 +368,11 @@ def load_settings() -> dict[str, Any]:
             valid_policies = {"always", "never", "default"}
             cleaned_policies: dict[str, str] = {}
             for tool_name, policy in raw_policies.items():
-                if isinstance(tool_name, str) and isinstance(policy, str) and policy in valid_policies:
+                if (
+                    isinstance(tool_name, str)
+                    and isinstance(policy, str)
+                    and policy in valid_policies
+                ):
                     cleaned_policies[tool_name] = policy
             settings["tool_approval_policies"] = cleaned_policies
         if migrated:
@@ -364,10 +388,14 @@ def save_settings(settings: dict[str, Any]) -> None:
     """Write the current settings atomically so readers never see a partial file."""
     with SETTINGS_LOCK:
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = SETTINGS_FILE.with_name(f".{SETTINGS_FILE.name}.{uuid.uuid4().hex}.tmp")
+        temp_path = SETTINGS_FILE.with_name(
+            f".{SETTINGS_FILE.name}.{uuid.uuid4().hex}.tmp"
+        )
         try:
             payload = json.dumps(settings, ensure_ascii=False, indent=2).encode("utf-8")
-            descriptor = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            descriptor = os.open(
+                temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
+            )
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(payload)
             os.replace(temp_path, SETTINGS_FILE)
@@ -397,6 +425,10 @@ def secret_values(extra: list[str] | None = None) -> list[str]:
     if discord_token:
         values.add(discord_token)
     for name, value in os.environ.items():
-        if value and len(value) >= 8 and any(part in name.upper() for part in SENSITIVE_ENV_PARTS):
+        if (
+            value
+            and len(value) >= 8
+            and any(part in name.upper() for part in SENSITIVE_ENV_PARTS)
+        ):
             values.add(value)
     return sorted(values, key=len, reverse=True)

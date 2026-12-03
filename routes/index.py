@@ -55,7 +55,6 @@ from core.history import (
     _write_history_record,
     append_history_messages,
     find_history_file,
-    load_history_record,
     read_history_file,
     save_history,
 )
@@ -87,7 +86,12 @@ from core.ratelimit import rate_limit_response
 from core.redaction import mask_url_credentials, redact_secrets, redact_command_output
 from core.settings import secret_values
 from core.runtime import APP_STARTED_AT, SERVER_JOB, SERVER_JOB_LOCK
-from core.schedule_store import SCHEDULE_LOCK, load_schedules, save_schedules, validate_cron
+from core.schedule_store import (
+    SCHEDULE_LOCK,
+    load_schedules,
+    save_schedules,
+    validate_cron,
+)
 from core.settings import (
     PROVIDERS,
     PROVIDER_LABELS,
@@ -162,7 +166,12 @@ index_bp = Blueprint("index", __name__)
 # the tool inside the turn. Older settings files still carry "ask" and "fast"
 # from the three-mode version, so they map onto the two modes instead of
 # falling back to a prompt the user did not choose.
-COMMAND_MODE_ALIASES = {"ask": "manual", "manual": "manual", "auto": "auto", "fast": "auto"}
+COMMAND_MODE_ALIASES = {
+    "ask": "manual",
+    "manual": "manual",
+    "auto": "auto",
+    "fast": "auto",
+}
 
 
 def normalize_command_mode(value: Any) -> str:
@@ -193,30 +202,56 @@ def tools_get():
         for name in approval_required_tools(settings)
         if _tool_needs_approval(name, settings, command_mode)
     }
-    return jsonify({
-        "scope": "machine" if machine_access else str(PROJECT_ROOT),
-        "machine_access": machine_access,
-        "command_mode": command_mode,
-        "modes": ["manual", "auto"],
-        "tools": [
-            {"name": "list_files", "approval_required": "list_files" in required},
-            {"name": "read_file", "approval_required": "read_file" in required},
-            {"name": "write_file", "approval_required": "write_file" in required},
-            {"name": "run_command", "approval_required": "run_command" in required},
-            {"name": "create_skill", "approval_required": "create_skill" in required},
-            {"name": "create_schedule", "approval_required": "create_schedule" in required},
-            {"name": "list_schedules", "approval_required": "list_schedules" in required},
-            {"name": "update_schedule", "approval_required": "update_schedule" in required},
-            {"name": "get_settings", "approval_required": "get_settings" in required},
-            {"name": "update_settings", "approval_required": "update_settings" in required},
-            # ask_user only shows choices in the chat, so it never needs an approval.
-            {"name": "ask_user", "approval_required": False},
-            {"name": "execute_command", "alias_for": "run_command", "approval_required": "run_command" in required},
-        ],
-    })
+    return jsonify(
+        {
+            "scope": "machine" if machine_access else str(PROJECT_ROOT),
+            "machine_access": machine_access,
+            "command_mode": command_mode,
+            "modes": ["manual", "auto"],
+            "tools": [
+                {"name": "list_files", "approval_required": "list_files" in required},
+                {"name": "read_file", "approval_required": "read_file" in required},
+                {"name": "write_file", "approval_required": "write_file" in required},
+                {"name": "run_command", "approval_required": "run_command" in required},
+                {
+                    "name": "create_skill",
+                    "approval_required": "create_skill" in required,
+                },
+                {
+                    "name": "create_schedule",
+                    "approval_required": "create_schedule" in required,
+                },
+                {
+                    "name": "list_schedules",
+                    "approval_required": "list_schedules" in required,
+                },
+                {
+                    "name": "update_schedule",
+                    "approval_required": "update_schedule" in required,
+                },
+                {
+                    "name": "get_settings",
+                    "approval_required": "get_settings" in required,
+                },
+                {
+                    "name": "update_settings",
+                    "approval_required": "update_settings" in required,
+                },
+                # ask_user only shows choices in the chat, so it never needs an approval.
+                {"name": "ask_user", "approval_required": False},
+                {
+                    "name": "execute_command",
+                    "alias_for": "run_command",
+                    "approval_required": "run_command" in required,
+                },
+            ],
+        }
+    )
 
 
-def _tool_needs_approval(name: str, settings: dict[str, Any], command_mode: str) -> bool:
+def _tool_needs_approval(
+    name: str, settings: dict[str, Any], command_mode: str
+) -> bool:
     """Whether one tool call still needs a fresh approval in this mode.
 
     Manual mode gates every tool in the approval set, while auto mode only stops
@@ -237,7 +272,11 @@ def _gated_tool_call(
 ) -> dict[str, Any] | None:
     """Return the first call in a batch that still needs an approval."""
     return next(
-        (item for item in tool_requests if _tool_needs_approval(item["name"], settings, command_mode)),
+        (
+            item
+            for item in tool_requests
+            if _tool_needs_approval(item["name"], settings, command_mode)
+        ),
         None,
     )
 
@@ -254,7 +293,9 @@ def _approval_response(
     turn_id: str = "",
 ) -> dict[str, Any]:
     """Build the page's approval card for one tool call, with a fresh token."""
-    approval_id, approval_expires_at = request_tool_approval(tool_request["name"], tool_request["arguments"])
+    approval_id, approval_expires_at = request_tool_approval(
+        tool_request["name"], tool_request["arguments"]
+    )
     return {
         "answer": APPROVAL_PLACEHOLDER,
         "provider": provider,
@@ -267,7 +308,9 @@ def _approval_response(
         "server_time": approval_expires_at - APPROVAL_TTL_SECONDS,
         "duration_ms": round((time.perf_counter() - started_at) * 1000),
         "usage": usage,
-        "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+        "reasoning": redact_command_output(
+            "\n\n".join(reasoning_parts), request_secrets
+        ),
         "model": model,
         "turn_id": turn_id,
     }
@@ -285,7 +328,12 @@ def tools_execute():
     approval_id = body.get("approval_id")
     if not isinstance(name, str) or not isinstance(arguments, dict):
         log_event("tool.invalid", "Invalid tool payload")
-        return jsonify({"ok": False, "error": status_message(request_language(), "tool_invalid_payload")}), 400
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(request_language(), "tool_invalid_payload"),
+            }
+        ), 400
     # The page's approve button sends no mode, so it keeps redeeming its token;
     # a body that names auto mode still needs one for an "always" tool.
     saved_settings = load_settings()
@@ -299,25 +347,41 @@ def tools_execute():
     if needs_approval:
         approved = consume_tool_approval(approval_id, name, arguments)
         if not approved:
-            log_event("tool.denied", f"Denied {name} because there is no valid approval", tool=name)
-            return jsonify({"ok": False, "error": status_message(request_language(), "tool_approval_invalid")}), 403
+            log_event(
+                "tool.denied",
+                f"Denied {name} because there is no valid approval",
+                tool=name,
+            )
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": status_message(
+                        request_language(), "tool_approval_invalid"
+                    ),
+                }
+            ), 403
     try:
         result = run_local_tool(name, arguments, approved=approved)
         return jsonify({"ok": True, "result": result})
-    except (FileNotFoundError, PermissionError, ValueError, OSError, subprocess.SubprocessError) as exc:
+    except (
+        FileNotFoundError,
+        PermissionError,
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as exc:
         log_event("tool.error", f"{name} failed", tool=name, error=str(exc))
         # ``approved`` means the single-use token was already consumed above, so
         # the client must ask for a new approval instead of offering a retry
-        # with a token this endpoint will reject. The generic message alone
-        # hides the reason (a wrong job id, a rejected command), so the redacted
-        # exception text is returned as ``detail`` for the card to show.
-        detail = redact_secrets(str(exc)).strip()[:400]
-        return jsonify({
-            "ok": False,
-            "error": status_message(request_language(), "tool_failed"),
-            "detail": detail,
-            "approval_consumed": approved,
-        }), 400
+        # with a token this endpoint will reject. Keep the exception detail in
+        # the server log; the response uses a localized generic error.
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(request_language(), "tool_failed"),
+                "approval_consumed": approved,
+            }
+        ), 400
 
 
 @index_bp.get("/api/logs")
@@ -337,14 +401,21 @@ def logs_delete():
             APP_LOGS.clear()
             LOG_FILE.unlink(missing_ok=True)
     except OSError:
-        return jsonify({"ok": False, "error": status_message(request_language(), "log_clear_failed")}), 500
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(request_language(), "log_clear_failed"),
+            }
+        ), 500
     return jsonify({"ok": True, "deleted": deleted})
 
 
 @index_bp.get("/api/schedules")
 def schedules_get():
     """List scheduled jobs and the server timezone."""
-    return jsonify({"items": load_schedules(), "timezone": datetime.now().astimezone().tzname()})
+    return jsonify(
+        {"items": load_schedules(), "timezone": datetime.now().astimezone().tzname()}
+    )
 
 
 @index_bp.post("/api/schedules")
@@ -354,15 +425,34 @@ def schedules_create():
     name = str(body.get("name", "")).strip()
     prompt = str(body.get("prompt", "")).strip()
     if not name or not prompt:
-        return jsonify({"error": status_message(request_language(), "schedule_name_required")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "schedule_name_required")}
+        ), 400
     try:
         schedule = validate_cron(body.get("schedule", ""))
     except (TypeError, ValueError):
-        return jsonify({"error": status_message(request_language(), "schedule_invalid")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "schedule_invalid")}
+        ), 400
     discord_channel_id = str(body.get("discord_channel_id", "")).strip()[:30]
     if discord_channel_id and not discord_channel_id.isdigit():
-        return jsonify({"error": status_message(request_language(), "schedule_channel_invalid")}), 400
-    job = {"id": str(uuid.uuid4()), "conversation_id": str(uuid.uuid4()), "name": name[:100], "schedule": schedule, "prompt": prompt[:10_000], "model": str(body.get("model", "")).strip()[:200], "discord_channel_id": discord_channel_id, "enabled": bool(body.get("enabled", True)), "created_at": datetime.now().astimezone().isoformat(timespec="seconds"), "last_run_at": None, "last_status": None, "last_error": ""}
+        return jsonify(
+            {"error": status_message(request_language(), "schedule_channel_invalid")}
+        ), 400
+    job = {
+        "id": str(uuid.uuid4()),
+        "conversation_id": str(uuid.uuid4()),
+        "name": name[:100],
+        "schedule": schedule,
+        "prompt": prompt[:10_000],
+        "model": str(body.get("model", "")).strip()[:200],
+        "discord_channel_id": discord_channel_id,
+        "enabled": bool(body.get("enabled", True)),
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "last_run_at": None,
+        "last_status": None,
+        "last_error": "",
+    }
     with SCHEDULE_LOCK:
         jobs = load_schedules()
         jobs.append(job)
@@ -378,12 +468,16 @@ def schedules_update(job_id: str):
         jobs = load_schedules()
         job = next((item for item in jobs if item.get("id") == job_id), None)
         if not job:
-            return jsonify({"error": status_message(request_language(), "schedule_not_found")}), 404
+            return jsonify(
+                {"error": status_message(request_language(), "schedule_not_found")}
+            ), 404
         if "schedule" in body:
             try:
                 job["schedule"] = validate_cron(body["schedule"])
             except (TypeError, ValueError):
-                return jsonify({"error": status_message(request_language(), "schedule_invalid")}), 400
+                return jsonify(
+                    {"error": status_message(request_language(), "schedule_invalid")}
+                ), 400
         if "name" in body:
             job["name"] = str(body["name"]).strip()[:100] or job["name"]
         if "prompt" in body:
@@ -393,7 +487,13 @@ def schedules_update(job_id: str):
         if "discord_channel_id" in body:
             discord_channel_id = str(body["discord_channel_id"]).strip()[:30]
             if discord_channel_id and not discord_channel_id.isdigit():
-                return jsonify({"error": status_message(request_language(), "schedule_channel_invalid")}), 400
+                return jsonify(
+                    {
+                        "error": status_message(
+                            request_language(), "schedule_channel_invalid"
+                        )
+                    }
+                ), 400
             job["discord_channel_id"] = discord_channel_id
         if "enabled" in body:
             job["enabled"] = bool(body["enabled"])
@@ -407,10 +507,14 @@ def schedules_run(job_id: str):
     jobs = load_schedules()
     job = next((item for item in jobs if item.get("id") == job_id), None)
     if not job:
-        return jsonify({"error": status_message(request_language(), "schedule_not_found")}), 404
+        return jsonify(
+            {"error": status_message(request_language(), "schedule_not_found")}
+        ), 404
     with SCHEDULE_RUNNING_LOCK:
         if job_id in SCHEDULE_RUNNING:
-            return jsonify({"error": status_message(request_language(), "schedule_running")}), 409
+            return jsonify(
+                {"error": status_message(request_language(), "schedule_running")}
+            ), 409
         SCHEDULE_RUNNING.add(job_id)
     try:
         threading.Thread(target=execute_schedule, args=(job,), daemon=True).start()
@@ -428,7 +532,9 @@ def schedules_delete(job_id: str):
         jobs = load_schedules()
         remaining = [job for job in jobs if job.get("id") != job_id]
         if len(remaining) == len(jobs):
-            return jsonify({"error": status_message(request_language(), "schedule_not_found")}), 404
+            return jsonify(
+                {"error": status_message(request_language(), "schedule_not_found")}
+            ), 404
         save_schedules(remaining)
     return jsonify({"ok": True})
 
@@ -447,7 +553,9 @@ def memory_status_get():
 @index_bp.get("/api/memory/entries")
 def memory_entries_get():
     """List promoted memories and the newest dream log text."""
-    return jsonify({"items": memory_engine.entries(), "dreams": memory_engine.recent_dreams()})
+    return jsonify(
+        {"items": memory_engine.entries(), "dreams": memory_engine.recent_dreams()}
+    )
 
 
 @index_bp.post("/api/memory/run")
@@ -474,7 +582,9 @@ def memory_run_post():
             # The engine already stores a category. Only a known category may
             # leave the server, so raw exception text can never reach the page.
             kind = str(safe_stats.get("llm_error") or "")
-            safe_stats["llm_error"] = kind if kind in memory_engine.LLM_ERROR_KINDS else ""
+            safe_stats["llm_error"] = (
+                kind if kind in memory_engine.LLM_ERROR_KINDS else ""
+            )
             safe_result["stats"] = safe_stats
         return jsonify(safe_result)
     except RuntimeError as exc:
@@ -482,10 +592,14 @@ def memory_run_post():
             return jsonify({"error": status_message(language, "memory_busy")}), 409
         # The reason goes to the log only: an exception message can carry
         # paths, request ids and key fragments that must not reach the page.
-        log_event("memory.error", "Memory run failed", error=redact_secrets(str(exc))[:300])
+        log_event(
+            "memory.error", "Memory run failed", error=redact_secrets(str(exc))[:300]
+        )
         return jsonify({"error": status_message(language, "memory_run_failed")}), 500
     except Exception as exc:  # noqa: BLE001 - details go to the log, not the page
-        log_event("memory.error", "Memory run failed", error=redact_secrets(str(exc))[:300])
+        log_event(
+            "memory.error", "Memory run failed", error=redact_secrets(str(exc))[:300]
+        )
         return jsonify({"error": status_message(language, "memory_run_failed")}), 500
 
 
@@ -568,7 +682,11 @@ def page_asset(page: str, filename: str):
     cache_key = None
     try:
         stat = (TEMPLATES_ROOT / page / filename).stat()
-        cache_key = (str(TEMPLATES_ROOT / page / filename), stat.st_mtime_ns, stat.st_size)
+        cache_key = (
+            str(TEMPLATES_ROOT / page / filename),
+            stat.st_mtime_ns,
+            stat.st_size,
+        )
     except OSError:
         cache_key = None
     return compress_response(response, cache_key, accept_ranges=True)
@@ -579,7 +697,9 @@ def index():
     """Render the single-page web application."""
     # The approval marker is stored verbatim so the server can recognise it, and
     # the page needs the exact text to show a translated line instead.
-    return render_template("index/index.html", approval_placeholder=APPROVAL_PLACEHOLDER)
+    return render_template(
+        "index/index.html", approval_placeholder=APPROVAL_PLACEHOLDER
+    )
 
 
 @index_bp.get("/api/settings")
@@ -588,7 +708,11 @@ def settings_get():
     settings = load_settings()
     provider = normalize_provider(settings.get("provider"))
     key = get_api_key(provider, settings)
-    safe = {key_: value for key_, value in settings.items() if key_ not in {"api_keys", "api_key", "discord_token", "custom_api_keys"}}
+    safe = {
+        key_: value
+        for key_, value in settings.items()
+        if key_ not in {"api_keys", "api_key", "discord_token", "custom_api_keys"}
+    }
     # A Base URL can carry credentials (https://user:token@host/v1); the page
     # only needs the endpoint, so the userinfo stays on the server.
     safe["base_url"] = mask_url_credentials(safe.get("base_url"))
@@ -596,19 +720,27 @@ def settings_get():
     if isinstance(memory, dict):
         # The memory engine can run on its own endpoint, which can carry the
         # same kind of credentials, so it is masked the same way.
-        safe["memory"] = {**memory, "base_url": mask_url_credentials(memory.get("base_url"))}
+        safe["memory"] = {
+            **memory,
+            "base_url": mask_url_credentials(memory.get("base_url")),
+        }
     safe["provider"] = provider
     safe["api_key"] = "" if not key else "••••••••"
     safe["has_api_key"] = bool(key)
-    safe["key_providers"] = [name for name in PROVIDERS if key_is_configured(name, settings)]
+    safe["key_providers"] = [
+        name for name in PROVIDERS if key_is_configured(name, settings)
+    ]
     # Names are safe to show; the values must never leave the server.
-    safe["custom_api_keys"] = [{"name": name} for name in stored_custom_api_keys(settings)]
+    safe["custom_api_keys"] = [
+        {"name": name} for name in stored_custom_api_keys(settings)
+    ]
     discord_token = get_discord_token(settings)
     safe["discord_token"] = "••••••••" if discord_token else ""
     safe["has_discord_token"] = bool(discord_token)
     safe["discord_status"] = discord_status()
     safe["available_skills"] = [
-        {"name": item["name"], "description": item["description"]} for item in list_skills()
+        {"name": item["name"], "description": item["description"]}
+        for item in list_skills()
     ]
     return jsonify(safe)
 
@@ -641,9 +773,13 @@ def skill_get(name: str):
     try:
         return jsonify(read_skill(name))
     except FileNotFoundError:
-        return jsonify({"error": status_message(request_language(), "skill_not_found")}), 404
+        return jsonify(
+            {"error": status_message(request_language(), "skill_not_found")}
+        ), 404
     except (OSError, ValueError):
-        return jsonify({"error": status_message(request_language(), "skill_read_failed")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "skill_read_failed")}
+        ), 400
 
 
 @index_bp.post("/api/skills")
@@ -663,7 +799,9 @@ def skills_create():
         )
         return jsonify(result), 201
     except (OSError, PermissionError, ValueError):
-        return jsonify({"error": status_message(request_language(), "skill_create_failed")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "skill_create_failed")}
+        ), 400
 
 
 @index_bp.put("/api/skills/<name>")
@@ -671,18 +809,32 @@ def skills_update(name: str):
     """Replace one skill's SKILL.md, keeping its frontmatter valid."""
     body = request.get_json(silent=True) or {}
     content = body.get("content", "")
-    if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > TOOL_MAX_WRITE_BYTES:
-        return jsonify({"error": status_message(request_language(), "skill_content_invalid")}), 400
+    if (
+        not isinstance(content, str)
+        or not content.strip()
+        or len(content.encode("utf-8")) > TOOL_MAX_WRITE_BYTES
+    ):
+        return jsonify(
+            {"error": status_message(request_language(), "skill_content_invalid")}
+        ), 400
     try:
         path = skill_path(name)
         if not path.exists():
-            return jsonify({"error": status_message(request_language(), "skill_not_found")}), 404
+            return jsonify(
+                {"error": status_message(request_language(), "skill_not_found")}
+            ), 404
         # A null description stays None on purpose: save_skill() then keeps the
         # description already in the document instead of writing "None".
-        saved = save_skill(name, description=body.get("description", ""), content=content)
-        return jsonify({"ok": True, "name": saved["name"], "description": saved["description"]})
+        saved = save_skill(
+            name, description=body.get("description", ""), content=content
+        )
+        return jsonify(
+            {"ok": True, "name": saved["name"], "description": saved["description"]}
+        )
     except (OSError, ValueError):
-        return jsonify({"error": status_message(request_language(), "skill_save_failed")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "skill_save_failed")}
+        ), 400
 
 
 @index_bp.delete("/api/skills/<name>")
@@ -691,11 +843,15 @@ def skills_delete(name: str):
     try:
         path = skill_path(name)
         if not path.exists():
-            return jsonify({"error": status_message(request_language(), "skill_not_found")}), 404
+            return jsonify(
+                {"error": status_message(request_language(), "skill_not_found")}
+            ), 404
         shutil.rmtree(path.parent)
         return jsonify({"ok": True, "name": path.parent.name})
     except (OSError, ValueError):
-        return jsonify({"error": status_message(request_language(), "skill_delete_failed")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "skill_delete_failed")}
+        ), 400
 
 
 @index_bp.get("/api/status")
@@ -743,12 +899,24 @@ def history_list():
             if not isinstance(record, dict):
                 # A stray list/scalar JSON file must not break the whole list.
                 continue
-            item = {key: record.get(key) for key in ("id", "title", "created_at", "updated_at", "locked", "pinned")}
+            item = {
+                key: record.get(key)
+                for key in (
+                    "id",
+                    "title",
+                    "created_at",
+                    "updated_at",
+                    "locked",
+                    "pinned",
+                )
+            }
             identity = item.get("id")
             if isinstance(identity, str) and identity:
                 position = positions.get(identity)
                 if position is not None:
-                    if str(item.get("updated_at") or "") >= str(records[position].get("updated_at") or ""):
+                    if str(item.get("updated_at") or "") >= str(
+                        records[position].get("updated_at") or ""
+                    ):
                         records[position] = item
                     continue
                 positions[identity] = len(records)
@@ -763,10 +931,14 @@ def history_get(conversation_id: str):
     """Return one full conversation record by id."""
     path = find_history_file(conversation_id)
     if not path or not path.exists():
-        return jsonify({"error": status_message(request_language(), "history_not_found")}), 404
+        return jsonify(
+            {"error": status_message(request_language(), "history_not_found")}
+        ), 404
     record = read_history_file(path)
     if record is None:
-        return jsonify({"error": status_message(request_language(), "history_corrupt")}), 409
+        return jsonify(
+            {"error": status_message(request_language(), "history_corrupt")}
+        ), 409
     payload = dict(record)
     # A pending approval restored from disk needs the server clock to be
     # measured against; the browser clock cannot be trusted for that.
@@ -785,23 +957,48 @@ def history_clear_approval(conversation_id: str):
     body = request.get_json(silent=True) or {}
     message_id = body.get("message_id")
     if not isinstance(message_id, str) or not message_id:
-        return jsonify({"ok": False, "error": status_message(request_language(), "history_message_id_required")}), 400
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(
+                    request_language(), "history_message_id_required"
+                ),
+            }
+        ), 400
     # find_history_file already rejects anything that is not a conversation id.
     with HISTORY_LOCK:
         path = find_history_file(conversation_id)
         if not path or not path.exists():
-            return jsonify({"ok": False, "error": status_message(request_language(), "history_not_found")}), 404
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": status_message(request_language(), "history_not_found"),
+                }
+            ), 404
         record = read_history_file(path)
         if record is None:
-            return jsonify({"ok": False, "error": status_message(request_language(), "history_corrupt")}), 409
-        stored = record.get("messages") if isinstance(record.get("messages"), list) else []
+            return jsonify(
+                {
+                    "ok": False,
+                    "error": status_message(request_language(), "history_corrupt"),
+                }
+            ), 409
+        stored = (
+            record.get("messages") if isinstance(record.get("messages"), list) else []
+        )
         cleared = False
         for message in stored:
             if not isinstance(message, dict) or message.get("message_id") != message_id:
                 continue
             # question_request is cleared the same way once the user picks an
             # answer, so reopening the chat never offers stale choices.
-            for key in ("tool_request", "approval_id", "approval_expires_at", "approval_deadline", "question_request"):
+            for key in (
+                "tool_request",
+                "approval_id",
+                "approval_expires_at",
+                "approval_deadline",
+                "question_request",
+            ):
                 if message.pop(key, None) is not None:
                     cleared = True
         if cleared:
@@ -817,13 +1014,19 @@ def history_update(conversation_id: str):
     with HISTORY_LOCK:
         path = find_history_file(conversation_id)
         if not path or not path.exists():
-            return jsonify({"error": status_message(request_language(), "history_not_found")}), 404
+            return jsonify(
+                {"error": status_message(request_language(), "history_not_found")}
+            ), 404
         record = read_history_file(path)
         if record is None:
-            return jsonify({"error": status_message(request_language(), "history_corrupt")}), 409
+            return jsonify(
+                {"error": status_message(request_language(), "history_corrupt")}
+            ), 409
         body = request.get_json(silent=True) or {}
         if record.get("locked") and {"title", "messages", "compaction"} & set(body):
-            return jsonify({"error": status_message(request_language(), "history_locked_edit")}), 423
+            return jsonify(
+                {"error": status_message(request_language(), "history_locked_edit")}
+            ), 423
         if "title" in body:
             title = str(body["title"]).strip()
             if title:
@@ -835,14 +1038,26 @@ def history_update(conversation_id: str):
         if "messages" in body:
             new_messages = body.get("messages")
             if not isinstance(new_messages, list):
-                return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+                return jsonify(
+                    {"error": status_message(request_language(), "history_invalid")}
+                ), 400
             if len(new_messages) > 5000:
-                return jsonify({"error": status_message(request_language(), "history_too_many_messages")}), 400
+                return jsonify(
+                    {
+                        "error": status_message(
+                            request_language(), "history_too_many_messages"
+                        )
+                    }
+                ), 400
             # "divider" is a stored transcript marker (for example a stop the
             # user requested); it carries a short kind in content and never
             # reaches a provider.
             safe_roles = {"user", "assistant", "divider"}
-            stored_messages = record.get("messages") if isinstance(record.get("messages"), list) else []
+            stored_messages = (
+                record.get("messages")
+                if isinstance(record.get("messages"), list)
+                else []
+            )
             stored_by_id = {
                 str(message.get("message_id")): message
                 for message in stored_messages
@@ -851,13 +1066,31 @@ def history_update(conversation_id: str):
             sanitized_messages = []
             for item in new_messages:
                 if not isinstance(item, dict):
-                    return jsonify({"error": status_message(request_language(), "history_invalid_message")}), 400
+                    return jsonify(
+                        {
+                            "error": status_message(
+                                request_language(), "history_invalid_message"
+                            )
+                        }
+                    ), 400
                 role = str(item.get("role", "")).strip().lower()
                 content = item.get("content")
                 if role not in safe_roles:
-                    return jsonify({"error": status_message(request_language(), "history_unsupported_role")}), 400
+                    return jsonify(
+                        {
+                            "error": status_message(
+                                request_language(), "history_unsupported_role"
+                            )
+                        }
+                    ), 400
                 if not isinstance(content, str):
-                    return jsonify({"error": status_message(request_language(), "history_invalid_message")}), 400
+                    return jsonify(
+                        {
+                            "error": status_message(
+                                request_language(), "history_invalid_message"
+                            )
+                        }
+                    ), 400
                 message_id = item.get("message_id")
                 if isinstance(message_id, str) and message_id in stored_by_id:
                     # Keep the metadata already stored for this message (its
@@ -873,7 +1106,9 @@ def history_update(conversation_id: str):
                 sanitized_messages.append(entry)
             # Editing a prompt replaces the stored list with the sanitized one.
             record["messages"] = sanitized_messages
-            record["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            record["updated_at"] = (
+                datetime.now().astimezone().isoformat(timespec="seconds")
+            )
         if "compaction" in body:
             # The briefing lives beside the messages: the transcript stays
             # readable while the provider receives the compressed context.
@@ -889,21 +1124,33 @@ def history_update(conversation_id: str):
                     or not isinstance(through, int)
                     or not 0 <= through <= 5000
                 ):
-                    return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+                    return jsonify(
+                        {"error": status_message(request_language(), "history_invalid")}
+                    ), 400
                 stored = {
                     "summary": summary[:20000],
                     "through": through,
                     "at": str(compaction.get("at") or "")[:64],
                 }
                 covered = compaction.get("covered")
-                if isinstance(covered, int) and not isinstance(covered, bool) and covered >= 0:
+                if (
+                    isinstance(covered, int)
+                    and not isinstance(covered, bool)
+                    and covered >= 0
+                ):
                     stored["covered"] = min(covered, 5000)
                 before = compaction.get("before")
-                if isinstance(before, int) and not isinstance(before, bool) and before >= 0:
+                if (
+                    isinstance(before, int)
+                    and not isinstance(before, bool)
+                    and before >= 0
+                ):
                     stored["before"] = before
                 record["compaction"] = stored
             else:
-                return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+                return jsonify(
+                    {"error": status_message(request_language(), "history_invalid")}
+                ), 400
         if "compaction_count" in body:
             count = body.get("compaction_count")
             if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
@@ -918,12 +1165,18 @@ def history_delete(conversation_id: str):
     with HISTORY_LOCK:
         path = find_history_file(conversation_id)
         if not path or not path.exists():
-            return jsonify({"error": status_message(request_language(), "history_not_found")}), 404
+            return jsonify(
+                {"error": status_message(request_language(), "history_not_found")}
+            ), 404
         record = read_history_file(path)
         if record is None:
-            return jsonify({"error": status_message(request_language(), "history_corrupt")}), 409
+            return jsonify(
+                {"error": status_message(request_language(), "history_corrupt")}
+            ), 409
         if record.get("locked"):
-            return jsonify({"error": status_message(request_language(), "history_locked_delete")}), 423
+            return jsonify(
+                {"error": status_message(request_language(), "history_locked_delete")}
+            ), 423
         path.unlink()
         return jsonify({"ok": True})
 
@@ -935,15 +1188,23 @@ def history_append(conversation_id: str):
     messages = body.get("messages")
     generation = body.get("generation")
     if not isinstance(messages, list) or not messages:
-        return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "history_invalid")}
+        ), 400
     try:
         record = append_history_messages(conversation_id, messages, generation)
     except HistoryConflict:
-        return jsonify({"error": status_message(request_language(), "history_conflict")}), 409
+        return jsonify(
+            {"error": status_message(request_language(), "history_conflict")}
+        ), 409
     except HistoryLocked:
-        return jsonify({"error": status_message(request_language(), "history_locked_edit")}), 423
+        return jsonify(
+            {"error": status_message(request_language(), "history_locked_edit")}
+        ), 423
     if record is None:
-        return jsonify({"error": status_message(request_language(), "history_not_found")}), 404
+        return jsonify(
+            {"error": status_message(request_language(), "history_not_found")}
+        ), 404
     return jsonify(record)
 
 
@@ -952,11 +1213,15 @@ def history_save():
     """Store a conversation payload sent by the web UI."""
     body = request.get_json(silent=True) or {}
     if not isinstance(body.get("messages"), list):
-        return jsonify({"error": status_message(request_language(), "history_invalid")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "history_invalid")}
+        ), 400
     try:
         return jsonify(save_history(body))
     except HistoryLocked:
-        return jsonify({"error": status_message(request_language(), "history_locked_save")}), 423
+        return jsonify(
+            {"error": status_message(request_language(), "history_locked_save")}
+        ), 423
 
 
 TITLE_INPUT_MAX_LENGTH = 4000
@@ -988,10 +1253,14 @@ def trim_title_tail(title: str) -> str:
 
 def clean_generated_title(answer: str) -> str:
     """Turn a model reply into one plain title line without decoration."""
-    line = next((row.strip() for row in str(answer or "").splitlines() if row.strip()), "")
+    line = next(
+        (row.strip() for row in str(answer or "").splitlines() if row.strip()), ""
+    )
     title = re.sub(r"\s+", " ", line).strip().strip("`*_\"'“”‘’ ")
     # Unwrap quotes first, otherwise "Title: ..." keeps its prefix.
-    title = re.sub(r"^(?:title|หัวข้อ|หัวเรื่อง)\s*[:：-]\s*", "", title, flags=re.IGNORECASE)
+    title = re.sub(
+        r"^(?:title|หัวข้อ|หัวเรื่อง)\s*[:：-]\s*", "", title, flags=re.IGNORECASE
+    )
     title = trim_title_tail(title)
     # Decoration can sit outside the final punctuation ("**Title**."), so the
     # trim runs after the punctuation is gone as well.
@@ -1049,7 +1318,10 @@ def title_fallback_settings(settings: dict[str, Any]) -> dict[str, Any] | None:
         return None
     provider = normalize_provider(settings.get("fallback_provider"))
     primary_provider = normalize_provider(settings.get("provider"))
-    if provider == primary_provider and model == str(settings.get("model") or "").strip():
+    if (
+        provider == primary_provider
+        and model == str(settings.get("model") or "").strip()
+    ):
         return None
     fallback = dict(settings)
     # A Base URL belongs to the primary provider, so it cannot follow the retry.
@@ -1071,7 +1343,9 @@ def title_budget_truncated(exc: Exception) -> bool:
     return finish_reason in {"length", "max_tokens"}
 
 
-def request_conversation_title(question: str, language: str, settings: dict[str, Any]) -> str:
+def request_conversation_title(
+    question: str, language: str, settings: dict[str, Any]
+) -> str:
     """Summarise the question, retrying on the fallback model like /api/chat.
 
     A busy primary model (503/429) would otherwise leave every new chat with the
@@ -1129,22 +1403,34 @@ def history_title():
     body = request.get_json(silent=True) or {}
     question = body.get("question")
     if not isinstance(question, str) or not question.strip():
-        return jsonify({"error": status_message(request_language(), "chat_message_required")}), 400
+        return jsonify(
+            {"error": status_message(request_language(), "chat_message_required")}
+        ), 400
     settings = load_settings()
     requested_model = body.get("model")
     if isinstance(requested_model, str) and requested_model.strip():
         settings["model"] = requested_model.strip()[:200]
     language = request_language()
     try:
-        title = redact_secrets(request_conversation_title(
-            question.strip()[:TITLE_INPUT_MAX_LENGTH], language, settings
-        ))
+        title = redact_secrets(
+            request_conversation_title(
+                question.strip()[:TITLE_INPUT_MAX_LENGTH], language, settings
+            )
+        )
     except (requests.RequestException, RuntimeError, KeyError, ValueError) as exc:
-        log_event("title.failed", "Could not summarise a conversation title", error=str(exc)[:200])
-        return jsonify({"error": status_message(language, "title_generation_failed")}), 502
+        log_event(
+            "title.failed",
+            "Could not summarise a conversation title",
+            error=str(exc)[:200],
+        )
+        return jsonify(
+            {"error": status_message(language, "title_generation_failed")}
+        ), 502
     if not title:
         log_event("title.empty", "The title summary came back empty")
-        return jsonify({"error": status_message(language, "title_generation_failed")}), 502
+        return jsonify(
+            {"error": status_message(language, "title_generation_failed")}
+        ), 502
     return jsonify({"title": title})
 
 
@@ -1152,7 +1438,9 @@ def history_title():
 def models_get():
     """Return provider models, falling back to a static list on failure."""
     settings = load_settings()
-    provider = normalize_provider(request.args.get("provider", settings.get("provider", "openai")))
+    provider = normalize_provider(
+        request.args.get("provider", settings.get("provider", "openai"))
+    )
     return models_response(provider, settings)
 
 
@@ -1161,7 +1449,9 @@ def models_post():
     """Return provider models for a key submitted before it is saved."""
     settings = load_settings()
     body = request.get_json(silent=True) or {}
-    provider = normalize_provider(body.get("provider") or settings.get("provider", "openai"))
+    provider = normalize_provider(
+        body.get("provider") or settings.get("provider", "openai")
+    )
     base_url = body.get("base_url")
     # An explicit empty string means "use the provider default"; only an
     # omitted base_url leaves the configured value untouched. A masked value is
@@ -1169,7 +1459,11 @@ def models_post():
     if isinstance(base_url, str) and "••" not in base_url:
         settings["base_url"] = base_url.strip()
     submitted_key = body.get("api_key")
-    if isinstance(submitted_key, str) and submitted_key.strip() and submitted_key != "••••••••":
+    if (
+        isinstance(submitted_key, str)
+        and submitted_key.strip()
+        and submitted_key != "••••••••"
+    ):
         keys = stored_api_keys(settings)
         keys[provider] = submitted_key.strip()
         settings["api_keys"] = keys
@@ -1194,21 +1488,36 @@ def settings_test():
     # Test submitted settings without persisting credentials first. This lets
     # the UI validate a new key before it becomes part of the saved settings.
     stored_base_url = settings.get("base_url")
-    for key in {"provider", "model", "base_url", "system_prompt", "temperature", "max_tokens", "top_p", "thinking_level"}:
+    for key in {
+        "provider",
+        "model",
+        "base_url",
+        "system_prompt",
+        "temperature",
+        "max_tokens",
+        "top_p",
+        "thinking_level",
+    }:
         if key in body:
             settings[key] = body[key]
     if "••" in str(settings.get("base_url") or ""):
         # The page sends back the masked Base URL it was shown; test the real one.
         settings["base_url"] = stored_base_url
     submitted_key = body.get("api_key")
-    if isinstance(submitted_key, str) and submitted_key.strip() and submitted_key != "••••••••":
+    if (
+        isinstance(submitted_key, str)
+        and submitted_key.strip()
+        and submitted_key != "••••••••"
+    ):
         keys = stored_api_keys(settings)
         keys[normalize_provider(settings.get("provider"))] = submitted_key.strip()
         settings["api_keys"] = keys
     provider = normalize_provider(settings.get("provider"))
     STATUS_CACHE.clear()
     try:
-        messages = clean_messages([{"role": "user", "content": "Reply with a short OK"}], settings)
+        messages = clean_messages(
+            [{"role": "user", "content": "Reply with a short OK"}], settings
+        )
         answer, _usage = call_provider(messages, settings)
         STATUS_CACHE.clear()
         return jsonify({"ok": True, "answer": answer, "provider": provider})
@@ -1231,10 +1540,30 @@ def settings_test():
                 detail = exc.response.text
             detail = detail[:300]
         api_key = get_api_key(provider, settings)
-        message = redact_secrets(detail, api_key=api_key) if detail else status_message(request_language(), "test_connection_hint")
-        return jsonify({"ok": False, "provider": provider, "error": f"{PROVIDER_LABELS[provider]}: {message}"}), 502
+        message = (
+            redact_secrets(detail, api_key=api_key)
+            if detail
+            else status_message(request_language(), "test_connection_hint")
+        )
+        return jsonify(
+            {
+                "ok": False,
+                "provider": provider,
+                "error": f"{PROVIDER_LABELS[provider]}: {message}",
+            }
+        ), 502
     except (requests.RequestException, KeyError, IndexError, RuntimeError):
-        return jsonify({"ok": False, "provider": provider, "error": status_message(request_language(), "test_connection_failed", label=PROVIDER_LABELS[provider])}), 502
+        return jsonify(
+            {
+                "ok": False,
+                "provider": provider,
+                "error": status_message(
+                    request_language(),
+                    "test_connection_failed",
+                    label=PROVIDER_LABELS[provider],
+                ),
+            }
+        ), 502
 
 
 @index_bp.get("/api/gemini/capabilities")
@@ -1262,32 +1591,55 @@ def gemini_decisions_create():
         input_text = "\n".join(
             str(part.get("text") or "") for part in input_text if isinstance(part, dict)
         )
-    if not isinstance(input_text, str) or not input_text.strip() or len(input_text) > 32_000:
-        return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+    if (
+        not isinstance(input_text, str)
+        or not input_text.strip()
+        or len(input_text) > 32_000
+    ):
+        return jsonify(
+            {"error": status_message(language, "gemini_decisions_invalid")}
+        ), 400
     questions = body.get("questions")
     if not isinstance(questions, dict) or not 1 <= len(questions) <= 1000:
-        return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+        return jsonify(
+            {"error": status_message(language, "gemini_decisions_invalid")}
+        ), 400
     cleaned: dict[str, Any] = {}
     for question_id, question in questions.items():
-        if not isinstance(question_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", question_id):
-            return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+        if not isinstance(question_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{1,64}", question_id
+        ):
+            return jsonify(
+                {"error": status_message(language, "gemini_decisions_invalid")}
+            ), 400
         if (
             not isinstance(question, dict)
             or not isinstance(question.get("type"), str)
             or question["type"] not in {"noul", "choice", "score"}
         ):
-            return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+            return jsonify(
+                {"error": status_message(language, "gemini_decisions_invalid")}
+            ), 400
         instructions = question.get("instructions")
         if not isinstance(instructions, str) or not instructions.strip():
-            return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+            return jsonify(
+                {"error": status_message(language, "gemini_decisions_invalid")}
+            ), 400
         criteria = question.get("criteria")
         if question["type"] == "choice":
             if not isinstance(criteria, dict) or not 2 <= len(criteria) <= 255:
-                return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+                return jsonify(
+                    {"error": status_message(language, "gemini_decisions_invalid")}
+                ), 400
         elif question["type"] == "score":
             if not isinstance(criteria, list) or not 2 <= len(criteria) <= 255:
-                return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
-        item: dict[str, Any] = {"type": question["type"], "instructions": instructions[:8000]}
+                return jsonify(
+                    {"error": status_message(language, "gemini_decisions_invalid")}
+                ), 400
+        item: dict[str, Any] = {
+            "type": question["type"],
+            "instructions": instructions[:8000],
+        }
         if question["type"] == "choice":
             item["criteria"] = {
                 str(name)[:128]: str(value)[:2000]
@@ -1303,30 +1655,49 @@ def gemini_decisions_create():
                 criteria.get(key) is not None and not isinstance(criteria.get(key), str)
                 for key in wanted
             ):
-                return jsonify({"error": status_message(language, "gemini_decisions_invalid")}), 400
+                return jsonify(
+                    {"error": status_message(language, "gemini_decisions_invalid")}
+                ), 400
             forwarded = {
-                key: criteria[key][:2000] for key in wanted
+                key: criteria[key][:2000]
+                for key in wanted
                 if isinstance(criteria.get(key), str) and criteria[key].strip()
             }
             if forwarded:
                 item["criteria"] = forwarded
         cleaned[question_id] = item
-    model = str(body.get("model") or settings.get("gemini_decision_model") or GEMINI_DECISION_MODEL)[:100]
+    model = str(
+        body.get("model")
+        or settings.get("gemini_decision_model")
+        or GEMINI_DECISION_MODEL
+    )[:100]
     payload = {"model": model, "input": input_text, "questions": cleaned}
     try:
         response = gemini_post("/decisions", settings, key, payload, timeout=90)
         data = response.json()
     except requests.HTTPError as exc:
         detail = gemini_error_detail(exc.response, key)
-        return jsonify({"error": status_message(language, "gemini_request_failed", detail=detail)}), 502
+        return jsonify(
+            {"error": status_message(language, "gemini_request_failed", detail=detail)}
+        ), 502
     except (requests.RequestException, RuntimeError) as exc:
         detail = str(exc) if isinstance(exc, RuntimeError) else exc.__class__.__name__
-        return jsonify({"error": status_message(language, "gemini_request_failed", detail=redact_secrets(detail, api_key=key)[:400])}), 502
-    return jsonify({
-        "model": model,
-        "answers": data.get("answers") if isinstance(data, dict) else {},
-        "usage": data.get("usage") if isinstance(data, dict) else {},
-    })
+        return jsonify(
+            {
+                "error": status_message(
+                    language,
+                    "gemini_request_failed",
+                    detail=redact_secrets(detail, api_key=key)[:400],
+                )
+            }
+        ), 502
+    return jsonify(
+        {
+            "model": model,
+            "answers": data.get("answers") if isinstance(data, dict) else {},
+            "usage": data.get("usage") if isinstance(data, dict) else {},
+        }
+    )
 
 
 @index_bp.post("/api/gemini/agents")
@@ -1340,10 +1711,18 @@ def gemini_agents_create():
     key = get_api_key("gemini", settings)
     if not key:
         return jsonify({"error": status_message(language, "gemini_key_missing")}), 400
-    agent = str(body.get("agent") or settings.get("gemini_agent") or GEMINI_DEFAULT_AGENT).strip()
+    agent = str(
+        body.get("agent") or settings.get("gemini_agent") or GEMINI_DEFAULT_AGENT
+    ).strip()
     prompt = str(body.get("input") or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", agent) or not prompt or len(prompt) > 20_000:
-        return jsonify({"error": status_message(language, "gemini_agents_invalid")}), 400
+    if (
+        not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", agent)
+        or not prompt
+        or len(prompt) > 20_000
+    ):
+        return jsonify(
+            {"error": status_message(language, "gemini_agents_invalid")}
+        ), 400
     environment = str(body.get("environment") or "remote").strip()[:200]
     payload: dict[str, Any] = {
         "agent": agent,
@@ -1358,22 +1737,40 @@ def gemini_agents_create():
         data = response.json()
     except requests.HTTPError as exc:
         detail = gemini_error_detail(exc.response, key)
-        return jsonify({"error": status_message(language, "gemini_request_failed", detail=detail)}), 502
+        return jsonify(
+            {"error": status_message(language, "gemini_request_failed", detail=detail)}
+        ), 502
     except (requests.RequestException, RuntimeError) as exc:
         detail = str(exc) if isinstance(exc, RuntimeError) else exc.__class__.__name__
-        return jsonify({"error": status_message(language, "gemini_request_failed", detail=redact_secrets(detail, api_key=key)[:400])}), 502
+        return jsonify(
+            {
+                "error": status_message(
+                    language,
+                    "gemini_request_failed",
+                    detail=redact_secrets(detail, api_key=key)[:400],
+                )
+            }
+        ), 502
     if not isinstance(data, dict):
-        return jsonify({"error": status_message(language, "gemini_request_failed", detail="empty response")}), 502
+        return jsonify(
+            {
+                "error": status_message(
+                    language, "gemini_request_failed", detail="empty response"
+                )
+            }
+        ), 502
     steps = data.get("steps")
     answer = gemini_agent_answer(steps)
     if not answer and isinstance(data.get("output_text"), str):
         answer = data["output_text"]
-    return jsonify({
-        "answer": answer,
-        "interaction_id": data.get("id"),
-        "environment_id": data.get("environment_id"),
-        "steps": steps if isinstance(steps, list) else [],
-    })
+    return jsonify(
+        {
+            "answer": answer,
+            "interaction_id": data.get("id"),
+            "environment_id": data.get("environment_id"),
+            "steps": steps if isinstance(steps, list) else [],
+        }
+    )
 
 
 @index_bp.post("/api/gemini/live-token")
@@ -1404,7 +1801,9 @@ def gemini_live_token():
             # Prefer a conversational model the key can actually reach; the
             # capability check is cached, so a second Live start is cheap.
             try:
-                model = str(gemini_capabilities(settings, language).get("live_default") or "")
+                model = str(
+                    gemini_capabilities(settings, language).get("live_default") or ""
+                )
             except (requests.RequestException, RuntimeError, ValueError, KeyError):
                 model = ""
     if not model or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", model):
@@ -1413,29 +1812,49 @@ def gemini_live_token():
     payload = {
         "uses": 1,
         "expireTime": (now + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "newSessionExpireTime": (now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "newSessionExpireTime": (now + timedelta(minutes=1)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
     }
     try:
         response = gemini_post("/auth_tokens", settings, key, payload, timeout=30)
         data = response.json()
     except requests.HTTPError as exc:
         detail = gemini_error_detail(exc.response, key)
-        return jsonify({"error": status_message(language, "gemini_live_failed", detail=detail)}), 502
+        return jsonify(
+            {"error": status_message(language, "gemini_live_failed", detail=detail)}
+        ), 502
     except (requests.RequestException, RuntimeError) as exc:
         detail = str(exc) if isinstance(exc, RuntimeError) else exc.__class__.__name__
-        return jsonify({"error": status_message(language, "gemini_live_failed", detail=redact_secrets(detail, api_key=key)[:400])}), 502
+        return jsonify(
+            {
+                "error": status_message(
+                    language,
+                    "gemini_live_failed",
+                    detail=redact_secrets(detail, api_key=key)[:400],
+                )
+            }
+        ), 502
     token = data.get("name") if isinstance(data, dict) else None
     if not isinstance(token, str) or not token.strip():
-        return jsonify({"error": status_message(language, "gemini_live_failed", detail="missing token")}), 502
-    return jsonify({
-        "token": token,
-        "model": model,
-        "expires_at": payload["expireTime"],
-        "ws_url": (
-            "wss://generativelanguage.googleapis.com/ws/"
-            "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
-        ),
-    })
+        return jsonify(
+            {
+                "error": status_message(
+                    language, "gemini_live_failed", detail="missing token"
+                )
+            }
+        ), 502
+    return jsonify(
+        {
+            "token": token,
+            "model": model,
+            "expires_at": payload["expireTime"],
+            "ws_url": (
+                "wss://generativelanguage.googleapis.com/ws/"
+                "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
+            ),
+        }
+    )
 
 
 @index_bp.post("/api/settings/reset")
@@ -1452,16 +1871,20 @@ def settings_reset():
 @index_bp.get("/api/server/status")
 def server_status():
     """Report the running server, its address, and the saved TLS mode."""
-    return no_store(jsonify({
-        "running": True,
-        "pid": os.getpid(),
-        "scheme": "https" if request.is_secure else "http",
-        "port": env_int("PORT", 5000, 1),
-        "url": request.url_root.rstrip("/"),
-        "uptime_seconds": max(0, int(time.time() - APP_STARTED_AT)),
-        "tls": server_tls_state(),
-        "script_available": SERVER_SCRIPT.is_file(),
-    }))
+    return no_store(
+        jsonify(
+            {
+                "running": True,
+                "pid": os.getpid(),
+                "scheme": "https" if request.is_secure else "http",
+                "port": env_int("PORT", 5000, 1),
+                "url": request.url_root.rstrip("/"),
+                "uptime_seconds": max(0, int(time.time() - APP_STARTED_AT)),
+                "tls": server_tls_state(),
+                "script_available": SERVER_SCRIPT.is_file(),
+            }
+        )
+    )
 
 
 @index_bp.put("/api/server/tls")
@@ -1471,16 +1894,24 @@ def server_tls_update():
     language = normalize_language(body.get("lang"))
     mode = str(body.get("mode") or "").strip().lower()
     if mode not in {"http", "https"}:
-        return jsonify({"ok": False, "error": status_message(language, "tls_invalid_mode")}), 400
+        return jsonify(
+            {"ok": False, "error": status_message(language, "tls_invalid_mode")}
+        ), 400
     if mode == "http":
         https_kind = "none"
         values = {"AI_WEB_TLS_CERT": "", "AI_WEB_TLS_KEY": "", "AI_WEB_TLS_ADHOC": ""}
     else:
-        https_kind = "adhoc" if str(body.get("https_kind") or "").strip().lower() == "adhoc" else "cert"
+        https_kind = (
+            "adhoc"
+            if str(body.get("https_kind") or "").strip().lower() == "adhoc"
+            else "cert"
+        )
         if https_kind == "cert":
             pair = configured_certificate_pair()
             if pair is None:
-                return jsonify({"ok": False, "error": status_message(language, "tls_cert_missing")}), 400
+                return jsonify(
+                    {"ok": False, "error": status_message(language, "tls_cert_missing")}
+                ), 400
             values = {
                 "AI_WEB_TLS_CERT": pair[0],
                 "AI_WEB_TLS_KEY": pair[1],
@@ -1509,13 +1940,22 @@ def server_tls_update():
                 message="Could not write the TLS mode to .env",
             )
         apply_tls_environment(values)
-    log_event("system.tls_saved", "Saved the connection mode from the web page", mode=mode, kind=https_kind)
-    return no_store(jsonify({
-        "ok": True,
-        "mode": mode,
-        "https_kind": https_kind,
-        "restart_required": True,
-    }))
+    log_event(
+        "system.tls_saved",
+        "Saved the connection mode from the web page",
+        mode=mode,
+        kind=https_kind,
+    )
+    return no_store(
+        jsonify(
+            {
+                "ok": True,
+                "mode": mode,
+                "https_kind": https_kind,
+                "restart_required": True,
+            }
+        )
+    )
 
 
 @index_bp.post("/api/server/action")
@@ -1525,13 +1965,19 @@ def server_action():
     language = normalize_language(body.get("lang"))
     action = str(body.get("action") or "").strip().lower()
     if action not in {"start", "stop", "restart"}:
-        return jsonify({"ok": False, "error": status_message(language, "server_action_invalid")}), 400
+        return jsonify(
+            {"ok": False, "error": status_message(language, "server_action_invalid")}
+        ), 400
     if not SERVER_SCRIPT.is_file():
-        return jsonify({"ok": False, "error": status_message(language, "server_script_missing")}), 400
+        return jsonify(
+            {"ok": False, "error": status_message(language, "server_script_missing")}
+        ), 400
     with SERVER_JOB_LOCK:
         process = SERVER_JOB.get("process")
         if process is not None and process.poll() is None:
-            return jsonify({"ok": False, "error": status_message(language, "server_busy")}), 409
+            return jsonify(
+                {"ok": False, "error": status_message(language, "server_busy")}
+            ), 409
         try:
             SERVER_CONTROL_LOG.parent.mkdir(parents=True, exist_ok=True)
             with open(SERVER_CONTROL_LOG, "ab") as handle:
@@ -1559,12 +2005,18 @@ def server_action():
                 event="system.server_action_failed",
                 message="Could not start the server control command",
             )
-        SERVER_JOB.update({
-            "process": child,
-            "action": action,
-            "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        })
-    log_event("system.server_action", "Server control requested from the web page", action=action)
+        SERVER_JOB.update(
+            {
+                "process": child,
+                "action": action,
+                "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        )
+    log_event(
+        "system.server_action",
+        "Server control requested from the web page",
+        action=action,
+    )
     return no_store(jsonify({"ok": True, "action": action, "pid": child.pid})), 202
 
 
@@ -1575,15 +2027,19 @@ def update_state():
     snapshot = update_job_snapshot()
     # The idle check writes its result to the same status file, so this view
     # answers "is there an update?" even when the page was closed at the time.
-    return no_store(jsonify({
-        **update_build_info(),
-        "script_available": update_script_ready(),
-        **snapshot,
-        "check": update_check_state(snapshot, log_tail),
-        "auto": update_auto_state(),
-        "log": log_tail,
-        "log_truncated": log_truncated,
-    }))
+    return no_store(
+        jsonify(
+            {
+                **update_build_info(),
+                "script_available": update_script_ready(),
+                **snapshot,
+                "check": update_check_state(snapshot, log_tail),
+                "auto": update_auto_state(),
+                "log": log_tail,
+                "log_truncated": log_truncated,
+            }
+        )
+    )
 
 
 @index_bp.post("/api/update/run")
@@ -1601,8 +2057,12 @@ def update_run():
             "missing": ("update_script_missing", 400),
             "busy": ("update_busy", 409),
         }.get(exc.kind, ("update_start_failed", 500))
-        return jsonify({"ok": False, "error": status_message(request_language(), key)}), status
-    log_event("system.update_started", "Started a system update from the web page", mode=mode)
+        return jsonify(
+            {"ok": False, "error": status_message(request_language(), key)}
+        ), status
+    log_event(
+        "system.update_started", "Started a system update from the web page", mode=mode
+    )
     return jsonify({"ok": True, "mode": mode, "pid": new_process.pid}), 202
 
 
@@ -1637,7 +2097,9 @@ def prepare_tool_result_turns(messages: list[dict[str, Any]]) -> list[dict[str, 
     for item in messages:
         if not isinstance(item, dict):
             continue
-        if item.get("role") == "assistant" and is_approval_placeholder(item.get("content")):
+        if item.get("role") == "assistant" and is_approval_placeholder(
+            item.get("content")
+        ):
             continue
         if item.get("question_answer"):
             # The picked choice is a user turn for the page and the history, but
@@ -1645,17 +2107,23 @@ def prepare_tool_result_turns(messages: list[dict[str, Any]]) -> list[dict[str, 
             # Encode as a JSON string literal so the answer is quoted, delimited
             # data: injected control text cannot read as a new instruction.
             answer_text = json.dumps(str(item.get("content") or ""), ensure_ascii=False)
-            prepared.append({
-                "role": item.get("role", "user"),
-                "content": QUESTION_ANSWER_CONTINUATION.format(answer=answer_text),
-            })
+            prepared.append(
+                {
+                    "role": item.get("role", "user"),
+                    "content": QUESTION_ANSWER_CONTINUATION.format(answer=answer_text),
+                }
+            )
             continue
         if item.get("tool_result"):
             name = str(item.get("tool_name") or "a tool")[:60]
-            prepared.append({
-                "role": item.get("role", "user"),
-                "content": TOOL_RESULT_CONTINUATION.format(name=name, output=str(item.get("content") or "")),
-            })
+            prepared.append(
+                {
+                    "role": item.get("role", "user"),
+                    "content": TOOL_RESULT_CONTINUATION.format(
+                        name=name, output=str(item.get("content") or "")
+                    ),
+                }
+            )
             continue
         prepared.append(item)
     return prepared
@@ -1712,7 +2180,9 @@ def context_meter():
     except ValueError:
         return jsonify({"error": status_message(language, "context_invalid")}), 400
     settings = load_settings()
-    provider = normalize_provider(body.get("provider") or settings.get("provider", "openai"))
+    provider = normalize_provider(
+        body.get("provider") or settings.get("provider", "openai")
+    )
     model = str(body.get("model") or settings.get("model") or "")
     report = context_report(messages, provider, model)
     report.update({"provider": provider, "model": model})
@@ -1746,11 +2216,13 @@ def chat_compact():
     previous_summary = previous_summary.strip()[:COMPACT_SUMMARY_MAX_CHARS]
     covered = max(0, len(messages) - keep_recent)
     if covered <= 0:
-        return jsonify({
-            "summary": previous_summary,
-            "covered": 0,
-            "unchanged": True,
-        })
+        return jsonify(
+            {
+                "summary": previous_summary,
+                "covered": 0,
+                "unchanged": True,
+            }
+        )
     transcript = compaction_transcript(messages[:covered], previous_summary)
     if not transcript.strip():
         return jsonify({"error": status_message(language, "compact_empty")}), 400
@@ -1769,20 +2241,28 @@ def chat_compact():
     try:
         reply = call_provider_reply([{"role": "user", "content": transcript}], settings)
     except ProviderEmptyResponse:
-        log_event("chat.compact_failed", "The provider returned no summary", provider=provider)
+        log_event(
+            "chat.compact_failed", "The provider returned no summary", provider=provider
+        )
         return jsonify({"error": status_message(language, "compact_empty")}), 502
     except requests.HTTPError as exc:
         detail = (
-            exc.response.text if exc.response is not None else status_message(language, "chat_provider_error")
+            exc.response.text
+            if exc.response is not None
+            else status_message(language, "chat_provider_error")
         )
-        detail = redact_secrets(detail, api_key=safe_stored_api_key(provider, settings))[:400]
+        detail = redact_secrets(
+            detail, api_key=safe_stored_api_key(provider, settings)
+        )[:400]
         log_event(
             "chat.compact_failed",
             "The provider answered the compaction request with an error",
             provider=provider,
             status=exc.response.status_code if exc.response is not None else "unknown",
         )
-        return jsonify({"error": status_message(language, "compact_failed", detail=detail)}), 502
+        return jsonify(
+            {"error": status_message(language, "compact_failed", detail=detail)}
+        ), 502
     except PROVIDER_NETWORK_ERRORS as exc:
         status = 504 if isinstance(exc, requests.Timeout) else 502
         return error_response(
@@ -1794,7 +2274,15 @@ def chat_compact():
             event="chat.compact_failed",
             message="Could not reach the provider for compaction",
         )
-    except (KeyError, IndexError, RuntimeError, ValueError, FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
+    except (
+        KeyError,
+        IndexError,
+        RuntimeError,
+        ValueError,
+        FileNotFoundError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as exc:
         return error_response(
             language,
             "compact_failed",
@@ -1804,7 +2292,9 @@ def chat_compact():
             event="chat.compact_failed",
             message="Could not compress the conversation context",
         )
-    summary = redact_command_output(reply.text.strip(), request_secrets)[:COMPACT_SUMMARY_MAX_CHARS]
+    summary = redact_command_output(reply.text.strip(), request_secrets)[
+        :COMPACT_SUMMARY_MAX_CHARS
+    ]
     if not summary:
         return jsonify({"error": status_message(language, "compact_empty")}), 502
     log_event(
@@ -1814,14 +2304,16 @@ def chat_compact():
         model=settings.get("model"),
         covered=covered,
     )
-    return jsonify({
-        "summary": summary,
-        "covered": covered,
-        "unchanged": False,
-        "provider": provider,
-        "model": settings.get("model"),
-        "usage": reply.usage,
-    })
+    return jsonify(
+        {
+            "summary": summary,
+            "covered": covered,
+            "unchanged": False,
+            "provider": provider,
+            "model": settings.get("model"),
+            "usage": reply.usage,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2184,9 +2676,7 @@ def _run_agent_turn(
         else:
             messages = raw_messages
             if not messages or not isinstance(messages, list):
-                return {
-                    "error": status_message(language, "chat_message_required")
-                }, 400
+                return {"error": status_message(language, "chat_message_required")}, 400
 
         provider = "openai"
         # Bound before the try block: the error handlers below must never raise
@@ -2207,9 +2697,13 @@ def _run_agent_turn(
                 # Slash commands can apply a skill to one turn without changing
                 # the skills saved in Settings.
                 available_skills = {item["name"] for item in list_skills()}
-                settings["skills"] = list(dict.fromkeys(
-                    name for name in map(str, request_skills) if name in available_skills
-                ))
+                settings["skills"] = list(
+                    dict.fromkeys(
+                        name
+                        for name in map(str, request_skills)
+                        if name in available_skills
+                    )
+                )
             requested_thinking = body.get("thinking_level")
             if requested_thinking in {"off", "low", "medium", "high"}:
                 settings["thinking_level"] = requested_thinking
@@ -2242,7 +2736,9 @@ def _run_agent_turn(
                         item["attachment"]
                         for item in messages
                         if isinstance(item.get("attachment"), dict)
-                        and not str(item["attachment"].get("mime_type") or "").startswith("image/")
+                        and not str(
+                            item["attachment"].get("mime_type") or ""
+                        ).startswith("image/")
                     ),
                     None,
                 )
@@ -2266,7 +2762,9 @@ def _run_agent_turn(
             reasoning_parts: list[str] = []
 
             def ask_provider(active_settings: dict[str, Any]) -> ProviderReply:
-                reply = call_provider_reply(messages, active_settings, tools=tool_schemas)
+                reply = call_provider_reply(
+                    messages, active_settings, tools=tool_schemas
+                )
                 if reply.reasoning:
                     reasoning_parts.append(reply.reasoning)
                 return reply
@@ -2274,7 +2772,11 @@ def _run_agent_turn(
             def stop_for_cancel() -> tuple[dict[str, Any], int] | None:
                 if not _agent_turn_cancelled(turn_id):
                     return None
-                log_event("agent.cancelled", "Stopped an agent turn on request", turn_id=turn_id)
+                log_event(
+                    "agent.cancelled",
+                    "Stopped an agent turn on request",
+                    turn_id=turn_id,
+                )
                 return _cancelled_agent_payload(turn_id, language), 409
 
             context = _AgentContext(
@@ -2309,11 +2811,20 @@ def _run_agent_turn(
                 answer = reply.text
                 usage = reply.usage
             except requests.HTTPError as primary_error:
-                fallback_provider = normalize_provider(settings.get("fallback_provider"))
+                fallback_provider = normalize_provider(
+                    settings.get("fallback_provider")
+                )
                 fallback_model = str(settings.get("fallback_model") or "").strip()
                 primary_provider = normalize_provider(settings.get("provider"))
-                status_code = primary_error.response.status_code if primary_error.response is not None else None
-                same_target = fallback_provider == primary_provider and fallback_model == settings["model"]
+                status_code = (
+                    primary_error.response.status_code
+                    if primary_error.response is not None
+                    else None
+                )
+                same_target = (
+                    fallback_provider == primary_provider
+                    and fallback_model == settings["model"]
+                )
                 can_fallback = (
                     bool(settings.get("fallback_enabled"))
                     and fallback_model
@@ -2354,15 +2865,27 @@ def _run_agent_turn(
                     try:
                         tool_requests = parse_tool_requests(answer)
                     except ValueError as exc:
-                        log_event("tool.parse_failed", "Skipped an unreadable tool_call", error=str(exc))
+                        log_event(
+                            "tool.parse_failed",
+                            "Skipped an unreadable tool_call",
+                            error=str(exc),
+                        )
                         tool_requests = []
                     if not tool_requests and not repaired:
                         repaired = True
-                        log_event("tool.repair_requested", "Asked the model to resend an unreadable tool_call")
-                        messages.extend([
-                            {"role": "assistant", "content": answer},
-                            {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
-                        ])
+                        log_event(
+                            "tool.repair_requested",
+                            "Asked the model to resend an unreadable tool_call",
+                        )
+                        messages.extend(
+                            [
+                                {"role": "assistant", "content": answer},
+                                {
+                                    "role": "user",
+                                    "content": TOOL_CALL_REPAIR_INSTRUCTION,
+                                },
+                            ]
+                        )
                         reply = ask_provider(settings)
                         answer = reply.text
                         usage = reply.usage
@@ -2383,7 +2906,9 @@ def _run_agent_turn(
                 )
                 if question_request is not None:
                     try:
-                        question = normalize_question_request(question_request.get("arguments"))
+                        question = normalize_question_request(
+                            question_request.get("arguments")
+                        )
                     except ValueError as exc:
                         log_event(
                             "tool.question_invalid",
@@ -2391,16 +2916,24 @@ def _run_agent_turn(
                             error=str(exc),
                         )
                         question = None
-                    tool_requests = [item for item in tool_requests if item is not question_request]
+                    tool_requests = [
+                        item for item in tool_requests if item is not question_request
+                    ]
                     if question is not None:
                         # The bubble is the question itself; choices render under it.
                         return {
-                            "answer": redact_command_output(question["question"], request_secrets),
+                            "answer": redact_command_output(
+                                question["question"], request_secrets
+                            ),
                             "provider": provider,
                             "question_request": question,
-                            "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                            "duration_ms": round(
+                                (time.perf_counter() - started_at) * 1000
+                            ),
                             "usage": usage,
-                            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                            "reasoning": redact_command_output(
+                                "\n\n".join(reasoning_parts), request_secrets
+                            ),
                             "model": settings["model"],
                             "turn_id": turn_id,
                         }, 200
@@ -2416,7 +2949,9 @@ def _run_agent_turn(
                 # tool_calls and tool_call_id so they reach the provider. Signed
                 # replay data (Anthropic thinking blocks, Gemini signed parts)
                 # rides along so the continuation reconstructs the model turn.
-                messages.extend([_assistant_tool_message(answer, tool_requests, reply)] + value)
+                messages.extend(
+                    [_assistant_tool_message(answer, tool_requests, reply)] + value
+                )
                 cancelled = stop_for_cancel()
                 if cancelled:
                     return cancelled
@@ -2426,39 +2961,41 @@ def _run_agent_turn(
 
             # The round cap ended the turn while the model still wanted tools.
             if reply.tool_calls:
-                    log_event(
-                        "tool.budget_exhausted",
-                        "Tool-call budget exhausted with calls still pending",
-                        provider=provider,
-                        turn_id=turn_id,
-                        agent_mode=agent_mode,
-                    )
-                    if agent_mode:
-                        # Hand the pending turn back to the page, which resumes
-                        # it through /api/agent/continue. All applied tool effects
-                        # are already in the transcript, so nothing is replayed.
-                        messages = list(messages) + [
-                            _assistant_tool_message(answer, reply.tool_calls, reply)
-                        ]
-                        return {
-                            "answer": redact_command_output(answer, request_secrets),
-                            "continue_needed": True,
-                            "turn_id": turn_id,
-                            # Only this turn's new turns: the page appends them to
-                            # its own transcript, so attachment bytes are never
-                            # echoed back and the payload stays small.
-                            "new_messages": messages[turn_start:],
-                            "provider": provider,
-                            "model": settings["model"],
-                            "usage": usage,
-                            "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
-                            "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                            "fallback_used": fallback_used,
-                        }, 202
+                log_event(
+                    "tool.budget_exhausted",
+                    "Tool-call budget exhausted with calls still pending",
+                    provider=provider,
+                    turn_id=turn_id,
+                    agent_mode=agent_mode,
+                )
+                if agent_mode:
+                    # Hand the pending turn back to the page, which resumes
+                    # it through /api/agent/continue. All applied tool effects
+                    # are already in the transcript, so nothing is replayed.
+                    messages = list(messages) + [
+                        _assistant_tool_message(answer, reply.tool_calls, reply)
+                    ]
                     return {
-                        "error": status_message(language, "tool_budget_exhausted"),
+                        "answer": redact_command_output(answer, request_secrets),
+                        "continue_needed": True,
                         "turn_id": turn_id,
-                    }, 502
+                        # Only this turn's new turns: the page appends them to
+                        # its own transcript, so attachment bytes are never
+                        # echoed back and the payload stays small.
+                        "new_messages": messages[turn_start:],
+                        "provider": provider,
+                        "model": settings["model"],
+                        "usage": usage,
+                        "reasoning": redact_command_output(
+                            "\n\n".join(reasoning_parts), request_secrets
+                        ),
+                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                        "fallback_used": fallback_used,
+                    }, 202
+                return {
+                    "error": status_message(language, "tool_budget_exhausted"),
+                    "turn_id": turn_id,
+                }, 502
             if has_tool_marker(answer):
                 # Nothing usable came out of the tool protocol in this turn:
                 # never show the raw block (it carries a command and can carry a
@@ -2481,7 +3018,12 @@ def _run_agent_turn(
             # but it must never look like a finished answer.
             finish_reason = str((usage or {}).get("finish_reason") or "").strip()
             if finish_reason.upper() in CUT_FINISH_REASONS:
-                log_event("chat.reply_cut", "The provider stopped the reply early", provider=provider, reason=finish_reason)
+                log_event(
+                    "chat.reply_cut",
+                    "The provider stopped the reply early",
+                    provider=provider,
+                    reason=finish_reason,
+                )
                 answer = f"{answer}\n\n{status_message(language, 'chat_reply_cut', reason=finish_reason)}"
             duration_ms = round((time.perf_counter() - started_at) * 1000)
             log_event(
@@ -2497,7 +3039,9 @@ def _run_agent_turn(
             # redacted here as well as in tool output.
             return {
                 "answer": redact_command_output(answer, request_secrets),
-                "reasoning": redact_command_output("\n\n".join(reasoning_parts), request_secrets),
+                "reasoning": redact_command_output(
+                    "\n\n".join(reasoning_parts), request_secrets
+                ),
                 "provider": provider,
                 "model": settings["model"],
                 "fallback_used": fallback_used,
@@ -2506,16 +3050,27 @@ def _run_agent_turn(
                 "turn_id": turn_id,
             }, 200
         except requests.HTTPError as exc:
-            log_event("provider.error", "The provider answered with an HTTP error", status=exc.response.status_code if exc.response is not None else "unknown")
+            log_event(
+                "provider.error",
+                "The provider answered with an HTTP error",
+                status=exc.response.status_code
+                if exc.response is not None
+                else "unknown",
+            )
             api_key = safe_stored_api_key(provider, settings)
             if exc.response is not None and exc.response.status_code in {429, 503}:
                 provider_label = PROVIDER_LABELS.get(provider, "The provider")
                 return {
-                    "error": status_message(language, "chat_busy", label=provider_label),
+                    "error": status_message(
+                        language, "chat_busy", label=provider_label
+                    ),
                     "turn_id": turn_id,
                 }, 503
             fallback_detail = status_message(language, "chat_provider_error")
-            detail = redact_secrets(exc.response.text if exc.response is not None else fallback_detail, api_key=api_key)[:500]
+            detail = redact_secrets(
+                exc.response.text if exc.response is not None else fallback_detail,
+                api_key=api_key,
+            )[:500]
             return {
                 "error": status_message(language, "chat_api_failed", detail=detail),
                 "turn_id": turn_id,
@@ -2524,7 +3079,12 @@ def _run_agent_turn(
             # requests timeouts and connection failures are OSError subclasses,
             # so they must be reported here before the generic handler turns
             # them into "could not process the message".
-            log_event("provider.network_error", "Could not reach the provider", provider=provider, error=str(exc)[:300])
+            log_event(
+                "provider.network_error",
+                "Could not reach the provider",
+                provider=provider,
+                error=str(exc)[:300],
+            )
             status = 504 if isinstance(exc, requests.Timeout) else 502
             return {
                 "error": status_message(
@@ -2535,7 +3095,12 @@ def _run_agent_turn(
                 "turn_id": turn_id,
             }, status
         except ProviderEmptyResponse as exc:
-            log_event("provider.empty_response", "The provider returned no text", provider=provider, reason=exc.finish_reason)
+            log_event(
+                "provider.empty_response",
+                "The provider returned no text",
+                provider=provider,
+                reason=exc.finish_reason,
+            )
             return {
                 "error": status_message(
                     language,
@@ -2545,8 +3110,21 @@ def _run_agent_turn(
                 ),
                 "turn_id": turn_id,
             }, 502
-        except (KeyError, IndexError, RuntimeError, ValueError, FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
-            log_event("chat.error", "Could not process the message", error=str(exc), turn_id=turn_id)
+        except (
+            KeyError,
+            IndexError,
+            RuntimeError,
+            ValueError,
+            FileNotFoundError,
+            OSError,
+            subprocess.SubprocessError,
+        ) as exc:
+            log_event(
+                "chat.error",
+                "Could not process the message",
+                error=str(exc),
+                turn_id=turn_id,
+            )
             return {
                 "error": status_message(language, "chat_failed"),
                 "turn_id": turn_id,
@@ -2586,7 +3164,9 @@ def _stream_agent_response(
             )
             events.put(("final", {"payload": payload, "status": status}))
         except Exception as exc:  # a stream must always end with an event
-            log_event("chat.stream_failed", "The agent stream failed", error=str(exc)[:300])
+            log_event(
+                "chat.stream_failed", "The agent stream failed", error=str(exc)[:300]
+            )
             events.put(
                 (
                     "final",
@@ -2694,10 +3274,14 @@ def agent_cancel():
     body = request.get_json(silent=True) or {}
     turn_id = str(body.get("turn_id") or "").strip()[:100]
     if not turn_id:
-        return jsonify({
-            "ok": False,
-            "error": status_message(request_language(), "agent_turn_required"),
-        }), 400
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(request_language(), "agent_turn_required"),
+            }
+        ), 400
     _cancel_agent_turn(turn_id)
-    log_event("agent.cancel_requested", "Cancel requested for an agent turn", turn_id=turn_id)
+    log_event(
+        "agent.cancel_requested", "Cancel requested for an agent turn", turn_id=turn_id
+    )
     return jsonify({"ok": True, "turn_id": turn_id, "cancelled": True})

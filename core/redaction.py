@@ -50,7 +50,9 @@ def mask_unterminated_pem(text: str, starts_inside: bool = False) -> str:
 MASKED_VALUE = "••••••••"
 # Credentials can also live in a Base URL (https://user:token@host/v1); the
 # browser only needs the endpoint, so the userinfo is masked before it is sent.
-URL_USERINFO_PATTERN = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)(?P<userinfo>[^/@\s]+)@")
+URL_USERINFO_PATTERN = re.compile(
+    r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)(?P<userinfo>[^/@\s]+)@"
+)
 
 
 def mask_url_credentials(value: Any) -> str:
@@ -73,9 +75,14 @@ def redact_command_output(text: str, secrets_found: list[str]) -> str:
     # mask_unterminated_pem walks the BEGIN/END markers instead of running a
     # DOTALL regex over the whole capture, so large output cannot go quadratic.
     return mask_unterminated_pem(text)
+
+
 # OpenWeather calls carry the key as `appid=`, and a model that saw such a URL
 # can echo it, so the parameter is masked like the other key names.
-SECRET_QUERY_PATTERN = re.compile(r"([?&](?:key|api_key|api-key|appid|token|access_token)=)[^&\s\"'<>]+", re.IGNORECASE)
+SECRET_QUERY_PATTERN = re.compile(
+    r"([?&](?:key|api_key|api-key|appid|token|access_token)=)[^&\s\"'<>]+",
+    re.IGNORECASE,
+)
 
 
 def redact_secrets(text: str, api_key: str | None = None) -> str:
