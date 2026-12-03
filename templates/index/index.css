@@ -6979,11 +6979,20 @@ body.light-theme .visible-model-state {
   width: 100%;
   margin: 0;
 }
-#tool-approvals-list > label input[type="number"] {
-  grid-column: 1 / -1;
+/* run_command carries an extra timeout field; it keeps the same row so the
+   card does not grow a stray full-width input under one tool. */
+#tool-approvals-list > label.has-timeout {
+  grid-template-columns: minmax(0, 1fr) 150px 110px;
+}
+#tool-approvals-list > label.has-timeout input[type="number"] {
+  grid-column: auto;
 }
 @media (max-width: 560px) {
-  #tool-approvals-list > label {
+  #tool-approvals-list > label,
+  #tool-approvals-list > label.has-timeout {
     grid-template-columns: minmax(0, 1fr);
+  }
+  #tool-approvals-list > label.has-timeout input[type="number"] {
+    grid-column: 1 / -1;
   }
 }

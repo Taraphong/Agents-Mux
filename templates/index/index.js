@@ -7106,6 +7106,8 @@ async function renderToolApprovalPolicies(policies) {
     // Only run_command has a deadline that can actually kill work, so it is the
     // only row that offers a per-tool override.
     if (tool.name === "run_command") {
+      // The extra field needs its own column so the row keeps one line.
+      label.classList.add("has-timeout");
       const timeout = document.createElement("input");
       timeout.type = "number";
       timeout.min = "5";
