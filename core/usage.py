@@ -179,6 +179,9 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
     by_model: dict[tuple[str, str], dict[str, Any]] = {}
     by_provider: dict[str, dict[str, Any]] = {}
     by_day: dict[str, dict[str, Any]] = {}
+    # A one-day window is charted hour by hour, so the hourly buckets are only
+    # built when they will be used.
+    by_hour: dict[int, dict[str, Any]] = {}
 
     for entry in read_usage_entries(cutoff=cutoff):
         timestamp = _entry_time(entry.get("ts"))
@@ -204,10 +207,22 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
         day_row = by_day.setdefault(day, {"date": day, **_empty_totals()})
         _add_tokens(day_row, entry)
 
+        if window == 1:
+            hour_row = by_hour.setdefault(
+                timestamp.hour, {"hour": timestamp.hour, **_empty_totals()}
+            )
+            _add_tokens(hour_row, entry)
+
     daily = []
     for offset in range(window):
         day = (first_day + timedelta(days=offset)).isoformat()
         daily.append(by_day.get(day) or {"date": day, **_empty_totals()})
+
+    hourly = (
+        [by_hour.get(hour) or {"hour": hour, **_empty_totals()} for hour in range(24)]
+        if window == 1
+        else []
+    )
 
     return {
         "days": window,
@@ -223,4 +238,6 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
             key=lambda row: -row["total_tokens"],
         ),
         "by_day": daily,
+        # Empty unless the window is a single day; the chart then draws 24 bars.
+        "by_hour": hourly,
     }
