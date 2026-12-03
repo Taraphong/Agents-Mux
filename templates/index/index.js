@@ -6925,21 +6925,163 @@ function usageShortDate(date) {
   );
 }
 
+// The chart legend doubles as the tooltip key: one colour, one label.
+const USAGE_LEGEND = [
+  ["usage.input", "usage-swatch-input"],
+  ["usage.output", "usage-swatch-output"],
+  ["usage.reasoning", "usage-swatch-reasoning"],
+];
+
+function renderUsageLegend() {
+  const legend = $("usage-legend");
+  if (!legend) return;
+  legend.innerHTML = "";
+  USAGE_LEGEND.forEach(([key, swatch]) => {
+    const item = document.createElement("span");
+    item.className = "usage-legend-item";
+    const dot = document.createElement("i");
+    dot.className = `usage-swatch ${swatch}`;
+    const label = document.createElement("span");
+    label.textContent = t(key);
+    item.append(dot, label);
+    legend.appendChild(item);
+  });
+}
+
+function usageSegmentValues(day) {
+  const input = Math.max(0, Number(day.input_tokens) || 0);
+  const output = Math.max(0, Number(day.output_tokens) || 0);
+  const reasoning = Math.max(0, Number(day.reasoning_tokens) || 0);
+  // The stack shows the three reported kinds as they came back; the tooltip
+  // still prints the provider's own total, which may fold reasoning in.
+  return { input, output, reasoning, base: input + output + reasoning };
+}
+
+// One shared tooltip: the bars are a few pixels wide, and the chart scrolls, so
+// a fixed layer above the page is the only place a bubble is not clipped.
+let usageTooltipEl = null;
+
+function usageTooltip() {
+  if (usageTooltipEl && usageTooltipEl.isConnected) return usageTooltipEl;
+  usageTooltipEl = document.createElement("div");
+  usageTooltipEl.className = "usage-tooltip";
+  usageTooltipEl.setAttribute("role", "tooltip");
+  document.body.appendChild(usageTooltipEl);
+  // A scroll would leave the bubble pointing at the wrong bar.
+  document.addEventListener("scroll", hideUsageTooltip, true);
+  return usageTooltipEl;
+}
+
+function hideUsageTooltip() {
+  if (usageTooltipEl) usageTooltipEl.classList.remove("show");
+}
+
+function usageTooltipRow(name, value, swatch) {
+  const row = document.createElement("div");
+  row.className = "usage-tooltip-row";
+  const label = document.createElement("span");
+  if (swatch) {
+    const dot = document.createElement("i");
+    dot.className = `usage-swatch ${swatch}`;
+    label.appendChild(dot);
+  }
+  label.appendChild(document.createTextNode(name));
+  const amount = document.createElement("b");
+  amount.textContent = formatTokenCount(value);
+  row.append(label, amount);
+  return row;
+}
+
+function showUsageTooltip(day, anchor) {
+  const tip = usageTooltip();
+  tip.textContent = "";
+  const title = document.createElement("strong");
+  title.className = "usage-tooltip-title";
+  title.textContent = t("usage.dayLabel", {
+    date: usageShortDate(day.date),
+    tokens: formatTokenCount(day.total_tokens),
+  });
+  tip.appendChild(title);
+  tip.appendChild(
+    usageTooltipRow(t("usage.input"), day.input_tokens, "usage-swatch-input"),
+  );
+  tip.appendChild(
+    usageTooltipRow(
+      t("usage.output"),
+      day.output_tokens,
+      "usage-swatch-output",
+    ),
+  );
+  tip.appendChild(
+    usageTooltipRow(
+      t("usage.reasoning"),
+      day.reasoning_tokens,
+      "usage-swatch-reasoning",
+    ),
+  );
+  tip.appendChild(usageTooltipRow(t("usage.requests"), day.requests));
+  tip.classList.add("show");
+  const rect = anchor.getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  const left = Math.max(
+    8,
+    Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8),
+  );
+  const above = rect.top - height - 10;
+  const top = above < 8 ? rect.bottom + 10 : above;
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
 function renderUsageChart(report) {
   const chart = $("usage-chart");
   if (!chart) return;
   chart.innerHTML = "";
+  hideUsageTooltip();
+  renderUsageLegend();
   const days = report && Array.isArray(report.by_day) ? report.by_day : [];
   if (!days.length) return;
-  const max = Math.max(1, ...days.map((day) => Number(day.total_tokens) || 0));
+  chart.onscroll = hideUsageTooltip;
+  const series = days.map(usageSegmentValues);
+  const max = Math.max(
+    1,
+    ...days.map(
+      (day, index) => series[index].base || Number(day.total_tokens) || 0,
+    ),
+  );
   const showEvery = days.length <= 14 ? 1 : 5;
   days.forEach((day, index) => {
-    const value = Number(day.total_tokens) || 0;
+    const values = series[index];
+    const total = Number(day.total_tokens) || 0;
+    const height = values.base || total;
     const column = document.createElement("div");
     column.className = "usage-bar";
-    const fill = document.createElement("div");
-    fill.className = "usage-bar-fill";
-    fill.style.height = value ? `${Math.max(3, (value / max) * 100)}%` : "0";
+    column.tabIndex = 0;
+    column.setAttribute(
+      "aria-label",
+      t("usage.dayLabel", {
+        date: day.date,
+        tokens: formatTokenCount(total),
+      }),
+    );
+    const stack = document.createElement("div");
+    stack.className = "usage-bar-stack";
+    stack.style.height = height ? `${Math.max(3, (height / max) * 100)}%` : "0";
+    const segments = values.base
+      ? [
+          ["usage-swatch-input", values.input],
+          ["usage-swatch-output", values.output],
+          ["usage-swatch-reasoning", values.reasoning],
+        ]
+      : [["usage-swatch-total", 1]];
+    for (const [swatch, value] of segments) {
+      if (value <= 0) continue;
+      const segment = document.createElement("i");
+      segment.className = `usage-seg ${swatch}`;
+      segment.style.flexGrow = String(value);
+      stack.appendChild(segment);
+    }
     const label = document.createElement("span");
     label.className = "usage-bar-date";
     label.textContent = usageShortDate(day.date);
@@ -6949,12 +7091,14 @@ function renderUsageChart(report) {
       index === days.length - 1 ||
       index % showEvery === 0;
     label.hidden = !showLabel;
-    column.appendChild(fill);
+    column.appendChild(stack);
     column.appendChild(label);
-    column.title = t("usage.dayLabel", {
-      date: day.date,
-      tokens: formatTokenCount(value),
-    });
+    column.addEventListener("pointerenter", () =>
+      showUsageTooltip(day, column),
+    );
+    column.addEventListener("focus", () => showUsageTooltip(day, column));
+    column.addEventListener("pointerleave", hideUsageTooltip);
+    column.addEventListener("blur", hideUsageTooltip);
     chart.appendChild(column);
   });
 }
