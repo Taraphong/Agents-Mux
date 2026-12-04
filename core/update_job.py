@@ -94,12 +94,21 @@ def normalize_update_target(source: Any = "latest", value: Any = "") -> dict[str
 
 
 def persisted_update_target() -> dict[str, str]:
-    """Return the source the page used last, or the page default (branch main)."""
+    """Return the source the page used last, or the page default (branch main).
+
+    A saved "latest release" is ignored: a repository may not publish any
+    release, so restoring it would make every idle check fail again. A saved
+    tag or branch is kept, and the page can still pick the latest release
+    for the run it sends itself.
+    """
     status = load_update_status()
     try:
-        return normalize_update_target(status.get("source"), status.get("target"))
+        target = normalize_update_target(status.get("source"), status.get("target"))
     except UpdateJobError:
         return dict(UPDATE_DEFAULT_TARGET)
+    if target["source"] == "latest":
+        return dict(UPDATE_DEFAULT_TARGET)
+    return target
 
 
 def update_build_info() -> dict[str, Any]:
@@ -394,8 +403,10 @@ def maybe_run_auto_check() -> bool:
     if time.time() - _LAST_AUTO_CHECK < AUTO_CHECK_COOLDOWN_SECONDS:
         return False
     try:
-        # Reuse the source the page used last, so an idle check compares the
-        # branch it offers instead of always the latest release.
+        # Reuse the tag or branch the page used last, so an idle check compares
+        # the source it offers; a saved "latest release" falls back to the page
+        # default (branch main) instead of failing on a repository without a
+        # release.
         start_update_job("check", trigger="auto", target=persisted_update_target())
     except UpdateJobError:
         return False
