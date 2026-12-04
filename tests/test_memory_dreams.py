@@ -14,7 +14,7 @@ HEADER = "# DREAMS\n\nNightly notes from the memory filter.\n"
 
 
 def write_night(engine, note):
-    engine.write_dreams(
+    memory_deep.write_dreams(
         {"messages": 3, "candidates_in_window": 2, "themes": ["deploy"]},
         [{"theme": "deploy", "text": note}],
         "en",

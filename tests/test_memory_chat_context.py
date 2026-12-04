@@ -10,6 +10,8 @@ import uuid
 from core.providers import ProviderReply
 from core.config import TOOL_INSTRUCTIONS
 from core.prompts import build_system_prompt, memory_context_block
+from core.memory import deep as memory_deep
+from core.memory import text as memory_text
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -29,16 +31,16 @@ def chat_settings(**overrides):
     }
 
 
-def remember(engine, text, *, score=0.8):
+def remember(text, *, score=0.8):
     item = {
         "id": str(uuid.uuid4()),
         "text": text,
         "score": score,
         "theme": "topic",
         "conversation_id": CONVERSATION_ID,
-        "norm_hash": engine._hash(engine.compare_text(text).lower()),
+        "norm_hash": memory_text._hash(memory_text.compare_text(text).lower()),
     }
-    assert engine.promote([item], limit=10)
+    assert memory_deep.promote([item], limit=10)
     return item["id"]
 
 
@@ -67,7 +69,7 @@ def test_a_turn_without_user_text_gets_no_block(engine):
 
 
 def test_the_block_sits_before_the_tool_instructions(engine):
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
     prompt = build_system_prompt(
         chat_settings(), [{"role": "user", "content": "where is the deploy key"}]
     )
@@ -80,7 +82,7 @@ def test_the_block_sits_before_the_tool_instructions(engine):
 
 
 def test_retrieval_off_leaves_the_prompt_clean(engine):
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
     prompt = build_system_prompt(
         chat_settings(retrieval=False),
         [{"role": "user", "content": "where is the deploy key"}],
@@ -95,7 +97,7 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
     import app as app_module
     from routes import index as index_routes
 
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
     sent = {}
 
     def fake_provider(messages, settings, tools=None):
