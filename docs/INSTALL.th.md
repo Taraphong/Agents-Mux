@@ -32,7 +32,7 @@ bash install.sh
 4. สร้าง `.env` จาก `.env.example` ด้วยสิทธิ์ `0600` และไม่เขียนทับไฟล์ที่มีอยู่
 5. สร้างโฟลเดอร์ `logs/` และ `history/`
 6. บน Termux จะสร้างลิงก์คำสั่งสั้น `startweb` ไว้ใน `$PREFIX/bin` ด้วย
-7. ลบ `README.md`, `README.th.md`, `LICENSE` และ `docs/` ทิ้ง เพราะแอปไม่ได้อ่านไฟล์เหล่านี้ ช่วยประหยัดพื้นที่บนมือถือ (ถ้าต้องการเก็บไว้ ให้รัน `AI_WEB_KEEP_DOCS=1 bash install.sh`)
+7. ลบ `README.md`, `README.th.md`, `LICENSE` และไฟล์อื่น ๆ ใน `docs/` ยกเว้นคู่มือติดตั้ง (`docs/INSTALL.md`, `docs/INSTALL.th.md`) เพราะแอปไม่ได้อ่านไฟล์เหล่านี้ ช่วยประหยัดพื้นที่บนมือถือ (ถ้าต้องการเก็บไว้ทั้งหมด ให้รัน `AI_WEB_KEEP_DOCS=1 bash install.sh`)
 
 หลังติดตั้ง ให้ใส่ API key ใน `.env` แล้วเริ่มเซิร์ฟเวอร์ (ดูหัวข้อถัดไป)
 
