@@ -6039,6 +6039,10 @@ function applySavedUpdateTarget(saved) {
   if (!$("update-source") || !saved || typeof saved !== "object") return;
   const source = String(saved.source || "");
   if (!["latest", "tag", "branch"].includes(source)) return;
+  // The page default is the main branch: a saved "latest release" from an
+  // older build (or a repository without a release) must not bring back the
+  // failing default on reload.
+  if (source === "latest") return;
   $("update-source").value = source;
   if (source === "tag" && typeof saved.value === "string")
     $("update-tag").value = saved.value;
