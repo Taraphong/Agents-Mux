@@ -156,12 +156,12 @@ def test_error_response_cannot_be_talked_into_leaking_the_error():
 
 
 def test_memory_reindex_failure_is_generic(client, monkeypatch):
-    import memory_engine
+    from core import memory
 
     def explode(*_args, **_kwargs):
         raise OSError(f"cannot rebuild index: {MARKER}")
 
-    monkeypatch.setattr(memory_engine, "reindex", explode)
+    monkeypatch.setattr(memory, "reindex", explode)
 
     response = client.post("/api/memory/reindex")
     body = response.get_json()

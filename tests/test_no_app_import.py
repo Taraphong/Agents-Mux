@@ -3,8 +3,8 @@
 ``app`` is the assembly point: it imports from ``core``, ``services`` and
 ``routes``, never the other way around. A reverse import would create a cycle
 and pull the whole Flask application into pure helpers, so this test fails on
-one. ``memory_engine`` imports core modules directly but must not reach back
-into the application object either.
+one. ``core.memory`` imports core modules directly but must not reach back into
+the application object either.
 """
 
 import ast
@@ -12,7 +12,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("core", "services", "routes")
-ROOT_MODULES = ("memory_engine.py",)
+ROOT_MODULES: tuple[str, ...] = ()
 
 
 def _imports_app(path: Path) -> bool:

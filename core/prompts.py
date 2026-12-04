@@ -1,14 +1,13 @@
 """System-prompt assembly: agent profile, memories, skills and tool rules.
 
 This lives apart from the provider calls so the dependency runs one way:
-``memory_engine`` asks ``core.providers`` for a completion, while this module
-asks the engine for relevant memories.
+``core.memory`` asks ``core.providers`` for a completion, while this module asks
+the engine for relevant memories.
 """
 
 from typing import Any
 
-import memory_engine
-
+from core import memory
 from core.config import TOOL_INSTRUCTIONS
 from core.skills import skills_prompt
 
@@ -22,14 +21,14 @@ def memory_context_block(
         if not isinstance(item, dict) or item.get("role") != "user":
             continue
         content = item.get("content")
-        text = content if isinstance(content, str) else memory_engine.message_text(item)
+        text = content if isinstance(content, str) else memory.message_text(item)
         if text.strip():
             query = text
             break
     if not query:
         return ""
     try:
-        block, _ids = memory_engine.build_context(query, settings)
+        block, _ids = memory.build_context(query, settings)
     except Exception:
         return ""
     return block

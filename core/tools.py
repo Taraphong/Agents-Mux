@@ -22,8 +22,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-import memory_engine
-
 from core.config import (
     APPROVAL_TTL_SECONDS,
     AUTH_FILE,
@@ -44,6 +42,7 @@ from core.config import (
     WORKSPACE_ROOT,
 )
 from core.log import log_event
+from core.memory import DATABASE_FILE, DREAMS_FILE, MEMORY_DIR, MEMORY_FILE
 from core.paths import normalized_path_under
 from core.redaction import (
     PEM_LOOKBACK_BYTES,
@@ -308,12 +307,12 @@ def configured_secret_targets() -> list[Path]:
     # would then miss them, so the configured locations are compared too.
     targets.extend(
         [
-            memory_engine.MEMORY_FILE,
-            memory_engine.DREAMS_FILE,
-            memory_engine.DATABASE_FILE,
-            Path(f"{memory_engine.DATABASE_FILE}-wal"),
-            Path(f"{memory_engine.DATABASE_FILE}-shm"),
-            memory_engine.MEMORY_DIR,
+            MEMORY_FILE,
+            DREAMS_FILE,
+            DATABASE_FILE,
+            Path(f"{DATABASE_FILE}-wal"),
+            Path(f"{DATABASE_FILE}-shm"),
+            MEMORY_DIR,
         ]
     )
     for name in ("AI_WEB_TLS_CERT", "AI_WEB_TLS_KEY"):

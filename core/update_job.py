@@ -214,9 +214,9 @@ def update_auto_settings() -> dict[str, Any]:
 
 def update_idle_seconds() -> float:
     """Seconds since the user last used the app."""
-    import memory_engine
+    from core.memory import idle_seconds
 
-    return float(memory_engine.idle_seconds())
+    return float(idle_seconds())
 
 
 def update_auto_state() -> dict[str, Any]:
