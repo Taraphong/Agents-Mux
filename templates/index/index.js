@@ -1786,7 +1786,8 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     if (["server", "network"].includes(button.dataset.settingsSection)) {
       loadServerStatus();
     }
-    // Opening the panel refreshes the check result the idle watcher recorded.
+    // Opening the panel refreshes the check result the idle watcher recorded,
+    // and the releases/branches list when it is old enough to fetch again.
     if (button.dataset.settingsSection === "update") {
       loadUpdateState({ quiet: true });
     }
@@ -5788,7 +5789,13 @@ const updateState = {
   restarting: false,
   error: "",
   job: emptyUpdateJob(),
-  check: { finished_at: "", changed: null, available: null },
+  check: {
+    finished_at: "",
+    changed: null,
+    available: null,
+    source: "",
+    target: "",
+  },
   auto: {
     enabled: true,
     idle_minutes: 30,
@@ -5812,6 +5819,38 @@ function updateChangedCount() {
 function updateAvailable() {
   return updateState.check.available === true;
 }
+// The page can install the latest release, one release tag, or a branch. The
+// names are validated like update.sh validates them, so an invalid value never
+// leaves the page.
+const UPDATE_TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/;
+const UPDATE_BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/;
+function selectedUpdateTarget() {
+  const source = $("update-source").value;
+  if (source === "branch") {
+    const value = $("update-branch").value.trim();
+    return { source, value: value || "main" };
+  }
+  if (source === "tag")
+    return { source, value: $("update-tag").value.trim() };
+  return { source: "latest", value: "" };
+}
+function updateTargetValid(target = selectedUpdateTarget()) {
+  if (target.source === "tag") return UPDATE_TAG_PATTERN.test(target.value);
+  if (target.source === "branch")
+    return (
+      UPDATE_BRANCH_PATTERN.test(target.value) &&
+      !target.value.includes("..") &&
+      !target.value.endsWith("/")
+    );
+  return target.source === "latest";
+}
+// A check records the source it compared against, so the banner describes
+// that run; an empty source falls back to the page default, branch main.
+function updateTargetLabel(source, value) {
+  if (source === "tag") return t("settings.updateTargetNameTag", { name: value });
+  if (source === "latest") return t("settings.updateTargetNameLatest");
+  return t("settings.updateTargetNameBranch", { name: value || "main" });
+}
 function updateMinutes(value) {
   const minutes = Math.round(Number(value));
   return Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
@@ -5820,6 +5859,7 @@ function updateBannerState(state, title, detail = "") {
   return { state, title, detail };
 }
 function updateBanner() {
+  const check = updateState.check;
   if (updateState.restarting)
     return updateBannerState(
       "running",
@@ -5858,14 +5898,16 @@ function updateBanner() {
       t("settings.updateBannerAvailableTitle"),
       t("settings.updateBannerAvailableDetail", {
         count: updateChangedCount(),
+        target: updateTargetLabel(check.source, check.target),
       }),
     );
-  if (updateState.check.available === false)
+  if (check.available === false)
     return updateBannerState(
       "current",
       t("settings.updateBannerCurrentTitle"),
       t("settings.updateBannerCurrentDetail", {
-        time: updateState.check.finished_at,
+        time: check.finished_at,
+        target: updateTargetLabel(check.source, check.target),
       }),
     );
   if (updateJobFinished())
@@ -5940,13 +5982,19 @@ function renderUpdatePanel() {
   $("update-banner").dataset.state = banner.state;
   $("update-banner-title").textContent = banner.title;
   $("update-banner-detail").textContent = banner.detail;
+  renderUpdateTargetFields();
   // The rail button gets a dot so a new version is visible without opening
   // the Update panel.
   $("settings-tab-update").classList.toggle("has-update", updateAvailable());
   const busy = updateState.running || updateState.pending;
-  $("update-check").disabled = busy;
+  // An incomplete tag or branch disables both actions, so the page never sends
+  // a target the server would reject.
+  const targetValid = updateTargetValid();
+  $("update-check").disabled = busy || !targetValid;
   $("update-run").disabled =
-    busy || (updateState.loaded && !updateState.scriptAvailable);
+    busy ||
+    (updateState.loaded && !updateState.scriptAvailable) ||
+    !targetValid;
   const log = $("update-log");
   log.classList.toggle("is-empty", !updateState.log);
   log.textContent = updateState.log
@@ -5971,6 +6019,12 @@ function notifyUpdateAvailable() {
     t("settings.updateAvailableNotice", { count: updateChangedCount() }),
   );
 }
+function renderUpdateTargetFields() {
+  if (!$("update-source")) return;
+  const source = $("update-source").value;
+  $("update-tag-field").hidden = source !== "tag";
+  $("update-branch-field").hidden = source !== "branch";
+}
 async function loadUpdateState(options = {}) {
   try {
     const response = await fetch("/api/update");
@@ -5986,6 +6040,18 @@ async function loadUpdateState(options = {}) {
     updateState.log = data.log || "";
     updateState.logTruncated = Boolean(data.log_truncated);
     updateState.appUpdatedAt = data.app_updated_at || "";
+    const savedSource = (data.check && data.check.source) || (data.job && data.job.source) || "";
+    const savedTarget = (data.check && data.check.target) || (data.job && data.job.target) || "";
+    if (savedSource === "tag" && savedTarget) {
+      $("update-source").value = "tag";
+      $("update-tag").value = savedTarget;
+    } else if (savedSource === "branch" && savedTarget) {
+      $("update-source").value = "branch";
+      $("update-branch").value = savedTarget;
+    } else {
+      $("update-source").value = "branch";
+      $("update-branch").value = "main";
+    }
     updateState.scriptAvailable = Boolean(data.script_available);
   } catch (error) {
     if (updateState.pending) {
@@ -6043,11 +6109,14 @@ function pollUpdateState(attempt = 0) {
   }, UPDATE_POLL_MS);
 }
 async function startUpdate(mode) {
+  const target = selectedUpdateTarget();
   if (
     mode === "apply" &&
     !(await confirmDialog({
       title: t("common.confirmTitle"),
-      text: t("settings.updateConfirm"),
+      text: t("settings.updateConfirm", {
+        target: updateTargetLabel(target.source, target.value),
+      }),
       confirmLabel: t("common.confirm"),
     }))
   )
@@ -6062,7 +6131,11 @@ async function startUpdate(mode) {
     const response = await fetch("/api/update/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({
+        mode,
+        source: target.source,
+        value: target.value,
+      }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok)
@@ -6081,6 +6154,10 @@ async function startUpdate(mode) {
     showNotice(updateState.error, true);
   }
 }
+$("update-source").addEventListener("change", renderUpdatePanel);
+["update-tag", "update-branch"].forEach((id) =>
+  $(id).addEventListener("input", () => renderUpdatePanel()),
+);
 $("update-check").addEventListener("click", () => startUpdate("check"));
 $("update-run").addEventListener("click", () => startUpdate("apply"));
 // The idle check fields belong to the settings form, so the main Save button

@@ -127,6 +127,7 @@ from core.tools import (
 )
 from core.update_job import (
     UpdateJobError,
+    normalize_update_target,
     start_update_job,
     update_auto_state,
     update_build_info,
@@ -2044,12 +2045,14 @@ def update_run():
     body = request.get_json(silent=True) or {}
     mode = str(body.get("mode") or "apply").strip().lower()
     try:
-        new_process = start_update_job(mode)
+        target = normalize_update_target(body.get("source"), body.get("value"))
+        new_process = start_update_job(mode, target=target)
     except UpdateJobError as exc:
         # "busy" covers a job that is still running after a server restart, so
         # the same updater is never replaced by a second one.
         key, status = {
             "invalid_mode": ("update_mode_invalid", 400),
+            "invalid_target": ("update_target_invalid", 400),
             "missing": ("update_script_missing", 400),
             "busy": ("update_busy", 409),
         }.get(exc.kind, ("update_start_failed", 500))
@@ -2057,7 +2060,11 @@ def update_run():
             {"ok": False, "error": status_message(request_language(), key)}
         ), status
     log_event(
-        "system.update_started", "Started a system update from the web page", mode=mode
+        "system.update_started",
+        "Started a system update from the web page",
+        mode=mode,
+        source=target["source"],
+        target=target["value"],
     )
     return jsonify({"ok": True, "mode": mode, "pid": new_process.pid}), 202
 
