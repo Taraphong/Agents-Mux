@@ -74,8 +74,8 @@ def normalize_update_target(source: Any = "latest", value: Any = "") -> dict[str
 
     Only the three fixed sources are accepted, and a tag or branch must be a
     plain name: a value that looks like another option or a path never reaches
-    update.sh's argument list. Without a source the page default applies, and
-    a branch without a name means main.
+    update.sh's argument list. Without a source, or without a branch name, the
+    page default (branch main) applies.
     """
     kind = str(source or "").strip().lower() or UPDATE_DEFAULT_TARGET["source"]
     if kind not in UPDATE_TARGET_KINDS:
@@ -113,13 +113,11 @@ def persisted_update_target() -> dict[str, str]:
 
 def update_build_info() -> dict[str, Any]:
     """Describe the app files on disk; the updater keeps no version number."""
-    info: dict[str, Any] = {"repo": UPDATE_REPO}
     try:
         stat = (PROJECT_ROOT / "app.py").stat()
     except OSError:
-        return {**info, "app_updated_at": "", "app_size": 0}
+        return {"app_updated_at": "", "app_size": 0}
     return {
-        **info,
         "app_updated_at": datetime.fromtimestamp(stat.st_mtime).strftime(
             "%Y-%m-%d %H:%M"
         ),
