@@ -1790,7 +1790,6 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // and the releases/branches list when it is old enough to fetch again.
     if (button.dataset.settingsSection === "update") {
       loadUpdateState({ quiet: true });
-      loadUpdateSources();
     }
     // The model panel reads the provider list, so it loads when opened.
     if (button.dataset.settingsSection === "models") {
@@ -5797,13 +5796,6 @@ const updateState = {
     source: "",
     target: "",
   },
-  sources: {
-    loading: false,
-    loaded: false,
-    releases: [],
-    branches: [],
-    error: "",
-  },
   auto: {
     enabled: true,
     idle_minutes: 30,
@@ -5989,7 +5981,6 @@ function renderUpdatePanel() {
   $("update-banner-title").textContent = banner.title;
   $("update-banner-detail").textContent = banner.detail;
   renderUpdateTargetFields();
-  renderUpdateTargetList();
   // The rail button gets a dot so a new version is visible without opening
   // the Update panel.
   $("settings-tab-update").classList.toggle("has-update", updateAvailable());
@@ -6031,70 +6022,6 @@ function renderUpdateTargetFields() {
   const source = $("update-source").value;
   $("update-tag-field").hidden = source !== "tag";
   $("update-branch-field").hidden = source !== "branch";
-}
-function renderUpdateTargetList() {
-  if (!$("update-target-list")) return;
-  const sources = updateState.sources;
-  if (sources.loading)
-    $("update-target-list").textContent = t(
-      "settings.updateTargetListLoading",
-    );
-  else if (sources.error)
-    $("update-target-list").textContent = sources.error;
-  else if (!sources.loaded)
-    $("update-target-list").textContent = t("settings.updateTargetListIdle");
-  else
-    $("update-target-list").textContent = t("settings.updateTargetListReady", {
-      releases: sources.releases.length,
-      branches: sources.branches.length,
-    });
-}
-function fillUpdateDatalist(id, values) {
-  const list = $(id);
-  if (!list) return;
-  // Tag and branch names are data from GitHub, so they become option
-  // elements rather than markup.
-  list.replaceChildren(
-    ...values
-      .filter((value) => typeof value === "string" && value)
-      .map((value) => new Option(value)),
-  );
-}
-function renderUpdateTargetOptions() {
-  fillUpdateDatalist("update-tag-options", updateState.sources.releases);
-  fillUpdateDatalist("update-branch-options", updateState.sources.branches);
-}
-// The server caches the list too, so one call per panel visit is enough.
-async function loadUpdateSources(options = {}) {
-  if (updateState.sources.loading) return;
-  if (!options.refresh && updateState.sources.loaded) return;
-  updateState.sources.loading = true;
-  renderUpdateTargetList();
-  try {
-    const response = await fetch(
-      options.refresh ? "/api/update/sources?refresh=1" : "/api/update/sources",
-    );
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(t("settings.updateTargetListFailed"));
-    updateState.sources.loaded = Boolean(data.ok);
-    updateState.sources.error = data.ok
-      ? ""
-      : t("settings.updateTargetListFailed");
-    updateState.sources.releases = Array.isArray(data.releases)
-      ? data.releases
-      : [];
-    updateState.sources.branches = Array.isArray(data.branches)
-      ? data.branches
-      : [];
-    renderUpdateTargetOptions();
-  } catch (error) {
-    updateState.sources.loaded = false;
-    updateState.sources.error =
-      error.message || t("settings.updateTargetListFailed");
-  } finally {
-    updateState.sources.loading = false;
-    renderUpdateTargetList();
-  }
 }
 async function loadUpdateState(options = {}) {
   try {
@@ -6213,17 +6140,9 @@ async function startUpdate(mode) {
     showNotice(updateState.error, true);
   }
 }
-$("update-source").addEventListener("change", () => {
-  // renderUpdatePanel shows the field for the selected source.
-  renderUpdatePanel();
-  // The list is only needed for a tag or branch, so it is fetched then.
-  if ($("update-source").value !== "latest") loadUpdateSources();
-});
+$("update-source").addEventListener("change", renderUpdatePanel);
 ["update-tag", "update-branch"].forEach((id) =>
   $(id).addEventListener("input", () => renderUpdatePanel()),
-);
-$("update-target-refresh").addEventListener("click", () =>
-  loadUpdateSources({ refresh: true }),
 );
 $("update-check").addEventListener("click", () => startUpdate("check"));
 $("update-run").addEventListener("click", () => startUpdate("apply"));

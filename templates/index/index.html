@@ -1776,15 +1776,13 @@
                         ><input
                           id="update-tag"
                           type="text"
-                          list="update-tag-options"
                           autocomplete="off"
                           spellcheck="false"
                           placeholder="v1.2.3"
                         />
-                        <datalist id="update-tag-options"></datalist>
                         <small class="hint" data-i18n="settings.updateTagHint"
-                          >เลือกจากรายการ Releases หรือพิมพ์ tag เอง
-                          (เช่น v1.2.3)</small
+                          >พิมพ์ tag ของ Release ที่ต้องการ (เช่น
+                          v1.2.3)</small
                         >
                       </label>
                       <label
@@ -1796,43 +1794,18 @@
                         ><input
                           id="update-branch"
                           type="text"
-                          list="update-branch-options"
                           autocomplete="off"
                           spellcheck="false"
                           value="main"
                           placeholder="main"
                         />
-                        <datalist id="update-branch-options"></datalist>
                         <small
                           class="hint"
                           data-i18n="settings.updateBranchHint"
-                          >ค่าเริ่มต้นคือ main — เลือกจากรายการหรือพิมพ์ชื่อ
-                          branch เอง</small
+                          >ค่าเริ่มต้นคือ main — พิมพ์ชื่อ branch
+                          ที่ต้องการ</small
                         >
                       </label>
-                      <div class="update-metric full">
-                        <span data-i18n="settings.updateTargetListLabel"
-                          >รายการจาก GitHub</span
-                        ><strong id="update-target-list">—</strong>
-                      </div>
-                    </div>
-                    <div class="update-actions">
-                      <div class="update-action">
-                        <button
-                          class="secondary"
-                          id="update-target-refresh"
-                          type="button"
-                          data-i18n="settings.updateTargetRefresh"
-                        >
-                          โหลดรายการ Releases/Branches ใหม่
-                        </button>
-                        <small
-                          class="hint"
-                          data-i18n="settings.updateTargetRefreshHint"
-                          >เรียกดูรายการจาก GitHub อีกครั้ง — หากโหลดไม่ได้
-                          ยังพิมพ์ชื่อเองได้</small
-                        >
-                      </div>
                     </div>
                   </div>
                   <div

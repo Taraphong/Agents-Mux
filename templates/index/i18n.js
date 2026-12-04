@@ -250,19 +250,10 @@ export const I18N = {
     "settings.updateTargetBranch": "Branch",
     "settings.updateTagLabel": "Release (tag)",
     "settings.updateTagHint":
-      "เลือกจากรายการ Releases หรือพิมพ์ tag เอง (เช่น v1.2.3)",
+      "พิมพ์ tag ของ Release ที่ต้องการ (เช่น v1.2.3)",
     "settings.updateBranchLabel": "Branch",
     "settings.updateBranchHint":
-      "ค่าเริ่มต้นคือ main — เลือกจากรายการหรือพิมพ์ชื่อ branch เอง",
-    "settings.updateTargetListLabel": "รายการจาก GitHub",
-    "settings.updateTargetListIdle": "ยังไม่ได้โหลดรายการ",
-    "settings.updateTargetListLoading": "กำลังโหลดรายการ...",
-    "settings.updateTargetListReady": "{releases} Releases · {branches} Branches",
-    "settings.updateTargetListFailed":
-      "โหลดรายการไม่สำเร็จ — พิมพ์ชื่อ tag หรือ branch เองได้",
-    "settings.updateTargetRefresh": "โหลดรายการ Releases/Branches ใหม่",
-    "settings.updateTargetRefreshHint":
-      "เรียกดูรายการจาก GitHub อีกครั้ง — หากโหลดไม่ได้ ยังพิมพ์ชื่อเองได้",
+      "ค่าเริ่มต้นคือ main — พิมพ์ชื่อ branch ที่ต้องการ",
     "settings.updateTargetNameLatest": "Releases ล่าสุด",
     "settings.updateTargetNameTag": "Release {name}",
     "settings.updateTargetNameBranch": "Branch {name}",
@@ -1127,20 +1118,10 @@ export const I18N = {
     "settings.updateTargetBranch": "Branch",
     "settings.updateTagLabel": "Release (tag)",
     "settings.updateTagHint":
-      "Pick a release from the list or type a tag yourself (for example v1.2.3)",
+      "Type the release tag to install (for example v1.2.3)",
     "settings.updateBranchLabel": "Branch",
     "settings.updateBranchHint":
-      "The default is main — pick a branch from the list or type its name",
-    "settings.updateTargetListLabel": "List from GitHub",
-    "settings.updateTargetListIdle": "Not loaded yet",
-    "settings.updateTargetListLoading": "Loading the list...",
-    "settings.updateTargetListReady":
-      "{releases} release(s) · {branches} branch(es)",
-    "settings.updateTargetListFailed":
-      "Could not load the list — you can type a tag or branch yourself",
-    "settings.updateTargetRefresh": "Reload the releases and branches",
-    "settings.updateTargetRefreshHint":
-      "Fetch the list from GitHub again — typing a name still works when it cannot load",
+      "The default is main — type the branch name to install",
     "settings.updateTargetNameLatest": "the latest release",
     "settings.updateTargetNameTag": "release {name}",
     "settings.updateTargetNameBranch": "branch {name}",
