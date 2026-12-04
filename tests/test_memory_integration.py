@@ -12,6 +12,8 @@ from datetime import timedelta
 
 import pytest
 
+from core.memory import light as memory_light
+from core.memory import llm as memory_llm
 from core.providers import keyless_loopback_provider, list_models, provider_readiness
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
@@ -136,7 +138,7 @@ def test_summary_provider_does_not_inherit_the_chat_base_url(engine):
         "model": "chat",
     }
 
-    llm = engine._llm_settings(
+    llm = memory_llm._llm_settings(
         chat, {"provider": "gemini", "model": "g", "base_url": ""}
     )
 
@@ -154,7 +156,7 @@ def test_summary_provider_keeps_a_memory_specific_base_url(engine):
     }
     local = "http://127.0.0.1:11434/v1"
 
-    llm = engine._llm_settings(
+    llm = memory_llm._llm_settings(
         chat, {"provider": "gemini", "model": "g", "base_url": local}
     )
 
@@ -168,10 +170,10 @@ def test_summary_same_provider_or_inherited_provider_keeps_the_chat_base_url(eng
         "model": "chat",
     }
 
-    same = engine._llm_settings(
+    same = memory_llm._llm_settings(
         chat, {"provider": "openai", "model": "", "base_url": ""}
     )
-    inherited = engine._llm_settings(
+    inherited = memory_llm._llm_settings(
         chat, {"provider": "", "model": "", "base_url": ""}
     )
 
@@ -186,20 +188,24 @@ def test_summary_same_provider_or_inherited_provider_keeps_the_chat_base_url(eng
 
 def test_tool_result_is_read_from_the_stored_marker(engine):
     assert (
-        engine._is_tool_result({"role": "user", "content": "x", "tool_result": True})
+        memory_light._is_tool_result(
+            {"role": "user", "content": "x", "tool_result": True}
+        )
         is True
     )
     assert (
-        engine._is_tool_result({"role": "user", "content": "x", "tool_result": False})
+        memory_light._is_tool_result(
+            {"role": "user", "content": "x", "tool_result": False}
+        )
         is False
     )
     assert (
-        engine._is_tool_result(
+        memory_light._is_tool_result(
             {"role": "user", "content": "Tool output should be archived"}
         )
         is False
     )
-    assert engine._is_tool_result(None) is False
+    assert memory_light._is_tool_result(None) is False
 
 
 def test_light_sleep_skips_marked_tool_output_but_indexes_real_messages(engine):
@@ -248,15 +254,15 @@ def test_daily_note_appends_only_new_turns(engine):
     date = "2026-11-21"
     first = [(0, "You", "first question"), (1, "Assistant", "first reply")]
 
-    assert engine._append_daily_note(CONVERSATION_ID, "Chat", date, first) is True
-    note = engine._day_note_path(date)
+    assert memory_light._append_daily_note(CONVERSATION_ID, "Chat", date, first) is True
+    note = memory_light._day_note_path(date)
     text = note.read_text(encoding="utf-8")
     assert text.count("first question") == 1
     assert text.count("first reply") == 1
     assert "<!-- conv:" in text and "<!-- msg:0 -->" in text
 
     later = first + [(2, "You", "later question")]
-    assert engine._append_daily_note(CONVERSATION_ID, "Chat", date, later) is True
+    assert memory_light._append_daily_note(CONVERSATION_ID, "Chat", date, later) is True
     text = note.read_text(encoding="utf-8")
     assert text.count("first question") == 1
     assert text.count("first reply") == 1
@@ -265,26 +271,28 @@ def test_daily_note_appends_only_new_turns(engine):
     assert text.count("<!-- conv:") == 1
 
     assert (
-        engine._append_daily_note(
+        memory_light._append_daily_note(
             CONVERSATION_ID, "Chat", date, [(2, "You", "later question")]
         )
         is False
     )
-    assert engine._append_daily_note(CONVERSATION_ID, "Chat", date, []) is False
+    assert memory_light._append_daily_note(CONVERSATION_ID, "Chat", date, []) is False
 
 
 def test_daily_note_keeps_owner_edits_and_adds_other_conversations(engine):
     date = "2026-11-21"
     assert (
-        engine._append_daily_note(CONVERSATION_ID, "Chat", date, [(0, "You", "hello")])
+        memory_light._append_daily_note(
+            CONVERSATION_ID, "Chat", date, [(0, "You", "hello")]
+        )
         is True
     )
-    note = engine._day_note_path(date)
+    note = memory_light._day_note_path(date)
     note.write_text(note.read_text(encoding="utf-8") + "\nmy edit\n", encoding="utf-8")
 
     other = "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"
     assert (
-        engine._append_daily_note(
+        memory_light._append_daily_note(
             other, "Second chat", date, [(0, "You", "other chat")]
         )
         is True

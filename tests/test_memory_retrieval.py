@@ -9,6 +9,8 @@ import time
 import unicodedata
 import uuid
 
+from core.memory import retrieval as memory_retrieval
+
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -176,7 +178,7 @@ def test_an_unreadable_store_does_not_break_the_chat(engine, monkeypatch):
     def broken_entries():
         raise OSError("disk gone")
 
-    monkeypatch.setattr(engine, "entries", broken_entries)
+    monkeypatch.setattr(memory_retrieval, "entries", broken_entries)
 
     assert engine.build_context("deploy key", settings()) == ("", [])
 

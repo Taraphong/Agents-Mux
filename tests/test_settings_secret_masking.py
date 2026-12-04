@@ -102,7 +102,7 @@ def test_a_real_new_url_is_still_saved(settings_app):
 
 def test_memory_status_masks_credentials_in_its_base_url(settings_app, monkeypatch):
     monkeypatch.setattr(
-        index_routes.memory_engine,
+        index_routes.memory,
         "status",
         lambda settings: {
             "enabled": True,
@@ -117,7 +117,7 @@ def test_memory_status_masks_credentials_in_its_base_url(settings_app, monkeypat
 
 def test_memory_status_keeps_a_url_without_credentials(settings_app, monkeypatch):
     monkeypatch.setattr(
-        index_routes.memory_engine,
+        index_routes.memory,
         "status",
         lambda settings: {"enabled": True, "base_url": "http://127.0.0.1:11434/v1"},
     )

@@ -274,7 +274,7 @@ llm-wiki/
 | `core/` | การตั้งค่า, ที่เก็บข้อมูล, provider, เครื่องมือ, TLS และตัวช่วยที่ใช้ร่วมกัน | ใช่ |
 | `services/` | Scheduler แบบ cron และ Discord bot (ถ้าเปิดใช้) | ใช่ |
 | `routes/` | Blueprint ของหน้าแชตและหน้าจับคู่ | ใช่ |
-| `memory_engine.py` | ระบบคัดกรองความจำเบื้องหลัง (Light/REM/Deep) | ใช่ |
+| `core/memory/` | ระบบคัดกรองความจำเบื้องหลัง (Light/REM/Deep) | ใช่ |
 | `templates/index/` | HTML, CSS, JS ของหน้าแชต (chat, settings, schedule, logs, about) | ใช่ |
 | `templates/pair/` | HTML, CSS, JS ของหน้าจับคู่ | ใช่ |
 | `skills/` | Skill หนึ่งโฟลเดอร์ต่อหนึ่ง Skill: `SKILL.md` และ `scripts/`, `references/`, `assets/` ตามที่จำเป็น | ใช่ (ยกเว้น Skill ที่คุณเพิ่มเอง) |
