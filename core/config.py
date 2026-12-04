@@ -195,7 +195,7 @@ TOOL_CALL_REPAIR_INSTRUCTION = (
     "Send the same request again as exactly one corrected tool call and nothing else."
 )
 # Defaults for the background memory engine. They live here so core.settings can
-# build its defaults without importing memory_engine, which imports core.log.
+# build its defaults without importing core.memory, which imports core.log.
 DEFAULT_MEMORY_SETTINGS = {
     "enabled": True,
     "schedule": "0 3 * * *",

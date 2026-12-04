@@ -17,8 +17,7 @@ Settings page.
 import os
 from typing import Any
 
-import memory_engine
-
+from core import memory
 from core.providers import STATUS_CACHE
 from core.redaction import mask_url_credentials
 from core.settings import (
@@ -367,7 +366,7 @@ def apply_settings_payload(
         # stored endpoint instead of overwriting it.
         current["memory"] = {**memory_update, "base_url": previous_memory_base_url}
     try:
-        current["memory"] = memory_engine.normalize_settings(current.get("memory"))
+        current["memory"] = memory.normalize_settings(current.get("memory"))
     except ValueError as exc:
         raise SettingsUpdateError(
             "memory_schedule_invalid", "The memory cron expression is invalid"

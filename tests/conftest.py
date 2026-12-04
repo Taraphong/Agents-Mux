@@ -2,8 +2,8 @@
 
 The engine reads its storage paths from the environment at import time, so each
 test points the AI_WEB_MEMORY_* variables at its own temporary folder and then
-reloads the module. That keeps every test's vault, database and history folder
-separate without touching the real memory files.
+reloads the modules of ``core.memory``. That keeps every test's vault, database
+and history folder separate without touching the real memory files.
 """
 
 import importlib
@@ -16,10 +16,25 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# Dependency order: a module that imports a name from another one must be
+# reloaded after it, so the fresh paths reach every binding.
+MEMORY_MODULES = (
+    "config",
+    "text",
+    "runtime",
+    "index",
+    "llm",
+    "light",
+    "rem",
+    "deep",
+    "retrieval",
+    "scheduler",
+)
+
 
 @pytest.fixture()
 def engine(tmp_path, monkeypatch):
-    """Return a freshly loaded memory_engine with empty temporary storage."""
+    """Return a freshly loaded core.memory package with empty temporary storage."""
     monkeypatch.setenv("AI_WEB_MEMORY_DIR", str(tmp_path / "memory"))
     monkeypatch.setenv("AI_WEB_MEMORY_FILE", str(tmp_path / "MEMORY.md"))
     monkeypatch.setenv("AI_WEB_DREAMS_FILE", str(tmp_path / "DREAMS.md"))
@@ -43,8 +58,10 @@ def engine(tmp_path, monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    import memory_engine
+    from core import memory
 
-    module = importlib.reload(memory_engine)
+    for name in MEMORY_MODULES:
+        importlib.reload(importlib.import_module(f"core.memory.{name}"))
+    module = importlib.reload(memory)
     module.ensure_storage()
     yield module

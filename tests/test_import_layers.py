@@ -2,7 +2,7 @@
 
 ``core.providers`` is the lower layer: the engine asks it for a completion and
 prompt assembly lives in ``core.prompts``. Providers must therefore never import
-``memory_engine`` back, and the module-level import graph must stay acyclic so a
+``core.memory`` back, and the module-level import graph must stay acyclic so a
 fresh interpreter can import any entry module first.
 """
 
@@ -18,15 +18,12 @@ PACKAGES = ("core", "services", "routes")
 def module_files():
     """Yield (module name, path) for every module in the import graph."""
     yield "app", PROJECT_ROOT / "app.py"
-    yield "memory_engine", PROJECT_ROOT / "memory_engine.py"
     for package in PACKAGES:
         for path in sorted((PROJECT_ROOT / package).rglob("*.py")):
-            if path.name == "__init__.py":
-                name = package
-            else:
-                name = f"{package}." + ".".join(
-                    path.relative_to(PROJECT_ROOT / package).with_suffix("").parts
-                )
+            parts = list(path.relative_to(PROJECT_ROOT / package).with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            name = ".".join((package, *parts))
             yield name, path
 
 
@@ -87,12 +84,12 @@ def find_cycle(graph):
 
 def test_providers_never_import_the_memory_engine():
     imports = set(imported_names(PROJECT_ROOT / "core" / "providers.py"))
-    assert "memory_engine" not in imports
+    assert not {name for name in imports if name.startswith("core.memory")}
 
 
 def test_each_entry_module_imports_in_a_fresh_interpreter():
     for statement in (
-        "import memory_engine",
+        "import core.memory",
         "import core.providers",
         "import core.prompts",
     ):

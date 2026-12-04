@@ -104,12 +104,16 @@ def test_update_log_succeeded_reports_a_failure(tmp_path, monkeypatch):
 
 
 def test_updater_ships_every_top_level_app_module():
-    """A top-level module the app imports must reach the installed copy."""
+    """A module the app imports must reach the installed copy."""
     script = (PROJECT_ROOT / "update.sh").read_text(encoding="utf-8")
     match = re.search(r'^APP_FILES="([^"]+)"', script, re.MULTILINE)
     assert match, "APP_FILES is missing from update.sh"
     shipped = set(match.group(1).split())
-    assert {"app.py", "memory_engine.py"} <= shipped
+    assert {"app.py", "requirements.txt"} <= shipped
+    # core/memory lives inside core/, which the updater replaces wholesale.
+    dirs = re.search(r'^APP_DIRS="([^"]+)"', script, re.MULTILINE)
+    assert dirs, "APP_DIRS is missing from update.sh"
+    assert "core" in dirs.group(1).split()
 
 
 def test_maybe_run_auto_check_waits_for_idle(monkeypatch):

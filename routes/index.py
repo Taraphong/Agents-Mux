@@ -17,7 +17,7 @@ from flask import (
     stream_with_context,
 )
 
-import memory_engine
+from core import memory
 from core.auth import no_store
 from core.config import (
     AGENT_CONTINUE_MAX_CHARS,
@@ -542,7 +542,7 @@ def schedules_delete(job_id: str):
 @index_bp.get("/api/memory/status")
 def memory_status_get():
     """Report the memory engine state, counts and capabilities."""
-    status = memory_engine.status(load_settings())
+    status = memory.status(load_settings())
     # The report carries the memory engine's Base URL, which can hold the same
     # credentials as the chat URL; mask it the way /api/settings does.
     if isinstance(status, dict):
@@ -553,9 +553,7 @@ def memory_status_get():
 @index_bp.get("/api/memory/entries")
 def memory_entries_get():
     """List promoted memories and the newest dream log text."""
-    return jsonify(
-        {"items": memory_engine.entries(), "dreams": memory_engine.recent_dreams()}
-    )
+    return jsonify({"items": memory.entries(), "dreams": memory.recent_dreams()})
 
 
 @index_bp.post("/api/memory/run")
@@ -570,7 +568,7 @@ def memory_run_post():
     language = request_language()
     dry_run = bool(body.get("dry_run"))
     try:
-        result = memory_engine.run(
+        result = memory.run(
             trigger="manual",
             dry_run=dry_run,
             settings=load_settings(),
@@ -582,9 +580,7 @@ def memory_run_post():
             # The engine already stores a category. Only a known category may
             # leave the server, so raw exception text can never reach the page.
             kind = str(safe_stats.get("llm_error") or "")
-            safe_stats["llm_error"] = (
-                kind if kind in memory_engine.LLM_ERROR_KINDS else ""
-            )
+            safe_stats["llm_error"] = kind if kind in memory.LLM_ERROR_KINDS else ""
             safe_result["stats"] = safe_stats
         return jsonify(safe_result)
     except RuntimeError as exc:
@@ -608,7 +604,7 @@ def memory_entry_delete(memory_id: str):
     """Forget one promoted memory in both tiers."""
     language = request_language()
     try:
-        removed = memory_engine.forget(memory_id)
+        removed = memory.forget(memory_id)
     except RuntimeError as exc:
         if str(exc) == "memory_busy":
             return jsonify({"error": status_message(language, "memory_busy")}), 409
@@ -633,7 +629,7 @@ def memory_entry_pin(memory_id: str):
     if not isinstance(pinned, bool):
         return jsonify({"error": status_message(language, "memory_pin_invalid")}), 400
     try:
-        updated = memory_engine.pin(memory_id, pinned)
+        updated = memory.pin(memory_id, pinned)
     except RuntimeError as exc:
         if str(exc) == "memory_busy":
             return jsonify({"error": status_message(language, "memory_busy")}), 409
@@ -650,7 +646,7 @@ def memory_reindex_post():
     """Reset the SQLite index; the next consolidation run rebuilds it."""
     language = request_language()
     try:
-        return jsonify(memory_engine.reindex())
+        return jsonify(memory.reindex())
     except RuntimeError:
         return jsonify({"error": status_message(language, "memory_busy")}), 409
     except Exception as exc:  # noqa: BLE001 - detail goes to the log, not the page
@@ -716,13 +712,13 @@ def settings_get():
     # A Base URL can carry credentials (https://user:token@host/v1); the page
     # only needs the endpoint, so the userinfo stays on the server.
     safe["base_url"] = mask_url_credentials(safe.get("base_url"))
-    memory = safe.get("memory")
-    if isinstance(memory, dict):
+    memory_settings = safe.get("memory")
+    if isinstance(memory_settings, dict):
         # The memory engine can run on its own endpoint, which can carry the
         # same kind of credentials, so it is masked the same way.
         safe["memory"] = {
-            **memory,
-            "base_url": mask_url_credentials(memory.get("base_url")),
+            **memory_settings,
+            "base_url": mask_url_credentials(memory_settings.get("base_url")),
         }
     safe["provider"] = provider
     safe["api_key"] = "" if not key else "••••••••"
