@@ -5,7 +5,8 @@
 #   ./update.sh                 Download the latest published release, install
 #                               changed dependencies, restart, and check server.
 #   ./update.sh --tag v1.2.3    Install a specific release (or roll back).
-#   ./update.sh --branch dev    Use a branch during development.
+#   ./update.sh --branch main   Use a branch instead of a release; the web page
+#                               defaults to main and can pass any branch name.
 #   ./update.sh --repo owner/repo
 #   ./update.sh --no-restart    Copy files only (no restart or health check).
 #   ./update.sh --dry-run       Show what would be updated without writing.
@@ -59,7 +60,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,22p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+  sed -n '2,23p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
 }
 
 while [ "$#" -gt 0 ]; do

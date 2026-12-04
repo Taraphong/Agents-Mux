@@ -1,12 +1,14 @@
 """The self-update job behind the settings page.
 
-update.sh does the work; this module starts it once, records its exit status,
-exposes the tail of its log so the page can show progress, and checks for a new
-version by itself once nobody has used the app for a while.
+update.sh does the work; this module starts it once with the release or branch
+the page asked for, records its exit status, exposes the tail of its log so the
+page can show progress, and checks for a new version by itself once nobody has
+used the app for a while.
 """
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -25,6 +27,15 @@ UPDATE_SCRIPT = PROJECT_ROOT / "update.sh"
 UPDATE_LOG_FILE = Path(os.getenv("AI_WEB_UPDATE_LOG_FILE", "logs/update.log"))
 UPDATE_LOG_TAIL_LINES = 160
 UPDATE_MODES = {"check", "apply"}
+# The page picks one of these three sources: the latest release, one release
+# tag, or a branch. Nothing else reaches update.sh's argument list.
+UPDATE_TARGET_KINDS = {"latest", "tag", "branch"}
+# A repository may not publish any release, so the page starts from the main
+# branch instead of failing on "the latest release"; both other sources stay
+# available. This is also the fallback when a saved source is unreadable.
+UPDATE_DEFAULT_TARGET = {"source": "branch", "value": "main"}
+UPDATE_TAG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$")
+UPDATE_BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 UPDATE_JOB_LOCK = threading.Lock()
 UPDATE_JOB: dict[str, Any] = {}
 # A real update restarts this process, so the job is also persisted: the new
@@ -53,6 +64,48 @@ class UpdateJobError(RuntimeError):
     def __init__(self, kind: str):
         super().__init__(kind)
         self.kind = kind
+
+
+def normalize_update_target(source: Any = "latest", value: Any = "") -> dict[str, str]:
+    """Validate the release tag or branch the page chose.
+
+    Only the three fixed sources are accepted, and a tag or branch must be a
+    plain name: a value that looks like another option or a path never reaches
+    update.sh's argument list. Without a source, or without a branch name, the
+    page default (branch main) applies.
+    """
+    kind = str(source or "").strip().lower() or UPDATE_DEFAULT_TARGET["source"]
+    if kind not in UPDATE_TARGET_KINDS:
+        raise UpdateJobError("invalid_target")
+    if kind == "latest":
+        return {"source": "latest", "value": ""}
+    text = str(value if value is not None else "").strip()
+    if not text and kind == UPDATE_DEFAULT_TARGET["source"]:
+        text = UPDATE_DEFAULT_TARGET["value"]
+    pattern = UPDATE_TAG_PATTERN if kind == "tag" else UPDATE_BRANCH_PATTERN
+    if not pattern.fullmatch(text):
+        raise UpdateJobError("invalid_target")
+    if kind == "branch" and (".." in text or text.endswith("/")):
+        raise UpdateJobError("invalid_target")
+    return {"source": kind, "value": text}
+
+
+def persisted_update_target() -> dict[str, str]:
+    """Return the source the page used last, or the page default (branch main).
+
+    A saved "latest release" is ignored: a repository may not publish any
+    release, so restoring it would make every idle check fail again. A saved
+    tag or branch is kept, and the page can still pick the latest release
+    for the run it sends itself.
+    """
+    status = load_update_status()
+    try:
+        target = normalize_update_target(status.get("source"), status.get("target"))
+    except UpdateJobError:
+        return dict(UPDATE_DEFAULT_TARGET)
+    if target["source"] == "latest":
+        return dict(UPDATE_DEFAULT_TARGET)
+    return target
 
 
 def update_build_info() -> dict[str, Any]:
@@ -158,7 +211,8 @@ def update_check_state(snapshot: dict[str, Any], tail: str) -> dict[str, Any]:
 
     Only a finished, successful *check* answers that question: an apply run
     reports what it installed, which would look like a pending update right
-    after the update finished.
+    after the update finished. The source and target tell the page which
+    release or branch that check compared against.
     """
     job = snapshot.get("job") or {}
     changed = update_check_result(tail)
@@ -171,6 +225,8 @@ def update_check_state(snapshot: dict[str, Any], tail: str) -> dict[str, Any]:
         "finished_at": job.get("finished_at") or "",
         "changed": changed,
         "available": bool(changed) if checked and changed is not None else None,
+        "source": job.get("source") or "",
+        "target": job.get("target") or "",
     }
 
 
@@ -183,6 +239,8 @@ def _job_fields(source: dict[str, Any]) -> dict[str, Any]:
         "ok": source.get("ok"),
         "exit_code": source.get("exit_code"),
         "trigger": source.get("trigger", ""),
+        "source": source.get("source", ""),
+        "target": source.get("target", ""),
     }
 
 
@@ -195,8 +253,13 @@ def update_job_snapshot() -> dict[str, Any]:
     persisted = load_update_status()
     if not persisted:
         return {"running": False, "job": _job_fields({})}
-    # The updater runs in its own session, so it outlives the restart we just did.
+    # The updater runs in its own session, so it outlives the restart we did.
     running = process_is_alive(persisted.get("pid"))
+    # A record written before the page could choose a source has no source
+    # field, and its log verdict belongs to the release lookup that used to
+    # fail. Report no result for it, and leave the log for the Output panel.
+    if not running and not persisted.get("source"):
+        return {"running": False, "job": _job_fields({})}
     job = _job_fields(persisted)
     if not running:
         tail, _ = update_log_tail()
@@ -240,19 +303,31 @@ def watch_update_job(process: "subprocess.Popen[bytes]") -> None:
         UPDATE_JOB["ok"] = code == 0
 
 
-def start_update_job(mode: str, trigger: str = "web") -> "subprocess.Popen[bytes]":
+def start_update_job(
+    mode: str,
+    trigger: str = "web",
+    target: "dict[str, Any] | None" = None,
+) -> "subprocess.Popen[bytes]":
     """Start update.sh once, detached from Flask, and watch it.
 
     The web route and the idle watcher share this, so a running job is never
-    replaced by a second updater.
+    replaced by a second updater. ``target`` is the release or branch the page
+    chose; without it the page default (branch main) applies.
     """
     if mode not in UPDATE_MODES:
         raise UpdateJobError("invalid_mode")
     if not update_script_ready():
         raise UpdateJobError("missing")
+    chosen = normalize_update_target(
+        (target or {}).get("source"), (target or {}).get("value")
+    )
     if update_job_snapshot()["running"]:
         raise UpdateJobError("busy")
     args = [str(UPDATE_SCRIPT)]
+    if chosen["source"] == "tag":
+        args += ["--tag", chosen["value"]]
+    elif chosen["source"] == "branch":
+        args += ["--branch", chosen["value"]]
     if mode == "check":
         # A dry run only compares files, so it must not write or restart.
         args += ["--dry-run", "--no-restart"]
@@ -288,6 +363,8 @@ def start_update_job(mode: str, trigger: str = "web") -> "subprocess.Popen[bytes
                 "finished_at": "",
                 "ok": None,
                 "exit_code": None,
+                "source": chosen["source"],
+                "target": chosen["value"],
             }
         )
         # auto_checked_at is the only record of the last idle check; it survives
@@ -299,6 +376,8 @@ def start_update_job(mode: str, trigger: str = "web") -> "subprocess.Popen[bytes
                 "started_at": started_at,
                 "pid": new_process.pid,
                 "trigger": trigger,
+                "source": chosen["source"],
+                "target": chosen["value"],
             }
         )
         if trigger == "auto":
@@ -324,7 +403,11 @@ def maybe_run_auto_check() -> bool:
     if time.time() - _LAST_AUTO_CHECK < AUTO_CHECK_COOLDOWN_SECONDS:
         return False
     try:
-        start_update_job("check", trigger="auto")
+        # Reuse the tag or branch the page used last, so an idle check compares
+        # the source it offers; a saved "latest release" falls back to the page
+        # default (branch main) instead of failing on a repository without a
+        # release.
+        start_update_job("check", trigger="auto", target=persisted_update_target())
     except UpdateJobError:
         return False
     _LAST_AUTO_CHECK = time.time()
