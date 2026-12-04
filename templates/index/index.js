@@ -3837,11 +3837,72 @@ $("schedule-list").addEventListener("click", async (event) => {
   await loadSchedules();
 });
 function showNotice(text, error = false) {
+  if (error) {
+    showErrorDialog(text);
+    return;
+  }
   const n = $("notice");
   n.textContent = text;
-  n.className = `notice${error ? " error" : ""}`;
+  n.className = "notice";
   n.style.display = "block";
   setTimeout(() => (n.style.display = "none"), 4000);
+}
+function showErrorDialog(text) {
+  const existing = $("app-error-dialog-backdrop");
+  if (existing) {
+    $("app-error-dialog-message").textContent = String(text);
+    return;
+  }
+  const backdrop = document.createElement("div");
+  backdrop.id = "app-error-dialog-backdrop";
+  backdrop.className = "modal-backdrop open";
+  const modal = document.createElement("div");
+  modal.className = "modal";
+  modal.setAttribute("role", "alertdialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-labelledby", "app-error-dialog-title");
+  modal.setAttribute("aria-describedby", "app-error-dialog-message");
+  const heading = document.createElement("h3");
+  heading.id = "app-error-dialog-title";
+  heading.textContent = t("notice.errorTitle");
+  const message = document.createElement("p");
+  message.id = "app-error-dialog-message";
+  message.textContent = String(text);
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "modal-cancel";
+  closeButton.textContent = t("common.close");
+  actions.append(closeButton);
+  modal.append(heading, message, actions);
+  backdrop.append(modal);
+  document.body.append(backdrop);
+
+  const trigger = document.activeElement;
+  const close = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    backdrop.remove();
+    if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) {
+      trigger.focus();
+    }
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Escape") {
+      close();
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      closeButton.focus();
+    }
+  };
+  closeButton.addEventListener("click", close);
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
+  });
+  document.addEventListener("keydown", onKeyDown);
+  closeButton.focus();
 }
 const MODEL_OPTIONS = {
   openai: {

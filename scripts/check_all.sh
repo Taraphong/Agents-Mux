@@ -10,4 +10,6 @@ ruff check .
 ruff format --check
 mypy core/ routes/ services/
 node --test
+node scripts/check_i18n.mjs
+python3 scripts/check_accessibility.py
 pytest --cov=core --cov=routes --cov=services

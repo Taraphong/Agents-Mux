@@ -9,10 +9,11 @@ registers the request hooks and blueprints, and is the entrypoint for
 
 import os
 import sys
+import uuid
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, redirect, request
+from flask import Flask, g, jsonify, redirect, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.serving import ThreadedWSGIServer
 
@@ -78,6 +79,12 @@ except OSError as exc:
     LOGGER.warning(
         "Could not create the agent working folder or llm-wiki vault: %s", exc
     )
+
+
+@app.before_request
+def assign_request_id():
+    """Give every HTTP request a server-generated correlation identifier."""
+    g.request_id = uuid.uuid4().hex
 
 
 @app.before_request
@@ -166,6 +173,15 @@ def asset_url(page: str, filename: str) -> str:
 
 
 app.jinja_env.globals["asset_url"] = asset_url
+
+
+@app.after_request
+def add_request_id_header(response):
+    """Expose the request correlation id to clients and reverse proxies."""
+    request_id = getattr(g, "request_id", None)
+    if request_id:
+        response.headers["X-Request-ID"] = request_id
+    return response
 
 
 @app.after_request
