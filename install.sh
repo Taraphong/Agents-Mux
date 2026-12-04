@@ -5,7 +5,7 @@
 #   bash install.sh
 #
 # The script creates .venv, installs dependencies, creates .env from .env.example,
-# and prepares the required folders without overwriting .env or existing settings.
+# prepares the required folders, and drops README/LICENSE/extra docs unless AI_WEB_KEEP_DOCS=1.
 
 set -eu
 
@@ -106,15 +106,49 @@ fi
 
 mkdir -p logs history
 
+# ---------- 5. Remove documentation the app never reads ----------
+# A git clone or a ZIP brings the README, the license and docs/ with it, but the
+# running app never opens them. Delete them after install so a phone keeps the
+# space, except the installation guides (docs/INSTALL.md and docs/INSTALL.th.md).
+# Set AI_WEB_KEEP_DOCS=1 to keep every documentation file.
+if [ "${AI_WEB_KEEP_DOCS:-0}" = "1" ]; then
+  info "Keeping README, LICENSE and docs/ (AI_WEB_KEEP_DOCS=1)"
+else
+  REMOVED_DOCS=""
+  remove_doc() {
+    [ -e "$1" ] || return 0
+    if rm -rf "$1" 2>/dev/null; then
+      REMOVED_DOCS="$REMOVED_DOCS ${1#"$APP_DIR"/}"
+    else
+      info "Could not remove ${1#"$APP_DIR"/} (permission denied) — leaving it in place"
+    fi
+  }
+  for path in README.md README.th.md LICENSE; do
+    remove_doc "$APP_DIR/$path"
+  done
+  if [ -d "$APP_DIR/docs" ] && [ ! -L "$APP_DIR/docs" ]; then
+    for path in "$APP_DIR/docs"/*; do
+      [ -e "$path" ] || continue
+      case "${path##*/}" in
+        INSTALL.md|INSTALL.th.md) continue ;;
+      esac
+      remove_doc "$path"
+    done
+  fi
+  if [ -n "$REMOVED_DOCS" ]; then
+    info "Removed unused documentation:$REMOVED_DOCS"
+  fi
+fi
+
 chmod +x start_web.sh 2>/dev/null || true
 
-# ---------- 5. startweb command (Termux) ----------
+# ---------- 6. startweb command (Termux) ----------
 LINKED=""
 if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ] && [ -d /data/data/com.termux ]; then
   ln -sf "$APP_DIR/start_web.sh" "$PREFIX/bin/startweb" && LINKED="$PREFIX/bin/startweb"
 fi
 
-# ---------- 6. Summary ----------
+# ---------- 7. Summary ----------
 ok "Installation complete"
 printf '\n'
 printf 'Next steps:\n'
