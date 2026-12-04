@@ -2,9 +2,10 @@
 # Pull the newest project files from GitHub and restart the server.
 #
 # Usage:
-#   ./update.sh                 Download the main branch, install changed
-#                               dependencies, restart, and check the server.
-#   ./update.sh --branch dev    Use another branch.
+#   ./update.sh                 Download the latest published release, install
+#                               changed dependencies, restart, and check server.
+#   ./update.sh --tag v1.2.3    Install a specific release (or roll back).
+#   ./update.sh --branch dev    Use a branch during development.
 #   ./update.sh --repo owner/repo
 #   ./update.sh --no-restart    Copy files only (no restart or health check).
 #   ./update.sh --dry-run       Show what would be updated without writing.
@@ -17,7 +18,8 @@
 #
 # Environment overrides:
 #   AI_WEB_UPDATE_REPO     Default: Taraphong/Agents-mux
-#   AI_WEB_UPDATE_BRANCH   Default: main
+#   AI_WEB_UPDATE_TAG      Release tag to install (default: latest release)
+#   AI_WEB_UPDATE_BRANCH   Development branch; overrides release selection
 #   AI_WEB_UPDATE_TOKEN    GitHub token for a private repository (requires
 #                          curl; it is only sent to GitHub over HTTPS)
 #                          (or set GITHUB_TOKEN)
@@ -37,7 +39,8 @@ done
 APP_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
 
 REPO="${AI_WEB_UPDATE_REPO:-Taraphong/Agents-mux}"
-BRANCH="${AI_WEB_UPDATE_BRANCH:-main}"
+BRANCH="${AI_WEB_UPDATE_BRANCH:-}"
+TAG="${AI_WEB_UPDATE_TAG:-}"
 RESTART=1
 DRY_RUN=0
 
@@ -64,6 +67,13 @@ while [ "$#" -gt 0 ]; do
     --branch)
       [ "$#" -ge 2 ] || die "--branch requires a branch name"
       BRANCH="$2"
+      TAG=""
+      shift 2
+      ;;
+    --tag)
+      [ "$#" -ge 2 ] || die "--tag requires a release tag"
+      TAG="$2"
+      BRANCH=""
       shift 2
       ;;
     --repo)
@@ -93,9 +103,15 @@ case "$REPO" in
   */*) ;;
   *) die "--repo must look like owner/repo" ;;
 esac
-case "$BRANCH" in
-  ""|*[!A-Za-z0-9._/-]*) die "Invalid branch name: $BRANCH" ;;
-esac
+if [ -n "$BRANCH" ]; then
+  case "$BRANCH" in
+    *[!A-Za-z0-9._/-]*) die "Invalid branch name: $BRANCH" ;;
+  esac
+elif [ -n "$TAG" ]; then
+  case "$TAG" in
+    *[!A-Za-z0-9._+-]*) die "Invalid release tag: $TAG" ;;
+  esac
+fi
 
 [ -f "$APP_DIR/app.py" ] || die "app.py not found in $APP_DIR — run this script from the project folder"
 
@@ -151,15 +167,38 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 ARCHIVE_URL="${AI_WEB_UPDATE_URL:-}"
+SOURCE_REF=""
 if [ -z "$ARCHIVE_URL" ]; then
-  if [ -n "$UPDATE_TOKEN" ]; then
-    # Private repositories need the API tarball endpoint plus a token.
-    ARCHIVE_URL="https://api.github.com/repos/$REPO/tarball/$BRANCH"
+  if [ -n "$BRANCH" ]; then
+    SOURCE_REF="$BRANCH"
+    if [ -n "$UPDATE_TOKEN" ]; then
+      ARCHIVE_URL="https://api.github.com/repos/$REPO/tarball/$BRANCH"
+    else
+      ARCHIVE_URL="https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+    fi
   else
-    ARCHIVE_URL="https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+    if [ -z "$TAG" ]; then
+      RELEASE_INFO_URL="https://api.github.com/repos/$REPO/releases/latest"
+      if ! fetch_to "$RELEASE_INFO_URL" "$WORK_DIR/release.json"; then
+        die "Could not find the latest published release for $REPO — publish a release first, or use --branch main during development"
+      fi
+      TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("tag_name", ""))' "$WORK_DIR/release.json" 2>/dev/null || true)"
+      [ -n "$TAG" ] || die "GitHub returned no release tag for $REPO — publish a release first, or use --branch main during development"
+    fi
+    case "$TAG" in
+      *[!A-Za-z0-9._+-]*) die "Invalid release tag: $TAG" ;;
+    esac
+    SOURCE_REF="$TAG"
+    if [ -n "$UPDATE_TOKEN" ]; then
+      ARCHIVE_URL="https://api.github.com/repos/$REPO/tarball/$TAG"
+    else
+      ARCHIVE_URL="https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz"
+    fi
   fi
+else
+  SOURCE_REF="${TAG:-${BRANCH:-custom source}}"
 fi
-say "⬇️  Fetching $REPO ($BRANCH)"
+say "⬇️  Fetching $REPO ($SOURCE_REF)"
 if ! fetch_to "$ARCHIVE_URL" "$WORK_DIR/source.tar.gz"; then
   die "Download failed: $ARCHIVE_URL (check the network, the repo/branch name, or AI_WEB_UPDATE_TOKEN for a private repo)"
 fi
@@ -176,7 +215,7 @@ set -- "$WORK_DIR"/source/*/
 SOURCE_DIR="${1%/}"
 [ -f "$SOURCE_DIR/app.py" ] || die "The downloaded files have no app.py — check the repo/branch"
 
-say "📦 Source: $REPO@$BRANCH"
+say "📦 Source: $REPO@$SOURCE_REF"
 say "📁 Destination: $APP_DIR"
 
 # Count the files that actually differ, so the web page can say how many there
@@ -235,9 +274,9 @@ done
 # core/update_job.py reads this marker; keep the format stable.
 say "UPDATE_CHANGED=$CHANGED_COUNT"
 if [ "$CHANGED_COUNT" -eq 0 ]; then
-  say "✅ Already up to date ($REPO@$BRANCH)"
+  say "✅ Already up to date ($REPO@$SOURCE_REF)"
 else
-  say "🆕 $CHANGED_COUNT file(s) differ from $REPO@$BRANCH"
+  say "🆕 $CHANGED_COUNT file(s) differ from $REPO@$SOURCE_REF"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then

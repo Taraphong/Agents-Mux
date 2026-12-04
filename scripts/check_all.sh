@@ -10,4 +10,5 @@ ruff check .
 ruff format --check
 mypy core/ routes/ services/
 node --test
+npm run typecheck
 pytest --cov=core --cov=routes --cov=services

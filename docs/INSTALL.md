@@ -288,17 +288,20 @@ cd ~/ai-web
 ./update.sh
 ```
 
-`update.sh` downloads the newest app files from GitHub (default `main`), installs dependencies only when `requirements.txt` changed, restarts the server, and checks that it answers. It never touches `.env`, `.app-settings.json`, `.app-auth.json`, `certs/`, `history/`, `logs/`, `scheduled-jobs.json`, or `.venv`.
+`update.sh` downloads app files from the latest published GitHub release by default, installs dependencies only when `requirements.txt` changed, restarts the server, and checks that it answers. Use release tags for normal updates; use branch downloads or `rsync` only while developing. The updater never touches `.env`, `.app-settings.json`, `.app-auth.json`, `certs/`, `history/`, `logs/`, `scheduled-jobs.json`, or `.venv`.
 
 Options:
 
 ```bash
-./update.sh --branch dev     # another branch
+./update.sh --tag v1.2.3     # install a specific release
+./update.sh --branch dev     # development branch only
 ./update.sh --repo owner/repo
 ./update.sh --dry-run        # show what would change, write nothing
 ./update.sh --no-restart     # copy files only, no restart or health check
 ./update.sh --help
 ```
+
+To publish a release, merge the reviewed changes into `main`, create and push an annotated version tag (for example `git tag -a v1.2.3 -m "Release v1.2.3"` and `git push origin v1.2.3`). CI runs the full check suite for the tag and creates the GitHub Release only when it passes. Devices update from the latest published release with `./update.sh`.
 
 The same update can be started from **Settings → Update**, which also offers a dry-run check and shows the update log.
 

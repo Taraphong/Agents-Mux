@@ -1,4 +1,10 @@
 {
   "type": "module",
-  "scripts": { "test": "node --test tests/js/*.test.js" }
+  "scripts": {
+    "test": "node --test tests/js/*.test.js",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
 }
