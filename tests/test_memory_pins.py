@@ -10,20 +10,24 @@ import uuid
 from datetime import timedelta
 
 import pytest
+from core.memory import config as memory_config
+from core.memory import deep as memory_deep
+from core.memory import runtime as memory_runtime
+from core.memory import text as memory_text
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
 
 
-def remember(engine, text, *, score=0.5):
+def remember(text, *, score=0.5):
     item = {
         "id": str(uuid.uuid4()),
         "text": text,
         "score": score,
         "theme": "topic",
         "conversation_id": CONVERSATION_ID,
-        "norm_hash": engine._hash(engine.compare_text(text).lower()),
+        "norm_hash": memory_text._hash(memory_text.compare_text(text).lower()),
     }
-    assert engine.promote([item], limit=10)
+    assert memory_deep.promote([item], limit=10)
     return item["id"]
 
 
@@ -31,9 +35,9 @@ def by_id(engine):
     return {item["id"]: item for item in engine.entries()}
 
 
-def write_history(module, messages, *, age_minutes=90):
-    stamp_dt = module.now_local() - timedelta(minutes=age_minutes)
-    folder = module.HISTORY_ROOT / stamp_dt.strftime("%Y-%m-%d")
+def write_history(messages, *, age_minutes=90):
+    stamp_dt = memory_config.now_local() - timedelta(minutes=age_minutes)
+    folder = memory_config.HISTORY_ROOT / stamp_dt.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
     stamp = stamp_dt.isoformat(timespec="seconds")
     record = {
@@ -51,14 +55,14 @@ def write_history(module, messages, *, age_minutes=90):
 
 
 def test_pin_sets_and_clears_the_marker(engine):
-    memory_id = remember(engine, "the deploy key lives in the safe")
+    memory_id = remember("the deploy key lives in the safe")
     assert by_id(engine)[memory_id]["pinned"] is False
 
     assert engine.pin(memory_id, True) is True
     assert by_id(engine)[memory_id]["pinned"] is True
 
     # A later promotion rewrites MEMORY.md and must keep the pin.
-    remember(engine, "another memory", score=0.6)
+    remember("another memory", score=0.6)
     assert by_id(engine)[memory_id]["pinned"] is True
 
     assert engine.pin(memory_id, False) is True
@@ -66,7 +70,7 @@ def test_pin_sets_and_clears_the_marker(engine):
 
 
 def test_pinning_the_same_state_is_idempotent(engine):
-    memory_id = remember(engine, "the deploy key lives in the safe")
+    memory_id = remember("the deploy key lives in the safe")
 
     assert engine.pin(memory_id, True) is True
     assert engine.pin(memory_id, True) is True
@@ -79,27 +83,27 @@ def test_pin_on_a_missing_entry_returns_false(engine):
 
 
 def test_pin_is_busy_while_a_run_holds_the_lock(engine):
-    memory_id = remember(engine, "the deploy key lives in the safe")
+    memory_id = remember("the deploy key lives in the safe")
 
-    engine._RUN_LOCK.acquire()
+    memory_runtime._RUN_LOCK.acquire()
     try:
         with pytest.raises(RuntimeError, match="memory_busy"):
             engine.pin(memory_id, True)
     finally:
-        engine._RUN_LOCK.release()
+        memory_runtime._RUN_LOCK.release()
 
     assert by_id(engine)[memory_id]["pinned"] is False
 
 
 def test_trim_evicts_the_oldest_unpinned_entries(engine):
-    pinned_id = remember(engine, "pinned low score memory", score=0.10)
-    second = remember(engine, "second lowest", score=0.20)
-    third = remember(engine, "third lowest", score=0.30)
-    remember(engine, "fourth", score=0.40)
-    remember(engine, "fifth", score=0.50)
+    pinned_id = remember("pinned low score memory", score=0.10)
+    second = remember("second lowest", score=0.20)
+    third = remember("third lowest", score=0.30)
+    remember("fourth", score=0.40)
+    remember("fifth", score=0.50)
     assert engine.pin(pinned_id, True) is True
 
-    removed = engine._trim_to_cap(3)
+    removed = memory_deep._trim_to_cap(3)
 
     assert set(removed) == {second, third}
     remaining = by_id(engine)
@@ -110,28 +114,28 @@ def test_trim_evicts_the_oldest_unpinned_entries(engine):
 
 
 def test_trim_does_nothing_when_the_file_is_under_the_cap(engine):
-    remember(engine, "one")
-    remember(engine, "two")
+    remember("one")
+    remember("two")
 
-    assert engine._trim_to_cap(3) == []
+    assert memory_deep._trim_to_cap(3) == []
     assert len(engine.entries()) == 2
 
 
 def test_pinned_entries_are_never_evicted_even_over_the_cap(engine):
-    first = remember(engine, "first pinned", score=0.1)
-    second = remember(engine, "second pinned", score=0.2)
+    first = remember("first pinned", score=0.1)
+    second = remember("second pinned", score=0.2)
     assert engine.pin(first, True) and engine.pin(second, True)
 
-    assert engine._trim_to_cap(1) == []
+    assert memory_deep._trim_to_cap(1) == []
     assert len(engine.entries()) == 2
 
 
 def test_trim_can_protect_the_entries_a_run_just_wrote(engine):
-    protected = remember(engine, "new low score entry", score=0.10)
-    remember(engine, "middle entry", score=0.30)
-    remember(engine, "highest entry", score=0.40)
+    protected = remember("new low score entry", score=0.10)
+    remember("middle entry", score=0.30)
+    remember("highest entry", score=0.40)
 
-    removed = engine._trim_to_cap(2, protect={protected})
+    removed = memory_deep._trim_to_cap(2, protect={protected})
 
     assert removed
     assert protected not in removed
@@ -140,11 +144,11 @@ def test_trim_can_protect_the_entries_a_run_just_wrote(engine):
 
 def test_trim_does_not_protect_more_entries_than_the_cap_allows(engine):
     ids = {
-        remember(engine, f"promoted {index}", score=0.1 + index / 10): index
+        remember(f"promoted {index}", score=0.1 + index / 10): index
         for index in range(11)
     }
 
-    removed = engine._trim_to_cap(10, protect=set(ids))
+    removed = memory_deep._trim_to_cap(10, protect=set(ids))
 
     assert len(removed) == 1
     assert len(by_id(engine)) == 10
@@ -153,7 +157,7 @@ def test_trim_does_not_protect_more_entries_than_the_cap_allows(engine):
 
 
 def test_a_failed_pin_write_leaves_memory_intact(engine, monkeypatch):
-    memory_id = remember(engine, "candidate to pin")
+    memory_id = remember("candidate to pin")
     original = engine.MEMORY_FILE.read_text(encoding="utf-8")
 
     def failing_replace(*_args, **_kwargs):
@@ -169,7 +173,7 @@ def test_a_failed_pin_write_leaves_memory_intact(engine, monkeypatch):
 
 
 def test_a_failed_promote_write_leaves_memory_intact(engine, monkeypatch):
-    remember(engine, "already stored note", score=0.4)
+    remember("already stored note", score=0.4)
     original = engine.MEMORY_FILE.read_text(encoding="utf-8")
     item = {
         "id": str(uuid.uuid4()),
@@ -177,8 +181,8 @@ def test_a_failed_promote_write_leaves_memory_intact(engine, monkeypatch):
         "score": 0.6,
         "theme": "topic",
         "conversation_id": CONVERSATION_ID,
-        "norm_hash": engine._hash(
-            engine.compare_text("new note that cannot be written").lower()
+        "norm_hash": memory_text._hash(
+            memory_text.compare_text("new note that cannot be written").lower()
         ),
     }
 
@@ -187,14 +191,14 @@ def test_a_failed_promote_write_leaves_memory_intact(engine, monkeypatch):
 
     monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError):
-        engine.promote([item], limit=10)
+        memory_deep.promote([item], limit=10)
 
     assert engine.MEMORY_FILE.read_text(encoding="utf-8") == original
     assert not list(engine.MEMORY_FILE.parent.glob(".MEMORY.md.*.tmp"))
 
 
 def test_a_failed_forget_write_leaves_memory_intact(engine, monkeypatch):
-    memory_id = remember(engine, "note to forget")
+    memory_id = remember("note to forget")
     original = engine.MEMORY_FILE.read_text(encoding="utf-8")
 
     def failing_replace(*_args, **_kwargs):
@@ -210,7 +214,7 @@ def test_a_failed_forget_write_leaves_memory_intact(engine, monkeypatch):
 
 
 def test_a_failed_recovery_write_keeps_the_memory_file(engine, monkeypatch):
-    memory_id = remember(engine, "published before the run failed")
+    memory_id = remember("published before the run failed")
     original = engine.MEMORY_FILE.read_text(encoding="utf-8")
 
     def failing_replace(*_args, **_kwargs):
@@ -218,23 +222,23 @@ def test_a_failed_recovery_write_keeps_the_memory_file(engine, monkeypatch):
 
     monkeypatch.setattr(os, "replace", failing_replace)
     # Recovery swallows the write error instead of masking the run failure.
-    engine._remove_promoted_entries({memory_id})
+    memory_deep._remove_promoted_entries({memory_id})
 
     assert engine.MEMORY_FILE.read_text(encoding="utf-8") == original
     assert memory_id in by_id(engine)
 
 
 def test_a_failed_trim_write_leaves_memory_intact(engine, monkeypatch):
-    remember(engine, "kept one", score=0.1)
-    remember(engine, "kept two", score=0.2)
-    remember(engine, "kept three", score=0.3)
+    remember("kept one", score=0.1)
+    remember("kept two", score=0.2)
+    remember("kept three", score=0.3)
     original = engine.MEMORY_FILE.read_text(encoding="utf-8")
 
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
     monkeypatch.setattr(os, "replace", failing_replace)
-    removed = engine._trim_to_cap(2)
+    removed = memory_deep._trim_to_cap(2)
 
     assert removed == []
     assert engine.MEMORY_FILE.read_text(encoding="utf-8") == original
@@ -243,8 +247,7 @@ def test_a_failed_trim_write_leaves_memory_intact(engine, monkeypatch):
 
 def test_a_run_without_promotions_does_not_trim(engine):
     ids = {
-        remember(engine, f"kept memory {index}", score=0.2 + index / 100)
-        for index in range(11)
+        remember(f"kept memory {index}", score=0.2 + index / 100) for index in range(11)
     }
 
     result = engine.run(
@@ -259,11 +262,9 @@ def test_a_run_without_promotions_does_not_trim(engine):
 
 def test_a_failed_run_does_not_evict_an_old_memory(engine, monkeypatch):
     old_ids = {
-        remember(engine, f"old memory {index}", score=0.1 + index / 100)
-        for index in range(10)
+        remember(f"old memory {index}", score=0.1 + index / 100) for index in range(10)
     }
     write_history(
-        engine,
         [
             {
                 "role": "user",
@@ -302,7 +303,7 @@ def test_the_pin_route_toggles_and_validates(engine):
     import app as app_module
     from routes import index as index_routes
 
-    memory_id = remember(engine, "the deploy key lives in the safe")
+    memory_id = remember("the deploy key lives in the safe")
     url = f"/api/memory/entries/{memory_id}/pin"
 
     with app_module.app.test_request_context(url, method="PUT", json={"pinned": True}):

@@ -35,15 +35,8 @@ from typing import Any
 from .config import (
     DATABASE_FILE,
     DREAMS_FILE,
-    DREAMS_HEADING,
-    EMBED_DIM,
-    HISTORY_ROOT,
     MEMORY_DIR,
     MEMORY_FILE,
-    MEMORY_HEADING,
-    RETRIEVAL_HEADER,
-    RETRIEVAL_ITEM_CHARS,
-    VEC_EXTENSION_FILE,
     _iso,
     normalize_settings,
     now_local,
@@ -61,7 +54,6 @@ from .deep import (
     write_dreams,
 )
 from .index import (
-    VECTOR_LOAD_ERROR,
     _connect,
     _get_meta,
     _session,
@@ -74,58 +66,29 @@ from .light import light_sleep
 from .llm import LLM_ERROR_KINDS, safe_llm_error
 from .rem import rem_sleep
 from .retrieval import build_context
-from .runtime import (
-    _RUN_LOCK,
-    idle_seconds,
-    is_running,
-    log,
-    touch_activity,
-)
-from .scheduler import scheduler_tick, start_scheduler
-from .text import _hash as _hash  # re-exported for the tests and future callers
-from .text import (
-    _redact,
-    compare_text,
-    embed,
-    keywords,
-    message_text,
-    normalize_text,
-)
+from .runtime import _RUN_LOCK, idle_seconds, is_running, log, touch_activity
+from .scheduler import start_scheduler
+from .text import _redact, message_text
 
+# The surface the Flask app uses: the run/status/entry API, the configured
+# paths core.tools needs and the two hooks app.py calls. Everything else stays
+# in the module that owns it, so a caller has one obvious place to look.
 __all__ = [
     "DATABASE_FILE",
     "DREAMS_FILE",
-    "DREAMS_HEADING",
-    "EMBED_DIM",
-    "HISTORY_ROOT",
     "LLM_ERROR_KINDS",
     "MEMORY_DIR",
     "MEMORY_FILE",
-    "MEMORY_HEADING",
-    "RETRIEVAL_HEADER",
-    "RETRIEVAL_ITEM_CHARS",
-    "VECTOR_LOAD_ERROR",
-    "VEC_EXTENSION_FILE",
     "build_context",
-    "capabilities",
-    "compare_text",
-    "embed",
     "entries",
     "forget",
     "idle_seconds",
-    "is_running",
-    "keywords",
-    "light_sleep",
     "message_text",
     "normalize_settings",
-    "normalize_text",
     "pin",
     "recent_dreams",
     "reindex",
-    "rem_sleep",
     "run",
-    "run_consolidation",
-    "scheduler_tick",
     "start_scheduler",
     "status",
     "touch_activity",
@@ -311,10 +274,6 @@ def run(
         if connection is not None:
             connection.close()
         _RUN_LOCK.release()
-
-
-# The name the split introduced for callers that prefer an explicit verb.
-run_consolidation = run
 
 
 def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:

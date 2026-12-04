@@ -11,6 +11,9 @@ import uuid
 
 from core.memory import retrieval as memory_retrieval
 
+from core.memory import config as memory_config
+from core.memory import deep as memory_deep
+from core.memory import text as memory_text
 
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -22,7 +25,7 @@ def settings(**overrides):
     return {"memory": memory}
 
 
-def remember(engine, text, *, score=0.8):
+def remember(text, *, score=0.8):
     """Promote one memory and return its id."""
     item = {
         "id": str(uuid.uuid4()),
@@ -30,14 +33,14 @@ def remember(engine, text, *, score=0.8):
         "score": score,
         "theme": "topic",
         "conversation_id": CONVERSATION_ID,
-        "norm_hash": engine._hash(engine.compare_text(text).lower()),
+        "norm_hash": memory_text._hash(memory_text.compare_text(text).lower()),
     }
-    assert engine.promote([item], limit=10)
+    assert memory_deep.promote([item], limit=10)
     return item["id"]
 
 
 def test_retrieval_can_be_switched_off(engine):
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
 
     assert engine.build_context(
         "where is the deploy key", settings(retrieval=False)
@@ -45,7 +48,7 @@ def test_retrieval_can_be_switched_off(engine):
 
 
 def test_a_relevant_memory_is_attached_with_a_safety_header(engine):
-    memory_id = remember(engine, "the deploy key lives in the safe")
+    memory_id = remember("the deploy key lives in the safe")
 
     block, ids = engine.build_context("where is the deploy key stored", settings())
 
@@ -59,7 +62,7 @@ def test_a_relevant_memory_is_attached_with_a_safety_header(engine):
 
 
 def test_an_unrelated_query_attaches_nothing(engine):
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
 
     assert engine.build_context(
         "what is the weather in Paris tomorrow", settings()
@@ -67,8 +70,8 @@ def test_an_unrelated_query_attaches_nothing(engine):
 
 
 def test_the_item_limit_is_respected(engine):
-    remember(engine, "the deploy key lives in the safe")
-    remember(engine, "the deploy key rotates every month")
+    remember("the deploy key lives in the safe")
+    remember("the deploy key rotates every month")
 
     _block, ids = engine.build_context(
         "deploy key rotation", settings(retrieval_items=1)
@@ -80,8 +83,8 @@ def test_the_item_limit_is_respected(engine):
 def test_the_character_budget_is_respected(engine):
     for index in range(5):
         body = "deploy key note " + ("detail " * 40) + f"number {index}"
-        remember(engine, body)
-    budget = len(engine.RETRIEVAL_HEADER) + 320
+        remember(body)
+    budget = len(memory_config.RETRIEVAL_HEADER) + 320
 
     block, ids = engine.build_context("deploy key", settings(retrieval_chars=budget))
 
@@ -90,12 +93,12 @@ def test_the_character_budget_is_respected(engine):
 
 
 def test_an_entry_that_exactly_fits_stays_inside_the_budget(engine):
-    memory_id = remember(engine, "the deploy key lives in the safe")
+    memory_id = remember("the deploy key lives in the safe")
     full_block, _ids = engine.build_context(
         "deploy key", settings(retrieval_chars=2000)
     )
     line = full_block.split("\n\n", 1)[1]
-    budget = len(engine.RETRIEVAL_HEADER) + 2 + len(line)
+    budget = len(memory_config.RETRIEVAL_HEADER) + 2 + len(line)
 
     block, ids = engine.build_context("deploy key", settings(retrieval_chars=budget))
 
@@ -106,7 +109,7 @@ def test_an_entry_that_exactly_fits_stays_inside_the_budget(engine):
 def test_a_late_registered_secret_is_redacted_on_a_cache_hit(engine, monkeypatch):
     import core.redaction
 
-    remember(engine, "the vault passphrase is hunter2-custom-key")
+    remember("the vault passphrase is hunter2-custom-key")
     monkeypatch.setattr(core.redaction, "secret_values", lambda: [])
     block, ids = engine.build_context("vault passphrase", settings())
     assert ids
@@ -121,14 +124,14 @@ def test_a_late_registered_secret_is_redacted_on_a_cache_hit(engine, monkeypatch
 
 def test_a_long_entry_is_shortened_on_a_character_boundary(engine):
     body = "deploy key " + ("กุญแจอยู่ในตู้เซฟ " * 60)
-    remember(engine, body)
+    remember(body)
 
     block, ids = engine.build_context("deploy key", settings(retrieval_chars=2000))
 
     assert len(ids) == 1
     line = block.split("\n- ", 1)[1]
     text = line.split(") ", 1)[1]
-    assert len(text) <= engine.RETRIEVAL_ITEM_CHARS
+    assert len(text) <= memory_config.RETRIEVAL_ITEM_CHARS
     # The cut must not leave a combining mark without its base character.
     if text:
         assert unicodedata.category(text[0]) not in {"Mn", "Mc", "Me"}
@@ -136,7 +139,7 @@ def test_a_long_entry_is_shortened_on_a_character_boundary(engine):
 
 
 def test_a_thai_query_matches_a_thai_memory(engine):
-    memory_id = remember(engine, "กุญแจ deploy อยู่ในตู้เซฟ")
+    memory_id = remember("กุญแจ deploy อยู่ในตู้เซฟ")
 
     _block, ids = engine.build_context("กุญแจ deploy อยู่ที่ไหน", settings())
 
@@ -144,7 +147,7 @@ def test_a_thai_query_matches_a_thai_memory(engine):
 
 
 def test_credentials_are_redacted_before_they_reach_the_prompt(engine):
-    remember(engine, "the token is sk-" + "a" * 24)
+    remember("the token is sk-" + "a" * 24)
 
     block, ids = engine.build_context("where is the token", settings())
 
@@ -154,26 +157,26 @@ def test_credentials_are_redacted_before_they_reach_the_prompt(engine):
 
 
 def test_a_missing_memory_file_returns_nothing(engine):
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
     engine.MEMORY_FILE.unlink()
 
     assert engine.build_context("deploy key", settings()) == ("", [])
 
 
 def test_the_cache_refreshes_when_memory_changes(engine):
-    first = remember(engine, "the deploy key lives in the safe")
+    first = remember("the deploy key lives in the safe")
     _block, ids = engine.build_context("deploy key", settings())
     assert ids == [first]
 
     time.sleep(0.02)
-    second = remember(engine, "the deploy key also opens the vault")
+    second = remember("the deploy key also opens the vault")
 
     _block, ids = engine.build_context("deploy key", settings())
     assert second in ids
 
 
 def test_an_unreadable_store_does_not_break_the_chat(engine, monkeypatch):
-    remember(engine, "the deploy key lives in the safe")
+    remember("the deploy key lives in the safe")
 
     def broken_entries():
         raise OSError("disk gone")

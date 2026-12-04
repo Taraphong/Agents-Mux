@@ -12,6 +12,8 @@ from datetime import timedelta
 
 import pytest
 
+from core.memory import config as memory_config
+from core.memory import index as memory_index
 from core.memory import light as memory_light
 from core.memory import llm as memory_llm
 from core.providers import keyless_loopback_provider, list_models, provider_readiness
@@ -28,7 +30,6 @@ def provider_settings(provider, *, model="local-model", base_url=LOOPBACK):
 
 
 def write_history(
-    module,
     messages,
     *,
     conversation_id=CONVERSATION_ID,
@@ -41,9 +42,9 @@ def write_history(
     phase only looks back ``lookback_days`` (7 by default), so a hard-coded
     date would fall out of the window and silently stop promoting.
     """
-    stamp_dt = module.now_local() - timedelta(minutes=age_minutes)
+    stamp_dt = memory_config.now_local() - timedelta(minutes=age_minutes)
     date = stamp_dt.strftime("%Y-%m-%d")
-    folder = module.HISTORY_ROOT / date
+    folder = memory_config.HISTORY_ROOT / date
     folder.mkdir(parents=True, exist_ok=True)
     stamp = stamp_dt.isoformat(timespec="seconds")
     record = {
@@ -210,7 +211,6 @@ def test_tool_result_is_read_from_the_stored_marker(engine):
 
 def test_light_sleep_skips_marked_tool_output_but_indexes_real_messages(engine):
     write_history(
-        engine,
         [
             {"role": "user", "content": "Tool output should be archived separately"},
             {"role": "assistant", "content": "Understood."},
@@ -224,10 +224,10 @@ def test_light_sleep_skips_marked_tool_output_but_indexes_real_messages(engine):
     )
     config = engine.normalize_settings({"llm": False})
 
-    with engine._session() as connection:
+    with memory_index._session() as connection:
         connection.isolation_level = None
         connection.execute("BEGIN")
-        stats = engine.light_sleep(connection, config, "run-tool", dry_run=True)
+        stats = memory_light.light_sleep(connection, config, "run-tool", dry_run=True)
         user_texts = [
             row["text"]
             for row in connection.execute(
@@ -311,11 +311,9 @@ def test_daily_note_keeps_owner_edits_and_adds_other_conversations(engine):
 
 def test_light_sleep_skips_scheduled_job_conversations(engine):
     write_history(
-        engine,
         [{"role": "user", "content": "remember that the backup runs to the NAS"}],
     )
     write_history(
-        engine,
         [
             {
                 "role": "user",
@@ -334,10 +332,10 @@ def test_light_sleep_skips_scheduled_job_conversations(engine):
     )
     config = engine.normalize_settings({"llm": False})
 
-    with engine._session() as connection:
+    with memory_index._session() as connection:
         connection.isolation_level = None
         connection.execute("BEGIN")
-        stats = engine.light_sleep(connection, config, "run-cron", dry_run=True)
+        stats = memory_light.light_sleep(connection, config, "run-cron", dry_run=True)
         texts = [row["text"] for row in connection.execute("SELECT text FROM message")]
         sources = [
             row["conversation_id"]
@@ -356,14 +354,13 @@ def test_light_sleep_skips_scheduled_job_conversations(engine):
 
 def test_a_run_removes_rows_indexed_from_a_scheduled_job_before_the_fix(engine):
     write_history(
-        engine,
         [{"role": "user", "content": "nightly report", "schedule_id": "job-1"}],
         conversation_id=CRON_CONVERSATION_ID,
         title="⏰ Nightly report",
     )
     config = engine.normalize_settings({"llm": False})
 
-    with engine._session() as connection:
+    with memory_index._session() as connection:
         connection.isolation_level = None
         connection.execute("BEGIN")
         # Rows an older build wrote before scheduled jobs were excluded.
@@ -382,7 +379,7 @@ def test_a_run_removes_rows_indexed_from_a_scheduled_job_before_the_fix(engine):
             "VALUES ('candidate-cron', ?, 0, 'nightly report', 'cron-hash', 1)",
             (CRON_CONVERSATION_ID,),
         )
-        engine.light_sleep(connection, config, "run-cleanup", dry_run=False)
+        memory_light.light_sleep(connection, config, "run-cleanup", dry_run=False)
         counts = tuple(
             connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in ("message", "source", "candidate")
