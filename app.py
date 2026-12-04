@@ -19,9 +19,9 @@ from werkzeug.serving import ThreadedWSGIServer
 
 load_dotenv()
 
-# Imported after load_dotenv(): the module resolves AI_WEB_MEMORY_* paths at
+# Imported after load_dotenv(): the package resolves AI_WEB_MEMORY_* paths at
 # import time, so a value that exists only in .env must already be loaded.
-import memory_engine  # noqa: E402
+from core import memory  # noqa: E402
 
 from core.auth import (  # noqa: E402
     AUTH_ENABLED,
@@ -127,7 +127,7 @@ def reject_cross_site_mutation():
     # active: recording it before these checks let rejected cross-site requests
     # postpone the nightly memory run. An unpaired client is rejected below.
     if not AUTH_ENABLED or current_auth_session():
-        memory_engine.touch_activity()
+        memory.touch_activity()
     return None
 
 
@@ -246,7 +246,7 @@ def start_background_tasks(default: bool = False) -> None:
     if not enabled:
         return
     start_scheduler()
-    memory_engine.start_scheduler()
+    memory.start_scheduler()
     # The idle update check follows the same switch: it is a background task.
     start_update_watcher()
 

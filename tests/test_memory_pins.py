@@ -5,6 +5,7 @@ an entry from being evicted when the file is trimmed to its cap.
 """
 
 import json
+import os
 import uuid
 from datetime import timedelta
 
@@ -158,7 +159,7 @@ def test_a_failed_pin_write_leaves_memory_intact(engine, monkeypatch):
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError):
         engine.pin(memory_id, True)
 
@@ -184,7 +185,7 @@ def test_a_failed_promote_write_leaves_memory_intact(engine, monkeypatch):
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError):
         engine.promote([item], limit=10)
 
@@ -199,7 +200,7 @@ def test_a_failed_forget_write_leaves_memory_intact(engine, monkeypatch):
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError):
         engine.forget(memory_id)
 
@@ -215,7 +216,7 @@ def test_a_failed_recovery_write_keeps_the_memory_file(engine, monkeypatch):
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     # Recovery swallows the write error instead of masking the run failure.
     engine._remove_promoted_entries({memory_id})
 
@@ -232,7 +233,7 @@ def test_a_failed_trim_write_leaves_memory_intact(engine, monkeypatch):
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     removed = engine._trim_to_cap(2)
 
     assert removed == []

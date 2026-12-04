@@ -8,6 +8,10 @@ the diagnostic log while the API only reports a generic reason.
 
 import pytest
 
+from core.memory import config as memory_config
+from core.memory import index as memory_index
+from core.memory import llm as memory_llm
+
 MARKER = "internal-detail-marker-98765"
 
 
@@ -39,13 +43,13 @@ def test_vector_probe_keeps_the_sqlite_error_out_of_capabilities(
     monkeypatch.setattr(core.log, "LOG_FILE", tmp_path / "app.log")
     broken = tmp_path / "broken-vec0.so"
     broken.write_bytes(b"this is not a shared library")
-    monkeypatch.setattr(engine, "VEC_EXTENSION_FILE", broken)
-    engine._VEC_STATE.update({"checked": False, "ready": False, "error": ""})
+    monkeypatch.setattr(memory_index, "VEC_EXTENSION_FILE", broken)
+    memory_index._VEC_STATE.update({"checked": False, "ready": False, "error": ""})
 
-    caps = engine.capabilities()
+    caps = memory_index.capabilities()
 
     assert caps["vector"] == "python-blob"
-    assert caps["vector_error"] == engine.VECTOR_LOAD_ERROR
+    assert caps["vector_error"] == memory_index.VECTOR_LOAD_ERROR
     assert str(broken) not in str(caps)
 
     logged = [entry for entry in APP_LOGS if entry.get("event") == "memory.vector"]
@@ -63,19 +67,19 @@ def test_vector_table_failure_logs_the_sqlite_error(engine, tmp_path, monkeypatc
     # Pretend the extension loaded so ensure_storage() tries the vec0 table;
     # this test machine has no vec0 module, which raises a DatabaseError.
     monkeypatch.setattr(
-        engine,
+        memory_index,
         "_vec_state",
         lambda _connection: {"checked": True, "ready": True, "error": ""},
     )
     # The fixture already built the schema; drop it so ensure_storage() runs the
     # CREATE VIRTUAL TABLE branch that touches vec0 again.
-    engine.DATABASE_FILE.unlink(missing_ok=True)
-    engine._VEC_STATE.update({"checked": False, "ready": False, "error": ""})
+    memory_index.DATABASE_FILE.unlink(missing_ok=True)
+    memory_index._VEC_STATE.update({"checked": False, "ready": False, "error": ""})
 
-    engine.ensure_storage()
+    memory_index.ensure_storage()
 
-    assert engine._VEC_STATE["ready"] is False
-    assert engine._VEC_STATE["error"] == engine.VECTOR_LOAD_ERROR
+    assert memory_index._VEC_STATE["ready"] is False
+    assert memory_index._VEC_STATE["error"] == memory_index.VECTOR_LOAD_ERROR
     logged = [
         entry
         for entry in APP_LOGS
@@ -96,17 +100,17 @@ def test_model_summary_failure_returns_a_category_and_logs_the_detail(
     def explode(*_args, **_kwargs):
         raise RuntimeError(f"provider rejected the request: {MARKER}")
 
-    monkeypatch.setattr(engine, "call_provider", explode)
+    monkeypatch.setattr(memory_llm, "call_provider", explode)
 
-    result, error = engine._ask_model(
+    result, error = memory_llm._ask_model(
         {"provider": "openai", "model": "m", "api_keys": {"openai": "k"}},
-        engine.normalize_settings({}),
+        memory_config.normalize_settings({}),
         [{"id": "1", "text": "candidate", "context": "", "seen": 1}],
         "en",
     )
 
     assert result == {}
-    assert error in engine.LLM_ERROR_KINDS
+    assert error in memory_llm.LLM_ERROR_KINDS
     assert MARKER not in error
 
     logged = [entry for entry in APP_LOGS if entry.get("event") == "memory.llm"]
@@ -123,11 +127,11 @@ def test_model_summary_failure_keeps_its_category(engine, monkeypatch, message, 
     def explode(*_args, **_kwargs):
         raise RuntimeError(message)
 
-    monkeypatch.setattr(engine, "call_provider", explode)
+    monkeypatch.setattr(memory_llm, "call_provider", explode)
 
-    _result, error = engine._ask_model(
+    _result, error = memory_llm._ask_model(
         {"provider": "openai", "model": "m", "api_keys": {"openai": "k"}},
-        engine.normalize_settings({}),
+        memory_config.normalize_settings({}),
         [{"id": "1", "text": "candidate", "context": "", "seen": 1}],
         "en",
     )
@@ -138,12 +142,12 @@ def test_model_summary_failure_keeps_its_category(engine, monkeypatch, message, 
 def test_memory_run_failure_returns_a_generic_message(client, monkeypatch):
     from core.log import APP_LOGS
 
-    import memory_engine
+    from core import memory
 
     def explode(*_args, **_kwargs):
         raise RuntimeError(f"provider rejected the request: {MARKER}")
 
-    monkeypatch.setattr(memory_engine, "run", explode)
+    monkeypatch.setattr(memory, "run", explode)
 
     response = client.post("/api/memory/run", json={})
     body = response.get_json()
@@ -159,12 +163,12 @@ def test_memory_run_failure_returns_a_generic_message(client, monkeypatch):
 
 
 def test_memory_run_busy_stays_a_conflict(client, monkeypatch):
-    import memory_engine
+    from core import memory
 
     def busy(*_args, **_kwargs):
         raise RuntimeError("memory_busy")
 
-    monkeypatch.setattr(memory_engine, "run", busy)
+    monkeypatch.setattr(memory, "run", busy)
 
     response = client.post("/api/memory/run", json={})
 

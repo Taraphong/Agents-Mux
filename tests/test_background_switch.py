@@ -8,7 +8,7 @@ server only imports the module, so it must opt in with the switch.
 import pytest
 
 import app
-import memory_engine
+from core import memory
 
 
 @pytest.fixture()
@@ -16,9 +16,7 @@ def started(monkeypatch):
     """Record which background loops would be started."""
     calls: list[str] = []
     monkeypatch.setattr(app, "start_scheduler", lambda: calls.append("cron"))
-    monkeypatch.setattr(
-        memory_engine, "start_scheduler", lambda: calls.append("memory")
-    )
+    monkeypatch.setattr(memory, "start_scheduler", lambda: calls.append("memory"))
     monkeypatch.setattr(app, "start_update_watcher", lambda: calls.append("update"))
     return calls
 

@@ -4,7 +4,11 @@ The nightly summary and its trim both replace the file through the same
 temporary-file helper MEMORY.md uses, so a failed write keeps the old text.
 """
 
+import os
+
 import pytest
+
+from core.memory import deep as memory_deep
 
 HEADER = "# DREAMS\n\nNightly notes from the memory filter.\n"
 
@@ -17,7 +21,7 @@ def write_night(engine, note):
     )
 
 
-def seed_sections(engine, count):
+def seed_sections(engine, monkeypatch, count):
     engine.DREAMS_FILE.write_text(
         HEADER
         + "".join(
@@ -25,14 +29,14 @@ def seed_sections(engine, count):
         ),
         encoding="utf-8",
     )
-    engine.DREAMS_MAX_BYTES = 200
+    monkeypatch.setattr(memory_deep, "DREAMS_MAX_BYTES", 200)
 
 
 def fail_replace(engine, monkeypatch):
     def failing_replace(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.os, "replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
 
 
 def no_temp_files(engine):
@@ -75,24 +79,24 @@ def test_a_failed_dreams_create_leaves_no_file_or_temp(engine, monkeypatch):
 
 
 def test_a_failed_dreams_trim_keeps_the_existing_file(engine, monkeypatch):
-    seed_sections(engine, 8)
+    seed_sections(engine, monkeypatch, 8)
     original = engine.DREAMS_FILE.read_text(encoding="utf-8")
 
     fail_replace(engine, monkeypatch)
     with pytest.raises(OSError):
-        engine._trim_dreams()
+        memory_deep._trim_dreams()
 
     assert engine.DREAMS_FILE.read_text(encoding="utf-8") == original
     assert no_temp_files(engine)
 
 
-def test_dreams_trim_keeps_the_newest_sections(engine):
-    seed_sections(engine, 8)
+def test_dreams_trim_keeps_the_newest_sections(engine, monkeypatch):
+    seed_sections(engine, monkeypatch, 8)
 
-    engine._trim_dreams()
+    memory_deep._trim_dreams()
     text = engine.DREAMS_FILE.read_text(encoding="utf-8")
 
     assert text.startswith(HEADER)
     assert "note 8" in text
     assert "note 1" not in text
-    assert len(text.encode("utf-8")) <= engine.DREAMS_MAX_BYTES
+    assert len(text.encode("utf-8")) <= memory_deep.DREAMS_MAX_BYTES

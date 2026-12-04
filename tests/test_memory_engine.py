@@ -16,6 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from core.memory import deep as memory_deep
+from core.memory import scheduler as memory_scheduler
+
 CONVERSATION_ID = "11111111-1111-1111-1111-111111111111"
 ENTRY_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 ENTRY_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -174,7 +177,7 @@ def test_forget_keeps_the_entry_when_the_tombstone_cannot_be_written(
         raise sqlite3.OperationalError("database is locked")
         yield  # pragma: no cover - the context never opens
 
-    monkeypatch.setattr(engine, "_session", broken_session)
+    monkeypatch.setattr(memory_deep, "_session", broken_session)
 
     with pytest.raises(RuntimeError, match="memory_forget_failed"):
         engine.forget(ENTRY_A)
@@ -341,7 +344,7 @@ def prepare_scheduler(monkeypatch, engine, settings):
 
     monkeypatch.setattr(core.settings, "load_settings", lambda: settings)
     monkeypatch.setattr(
-        engine,
+        memory_scheduler,
         "_run_from_scheduler",
         lambda *_args, **_kwargs: pytest.fail(
             "the scheduler must not start a run here"
@@ -378,7 +381,7 @@ def test_catch_up_only_after_a_real_cron_match_today(
     prepare_scheduler(monkeypatch, engine, scheduler_settings(schedule=schedule))
     monday = datetime(2026, 11, 23, 3, 15)
     assert monday.weekday() == 0
-    monkeypatch.setattr(engine, "now_local", lambda: monday)
+    monkeypatch.setattr(memory_scheduler, "now_local", lambda: monday)
 
     engine.scheduler_tick()
 

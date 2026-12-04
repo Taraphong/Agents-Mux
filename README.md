@@ -275,7 +275,7 @@ The app can terminate HTTPS itself; `openssl` is the only requirement.
 | `core/` | Settings, storage, providers, tools, TLS and shared helpers | yes |
 | `services/` | Cron scheduler and the optional Discord bot | yes |
 | `routes/` | HTTP blueprints for the chat page and the pairing page | yes |
-| `memory_engine.py` | Background memory consolidation (Light/REM/Deep) | yes |
+| `core/memory/` | Background memory consolidation (Light/REM/Deep) | yes |
 | `templates/index/` | Chat page HTML, CSS, JS (chat, settings, schedule, logs, about) | yes |
 | `templates/pair/` | Pairing page HTML, CSS, JS | yes |
 | `skills/` | Skills, one folder per skill: `SKILL.md` plus optional `scripts/`, `references/` and `assets/` | yes (unless you add your own) |
