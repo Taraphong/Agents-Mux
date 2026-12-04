@@ -1729,6 +1729,113 @@
                       ดึงไฟล์เวอร์ชันใหม่จาก GitHub และรีสตาร์ตเซิร์ฟเวอร์
                     </p>
                   </div>
+                  <div class="card update-target-card">
+                    <div class="card-head">
+                      <h2 data-i18n="settings.updateTargetTitle">
+                        เวอร์ชันที่จะอัปเดต
+                      </h2>
+                    </div>
+                    <p class="hint" data-i18n="settings.updateTargetHint">
+                      เลือก Releases ล่าสุด Release ที่ระบุ หรือ Branch
+                      ที่จะดึงไฟล์จาก GitHub — การตรวจสอบและการติดตั้งด้านล่างใช้
+                      ตัวเลือกนี้
+                    </p>
+                    <div class="grid">
+                      <label class="full">
+                        <span data-i18n="settings.updateTargetLabel"
+                          >อัปเดตจาก</span
+                        ><select id="update-source">
+                          <option
+                            value="latest"
+                            selected
+                            data-i18n="settings.updateTargetLatest"
+                          >
+                            Releases ล่าสุด
+                          </option>
+                          <option
+                            value="tag"
+                            data-i18n="settings.updateTargetTag"
+                          >
+                            Release ที่ระบุ
+                          </option>
+                          <option
+                            value="branch"
+                            data-i18n="settings.updateTargetBranch"
+                          >
+                            Branch
+                          </option>
+                        </select>
+                      </label>
+                      <label
+                        class="full update-target-field"
+                        id="update-tag-field"
+                        hidden
+                      >
+                        <span data-i18n="settings.updateTagLabel"
+                          >Release (tag)</span
+                        ><input
+                          id="update-tag"
+                          type="text"
+                          list="update-tag-options"
+                          autocomplete="off"
+                          spellcheck="false"
+                          placeholder="v1.2.3"
+                        />
+                        <datalist id="update-tag-options"></datalist>
+                        <small class="hint" data-i18n="settings.updateTagHint"
+                          >เลือกจากรายการ Releases หรือพิมพ์ tag เอง
+                          (เช่น v1.2.3)</small
+                        >
+                      </label>
+                      <label
+                        class="full update-target-field"
+                        id="update-branch-field"
+                        hidden
+                      >
+                        <span data-i18n="settings.updateBranchLabel"
+                          >Branch</span
+                        ><input
+                          id="update-branch"
+                          type="text"
+                          list="update-branch-options"
+                          autocomplete="off"
+                          spellcheck="false"
+                          value="main"
+                          placeholder="main"
+                        />
+                        <datalist id="update-branch-options"></datalist>
+                        <small
+                          class="hint"
+                          data-i18n="settings.updateBranchHint"
+                          >ค่าเริ่มต้นคือ main — เลือกจากรายการหรือพิมพ์ชื่อ
+                          branch เอง</small
+                        >
+                      </label>
+                      <div class="update-metric full">
+                        <span data-i18n="settings.updateTargetListLabel"
+                          >รายการจาก GitHub</span
+                        ><strong id="update-target-list">—</strong>
+                      </div>
+                    </div>
+                    <div class="update-actions">
+                      <div class="update-action">
+                        <button
+                          class="secondary"
+                          id="update-target-refresh"
+                          type="button"
+                          data-i18n="settings.updateTargetRefresh"
+                        >
+                          โหลดรายการ Releases/Branches ใหม่
+                        </button>
+                        <small
+                          class="hint"
+                          data-i18n="settings.updateTargetRefreshHint"
+                          >เรียกดูรายการจาก GitHub อีกครั้ง — หากโหลดไม่ได้
+                          ยังพิมพ์ชื่อเองได้</small
+                        >
+                      </div>
+                    </div>
+                  </div>
                   <div
                     class="card update-banner-card"
                     id="update-banner"

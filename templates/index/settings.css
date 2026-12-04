@@ -662,6 +662,11 @@ body.light-theme .network-option small {
 }
 
 /* --- Settings → Update: one clear status banner, then the details ---- */
+/* The labels are block elements, so the browser's [hidden] rule alone does
+   not hide the tag/branch field that the selected source does not use. */
+.update-target-field[hidden] {
+  display: none;
+}
 .update-banner-card {
   display: grid;
   gap: 12px;
