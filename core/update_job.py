@@ -33,6 +33,10 @@ UPDATE_REPO = os.getenv("AI_WEB_UPDATE_REPO", "Taraphong/Agents-mux").strip()
 # The page picks one of these three sources: the latest release, one release
 # tag, or a branch. Nothing else reaches update.sh's argument list.
 UPDATE_TARGET_KINDS = {"latest", "tag", "branch"}
+# A repository may not publish any release, so the page starts from the main
+# branch instead of failing on "the latest release"; both other sources stay
+# available. This is also the fallback when a saved source is unreadable.
+UPDATE_DEFAULT_TARGET = {"source": "branch", "value": "main"}
 UPDATE_TAG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$")
 UPDATE_BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 UPDATE_JOB_LOCK = threading.Lock()
@@ -70,14 +74,17 @@ def normalize_update_target(source: Any = "latest", value: Any = "") -> dict[str
 
     Only the three fixed sources are accepted, and a tag or branch must be a
     plain name: a value that looks like another option or a path never reaches
-    update.sh's argument list.
+    update.sh's argument list. Without a source the page default applies, and
+    a branch without a name means main.
     """
-    kind = str(source or "latest").strip().lower()
+    kind = str(source or "").strip().lower() or UPDATE_DEFAULT_TARGET["source"]
     if kind not in UPDATE_TARGET_KINDS:
         raise UpdateJobError("invalid_target")
     if kind == "latest":
         return {"source": "latest", "value": ""}
     text = str(value if value is not None else "").strip()
+    if not text and kind == UPDATE_DEFAULT_TARGET["source"]:
+        text = UPDATE_DEFAULT_TARGET["value"]
     pattern = UPDATE_TAG_PATTERN if kind == "tag" else UPDATE_BRANCH_PATTERN
     if not pattern.fullmatch(text):
         raise UpdateJobError("invalid_target")
@@ -87,12 +94,12 @@ def normalize_update_target(source: Any = "latest", value: Any = "") -> dict[str
 
 
 def persisted_update_target() -> dict[str, str]:
-    """Return the source the page used last, or the latest release."""
+    """Return the source the page used last, or the page default (branch main)."""
     status = load_update_status()
     try:
         return normalize_update_target(status.get("source"), status.get("target"))
     except UpdateJobError:
-        return {"source": "latest", "value": ""}
+        return dict(UPDATE_DEFAULT_TARGET)
 
 
 def update_build_info() -> dict[str, Any]:
@@ -296,14 +303,14 @@ def start_update_job(
 
     The web route and the idle watcher share this, so a running job is never
     replaced by a second updater. ``target`` is the release or branch the page
-    chose; without it the latest release applies.
+    chose; without it the page default (branch main) applies.
     """
     if mode not in UPDATE_MODES:
         raise UpdateJobError("invalid_mode")
     if not update_script_ready():
         raise UpdateJobError("missing")
     chosen = normalize_update_target(
-        (target or {}).get("source", "latest"), (target or {}).get("value", "")
+        (target or {}).get("source"), (target or {}).get("value")
     )
     if update_job_snapshot()["running"]:
         raise UpdateJobError("busy")

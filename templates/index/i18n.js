@@ -243,7 +243,7 @@ export const I18N = {
       "ดึงไฟล์เวอร์ชันใหม่จาก GitHub และรีสตาร์ตเซิร์ฟเวอร์",
     "settings.updateTargetTitle": "เวอร์ชันที่จะอัปเดต",
     "settings.updateTargetHint":
-      "เลือก Releases ล่าสุด Release ที่ระบุ หรือ Branch ที่จะดึงไฟล์จาก GitHub — การตรวจสอบและการติดตั้งด้านล่างใช้ตัวเลือกนี้",
+      "เลือก Branch (ค่าเริ่มต้น main), Releases ล่าสุด หรือ Release ที่ระบุ ที่จะดึงไฟล์จาก GitHub — การตรวจสอบและการติดตั้งด้านล่างใช้ตัวเลือกนี้",
     "settings.updateTargetLabel": "อัปเดตจาก",
     "settings.updateTargetLatest": "Releases ล่าสุด",
     "settings.updateTargetTag": "Release ที่ระบุ",
@@ -1122,7 +1122,7 @@ export const I18N = {
       "Fetch the newest files from GitHub and restart the server",
     "settings.updateTargetTitle": "Version to install",
     "settings.updateTargetHint":
-      "Choose the latest release, a specific release, or the branch to fetch from GitHub. The check and the update below use this choice.",
+      "Choose the branch (main by default), the latest release, or a specific release to fetch from GitHub. The check and the update below use this choice.",
     "settings.updateTargetLabel": "Update from",
     "settings.updateTargetLatest": "Latest release",
     "settings.updateTargetTag": "Specific release",
