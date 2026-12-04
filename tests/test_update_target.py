@@ -178,6 +178,68 @@ def test_update_check_state_keeps_the_checked_source():
     assert state["target"] == "dev"
 
 
+def test_persisted_update_target_ignores_a_saved_latest_release(monkeypatch):
+    # The page default is the main branch: restoring a saved "latest release"
+    # would make every check fail on a repository without a release.
+    monkeypatch.setattr(
+        update_job,
+        "load_update_status",
+        lambda: {"source": "latest", "target": ""},
+    )
+    assert update_job.persisted_update_target() == {
+        "source": "branch",
+        "value": "main",
+    }
+
+
+def test_maybe_run_auto_check_ignores_a_saved_latest_release(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        update_job,
+        "update_auto_settings",
+        lambda: {"auto_check": True, "idle_minutes": 30},
+    )
+    monkeypatch.setattr(update_job, "update_idle_seconds", lambda: 31 * 60)
+    monkeypatch.setattr(
+        update_job, "update_job_snapshot", lambda: {"running": False, "job": {}}
+    )
+    monkeypatch.setattr(
+        update_job,
+        "load_update_status",
+        lambda: {"source": "latest", "target": ""},
+    )
+    monkeypatch.setattr(
+        update_job, "start_update_job", lambda *args, **kwargs: calls.append(kwargs)
+    )
+    monkeypatch.setattr(update_job, "_LAST_AUTO_CHECK", 0.0)
+    assert update_job.maybe_run_auto_check() is True
+    assert calls[0]["target"] == {"source": "branch", "value": "main"}
+
+
+def test_maybe_run_auto_check_reuses_a_saved_branch(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        update_job,
+        "update_auto_settings",
+        lambda: {"auto_check": True, "idle_minutes": 30},
+    )
+    monkeypatch.setattr(update_job, "update_idle_seconds", lambda: 31 * 60)
+    monkeypatch.setattr(
+        update_job, "update_job_snapshot", lambda: {"running": False, "job": {}}
+    )
+    monkeypatch.setattr(
+        update_job,
+        "load_update_status",
+        lambda: {"source": "branch", "target": "dev"},
+    )
+    monkeypatch.setattr(
+        update_job, "start_update_job", lambda *args, **kwargs: calls.append(kwargs)
+    )
+    monkeypatch.setattr(update_job, "_LAST_AUTO_CHECK", 0.0)
+    assert update_job.maybe_run_auto_check() is True
+    assert calls[0]["target"] == {"source": "branch", "value": "dev"}
+
+
 def test_maybe_run_auto_check_reuses_the_saved_target(monkeypatch):
     calls = []
     monkeypatch.setattr(
