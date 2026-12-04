@@ -258,6 +258,7 @@
                   id="input"
                   placeholder="ส่งข้อความถึง AI..."
                   data-i18n-placeholder="chat.placeholder"
+                  data-i18n-aria-label="chat.placeholder"
                 ></textarea>
                 <div class="chat-tools">
                   <div class="chat-tools-left">
@@ -293,6 +294,7 @@
                       class="composer-select"
                       title="โหมดการรันคำสั่ง"
                       data-i18n-title="chat.commandModeTitle"
+                      data-i18n-aria-label="chat.commandModeTitle"
                     >
                       <option value="manual" data-i18n="chat.commandAsk">
                         แมนนวล
@@ -2246,12 +2248,14 @@
                   id="schedule-name"
                   placeholder="ชื่องาน เช่น สรุปข่าวประจำวัน"
                   data-i18n-placeholder="schedule.namePlaceholder"
+                  data-i18n-aria-label="schedule.namePlaceholder"
                   required
                 />
                 <select
                   id="schedule-preset"
                   title="ตัวอย่างเวลา"
                   data-i18n-title="schedule.presetTitle"
+                  data-i18n-aria-label="schedule.presetTitle"
                 >
                   <option value="" data-i18n="schedule.presetPlaceholder">
                     เลือกตัวอย่างเวลา หรือพิมพ์เองด้านล่าง
@@ -2273,12 +2277,14 @@
                   id="schedule-expression"
                   placeholder="Cron เช่น 0 9 * * 1-5"
                   data-i18n-placeholder="schedule.expressionPlaceholder"
+                  data-i18n-aria-label="schedule.expressionPlaceholder"
                   required
                 />
                 <select
                   id="schedule-model"
                   title="โมเดลสำหรับงาน"
                   data-i18n-title="schedule.modelTitle"
+                  data-i18n-aria-label="schedule.modelTitle"
                 >
                   <option value="" data-i18n="schedule.useMainModel">
                     ใช้โมเดลหลักจาก Settings
@@ -2291,12 +2297,14 @@
                   data-i18n-placeholder="schedule.discordChannelPlaceholder"
                   title="Discord Channel ID"
                   data-i18n-title="schedule.discordChannelTitle"
+                  data-i18n-aria-label="schedule.discordChannelTitle"
                 />
                 <textarea
                   id="schedule-prompt"
                   rows="3"
                   placeholder="Prompt ที่ต้องการให้ AI ทำงาน"
                   data-i18n-placeholder="schedule.promptPlaceholder"
+                  data-i18n-aria-label="schedule.promptPlaceholder"
                   required
                 ></textarea>
                 <label class="toggle"
@@ -2581,7 +2589,11 @@
           บันทึกแล้วระบบจะลบคำตอบเดิมของคำสั่งนี้
           แล้วส่งคำสั่งที่แก้ไขไปถาม AI ใหม่อีกครั้ง
         </p>
-        <textarea id="message-modal-input" rows="5"></textarea>
+        <textarea
+          id="message-modal-input"
+          rows="5"
+          data-i18n-aria-label="message.editInputLabel"
+        ></textarea>
         <div class="modal-actions">
           <button
             class="modal-cancel"
@@ -2635,6 +2647,7 @@
           id="history-modal-input"
           placeholder="ชื่อประวัติใหม่"
           data-i18n-placeholder="history.renamePlaceholder"
+          data-i18n-aria-label="history.renamePlaceholder"
         />
         <div class="modal-actions">
           <button
