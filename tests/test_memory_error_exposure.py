@@ -119,6 +119,80 @@ def test_model_summary_failure_returns_a_category_and_logs_the_detail(
     )
 
 
+def _item():
+    return {"id": "1", "text": "candidate", "context": "", "seen": 1}
+
+
+def test_a_rate_limited_summary_is_retried_on_the_fallback_model(engine, monkeypatch):
+    calls = []
+
+    def answer(_messages, settings):
+        calls.append(settings["model"])
+        if settings["model"] == "primary":
+            raise RuntimeError("HTTP 429 rate limit")
+        return '[{"id":"1","importance":4,"theme":"weekly plan"}]', {}
+
+    monkeypatch.setattr(memory_llm, "call_provider", answer)
+
+    result, error = memory_llm._ask_model(
+        {"provider": "openai", "model": "primary", "api_keys": {"openai": "k"}},
+        memory_config.normalize_settings(
+            {"model": "primary", "fallback_model": "backup"}
+        ),
+        [_item()],
+        "en",
+    )
+
+    assert calls == ["primary", "backup"]
+    assert error == ""
+    assert result["1"]["importance"] == 4
+
+
+def test_a_failed_fallback_keeps_the_rate_limit_category(engine, monkeypatch):
+    calls = []
+
+    def explode(_messages, settings):
+        calls.append(settings["model"])
+        raise RuntimeError("HTTP 429 rate limit")
+
+    monkeypatch.setattr(memory_llm, "call_provider", explode)
+
+    result, error = memory_llm._ask_model(
+        {"provider": "openai", "model": "primary", "api_keys": {"openai": "k"}},
+        memory_config.normalize_settings(
+            {"model": "primary", "fallback_model": "backup"}
+        ),
+        [_item()],
+        "en",
+    )
+
+    assert calls == ["primary", "backup"]
+    assert result == {}
+    assert error == "rate_limit"
+
+
+def test_a_connection_failure_is_not_retried_on_the_fallback(engine, monkeypatch):
+    calls = []
+
+    def explode(_messages, settings):
+        calls.append(settings["model"])
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(memory_llm, "call_provider", explode)
+
+    _result, error = memory_llm._ask_model(
+        {"provider": "openai", "model": "primary", "api_keys": {"openai": "k"}},
+        memory_config.normalize_settings(
+            {"model": "primary", "fallback_model": "backup"}
+        ),
+        [_item()],
+        "en",
+    )
+
+    assert calls == ["primary"]
+    assert error == "connection"
+
+
 @pytest.mark.parametrize(
     ("message", "kind"),
     [("request timed out", "timeout"), ("HTTP 429 rate limit", "rate_limit")],

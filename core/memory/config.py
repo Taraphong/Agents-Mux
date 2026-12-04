@@ -151,6 +151,9 @@ def normalize_settings(raw: Any) -> dict[str, Any]:
 
     result["provider"] = str(result.get("provider") or "").strip().lower()[:40]
     result["model"] = str(result.get("model") or "").strip()[:200]
+    # The fallback keeps the same provider and endpoint; only the model changes,
+    # because a rate limit is usually a per-model daily quota.
+    result["fallback_model"] = str(result.get("fallback_model") or "").strip()[:200]
     # An endpoint just for memory lets the chat keep using a cloud provider
     # while summaries run on a local llama-server/Ollama on this machine.
     result["base_url"] = str(result.get("base_url") or "").strip()[:300]

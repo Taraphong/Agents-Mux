@@ -1630,6 +1630,21 @@
                         ></label
                       >
                       <label
+                        ><span data-i18n="memory.fallbackModelLabel"
+                          >โมเดลสำรองเมื่อสรุปไม่สำเร็จ</span
+                        ><input
+                          id="memory_fallback_model"
+                          placeholder="เช่น gemini-2.5-flash"
+                          autocomplete="off"
+                        /><small
+                          class="hint"
+                          data-i18n="memory.fallbackModelHint"
+                          >ใช้เมื่อโมเดลหลักตอบ 429 หรือโควตารายวันหมด
+                          ถ้าเว้นว่างหรือใช้ไม่ได้ งานสรุปจะถูกข้ามและ run
+                          ยังขึ้น ok</small
+                        ></label
+                      >
+                      <label
                         ><span data-i18n="memory.baseUrlLabel"
                           >Base URL เฉพาะงานสรุปความจำ</span
                         ><input
