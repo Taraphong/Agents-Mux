@@ -5826,10 +5826,12 @@ const UPDATE_TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/;
 const UPDATE_BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/;
 function selectedUpdateTarget() {
   const source = $("update-source").value;
+  if (source === "branch") {
+    const value = $("update-branch").value.trim();
+    return { source, value: value || "main" };
+  }
   if (source === "tag")
     return { source, value: $("update-tag").value.trim() };
-  if (source === "branch")
-    return { source, value: $("update-branch").value.trim() };
   return { source: "latest", value: "" };
 }
 function updateTargetValid(target = selectedUpdateTarget()) {
@@ -6038,6 +6040,18 @@ async function loadUpdateState(options = {}) {
     updateState.log = data.log || "";
     updateState.logTruncated = Boolean(data.log_truncated);
     updateState.appUpdatedAt = data.app_updated_at || "";
+    const savedSource = (data.check && data.check.source) || (data.job && data.job.source) || "";
+    const savedTarget = (data.check && data.check.target) || (data.job && data.job.target) || "";
+    if (savedSource === "tag" && savedTarget) {
+      $("update-source").value = "tag";
+      $("update-tag").value = savedTarget;
+    } else if (savedSource === "branch" && savedTarget) {
+      $("update-source").value = "branch";
+      $("update-branch").value = savedTarget;
+    } else {
+      $("update-source").value = "branch";
+      $("update-branch").value = "main";
+    }
     updateState.scriptAvailable = Boolean(data.script_available);
   } catch (error) {
     if (updateState.pending) {
