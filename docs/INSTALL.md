@@ -34,6 +34,7 @@ bash install.sh
 4. Creates `.env` from `.env.example` with mode `0600` and never overwrites an existing file.
 5. Creates the `logs/` and `history/` folders.
 6. On Termux it also links the short `startweb` command into `$PREFIX/bin`.
+7. Deletes `README.md`, `README.th.md`, `LICENSE`, and the other files in `docs/` except the installation guides (`docs/INSTALL.md`, `docs/INSTALL.th.md`) — the app never reads them — so a phone keeps the space. Run `AI_WEB_KEEP_DOCS=1 bash install.sh` to keep them all.
 
 After installation, put your API key in `.env` and start the server (see below).
 
