@@ -241,6 +241,33 @@ export const I18N = {
     "settings.group.update": "อัปเดต",
     "settings.group.updateDesc":
       "ดึงไฟล์เวอร์ชันใหม่จาก GitHub และรีสตาร์ตเซิร์ฟเวอร์",
+    "settings.updateTargetTitle": "เวอร์ชันที่จะอัปเดต",
+    "settings.updateTargetHint":
+      "เลือก Releases ล่าสุด Release ที่ระบุ หรือ Branch ที่จะดึงไฟล์จาก GitHub — การตรวจสอบและการติดตั้งด้านล่างใช้ตัวเลือกนี้",
+    "settings.updateTargetLabel": "อัปเดตจาก",
+    "settings.updateTargetLatest": "Releases ล่าสุด",
+    "settings.updateTargetTag": "Release ที่ระบุ",
+    "settings.updateTargetBranch": "Branch",
+    "settings.updateTagLabel": "Release (tag)",
+    "settings.updateTagHint":
+      "เลือกจากรายการ Releases หรือพิมพ์ tag เอง (เช่น v1.2.3)",
+    "settings.updateBranchLabel": "Branch",
+    "settings.updateBranchHint":
+      "ค่าเริ่มต้นคือ main — เลือกจากรายการหรือพิมพ์ชื่อ branch เอง",
+    "settings.updateTargetListLabel": "รายการจาก GitHub",
+    "settings.updateTargetListIdle": "ยังไม่ได้โหลดรายการ",
+    "settings.updateTargetListLoading": "กำลังโหลดรายการ...",
+    "settings.updateTargetListReady": "{releases} Releases · {branches} Branches",
+    "settings.updateTargetListFailed":
+      "โหลดรายการไม่สำเร็จ — พิมพ์ชื่อ tag หรือ branch เองได้",
+    "settings.updateTargetRefresh": "โหลดรายการ Releases/Branches ใหม่",
+    "settings.updateTargetRefreshHint":
+      "เรียกดูรายการจาก GitHub อีกครั้ง — หากโหลดไม่ได้ ยังพิมพ์ชื่อเองได้",
+    "settings.updateTargetNameLatest": "Releases ล่าสุด",
+    "settings.updateTargetNameTag": "Release {name}",
+    "settings.updateTargetNameBranch": "Branch {name}",
+    "settings.updateTargetInvalid":
+      "ชื่อ tag หรือ branch ไม่ถูกต้อง — ใช้ได้เฉพาะตัวอักษร ตัวเลข จุด ขีด และ /",
     "settings.updateBuildTitle": "เวอร์ชันที่ติดตั้ง",
     "settings.updateBuildHint":
       "เวลาที่ไฟล์แอปถูกแก้ไขล่าสุดบนเครื่องนี้ และสถานะสคริปต์ updater",
@@ -254,7 +281,8 @@ export const I18N = {
     "settings.updateLogTitle": "ผลการทำงาน",
     "settings.updateNote":
       "การอัปเดตจะดาวน์โหลดจาก GitHub แล้วรีสตาร์ตเซิร์ฟเวอร์ โดยไม่แตะ .env การตั้งค่า ประวัติ หรือใบรับรอง ระหว่างรีสตาร์ตหน้าเว็บอาจขาดการเชื่อมต่อชั่วครู่",
-    "settings.updateConfirm": "อัปเดตไฟล์แอปและรีสตาร์ตเซิร์ฟเวอร์หรือไม่?",
+    "settings.updateConfirm":
+      "อัปเดตไฟล์แอปจาก {target} และรีสตาร์ตเซิร์ฟเวอร์หรือไม่?",
     "settings.updateIdle": "ยังไม่ได้ตรวจสอบในรอบนี้",
     "settings.updateLoading": "กำลังโหลดสถานะ...",
     "settings.updateRunning": "กำลังทำงาน: {mode}",
@@ -277,10 +305,10 @@ export const I18N = {
       "กด “ตรวจสอบการอัปเดต” เพื่อดูว่ามีไฟล์ใหม่บน GitHub หรือไม่",
     "settings.updateBannerAvailableTitle": "มีอัปเดตใหม่",
     "settings.updateBannerAvailableDetail":
-      "พบ {count} ไฟล์ที่ต่างจาก GitHub — กด “ติดตั้งอัปเดต” เมื่อพร้อม",
+      "พบ {count} ไฟล์ที่ต่างจาก {target} — กด “ติดตั้งอัปเดต” เมื่อพร้อม",
     "settings.updateBannerCurrentTitle": "เป็นเวอร์ชันล่าสุดแล้ว",
     "settings.updateBannerCurrentDetail":
-      "ตรวจสอบเมื่อ {time} ไม่พบไฟล์ที่ต้องอัปเดต",
+      "ตรวจสอบ {target} เมื่อ {time} ไม่พบไฟล์ที่ต้องอัปเดต",
     "settings.updateBannerRunningTitle": "กำลังทำงาน: {mode}",
     "settings.updateBannerRunningDetail":
       "รอสักครู่ ระบบกำลังทำงานอยู่เบื้องหลัง",
@@ -1092,6 +1120,34 @@ export const I18N = {
     "settings.group.update": "Update",
     "settings.group.updateDesc":
       "Fetch the newest files from GitHub and restart the server",
+    "settings.updateTargetTitle": "Version to install",
+    "settings.updateTargetHint":
+      "Choose the latest release, a specific release, or the branch to fetch from GitHub. The check and the update below use this choice.",
+    "settings.updateTargetLabel": "Update from",
+    "settings.updateTargetLatest": "Latest release",
+    "settings.updateTargetTag": "Specific release",
+    "settings.updateTargetBranch": "Branch",
+    "settings.updateTagLabel": "Release (tag)",
+    "settings.updateTagHint":
+      "Pick a release from the list or type a tag yourself (for example v1.2.3)",
+    "settings.updateBranchLabel": "Branch",
+    "settings.updateBranchHint":
+      "The default is main — pick a branch from the list or type its name",
+    "settings.updateTargetListLabel": "List from GitHub",
+    "settings.updateTargetListIdle": "Not loaded yet",
+    "settings.updateTargetListLoading": "Loading the list...",
+    "settings.updateTargetListReady":
+      "{releases} release(s) · {branches} branch(es)",
+    "settings.updateTargetListFailed":
+      "Could not load the list — you can type a tag or branch yourself",
+    "settings.updateTargetRefresh": "Reload the releases and branches",
+    "settings.updateTargetRefreshHint":
+      "Fetch the list from GitHub again — typing a name still works when it cannot load",
+    "settings.updateTargetNameLatest": "the latest release",
+    "settings.updateTargetNameTag": "release {name}",
+    "settings.updateTargetNameBranch": "branch {name}",
+    "settings.updateTargetInvalid":
+      "That tag or branch is not valid — use letters, numbers, dots, dashes and / only",
     "settings.updateBuildTitle": "Installed build",
     "settings.updateBuildHint":
       "When the app files were last changed on this machine, and whether the updater is available",
@@ -1106,7 +1162,7 @@ export const I18N = {
     "settings.updateNote":
       "Updating downloads from GitHub and restarts the server without touching .env, settings, history or certificates. The page may disconnect briefly during the restart.",
     "settings.updateConfirm":
-      "Update the app files and restart the server now?",
+      "Update the app files from {target} and restart the server now?",
     "settings.updateIdle": "Not checked yet",
     "settings.updateLoading": "Loading status...",
     "settings.updateRunning": "Running: {mode}",
@@ -1129,10 +1185,10 @@ export const I18N = {
       'Press "Check for updates" to see whether GitHub has newer files',
     "settings.updateBannerAvailableTitle": "An update is available",
     "settings.updateBannerAvailableDetail":
-      '{count} file(s) differ from GitHub — press "Update now" when ready',
+      '{count} file(s) differ from {target} — press "Update now" when ready',
     "settings.updateBannerCurrentTitle": "You are on the latest version",
     "settings.updateBannerCurrentDetail":
-      "Checked {time}; no files need updating",
+      "Checked {target} at {time}; no files need updating",
     "settings.updateBannerRunningTitle": "Running: {mode}",
     "settings.updateBannerRunningDetail":
       "This works in the background; wait a moment",

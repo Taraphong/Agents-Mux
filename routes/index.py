@@ -127,6 +127,8 @@ from core.tools import (
 )
 from core.update_job import (
     UpdateJobError,
+    normalize_update_target,
+    persisted_update_target,
     start_update_job,
     update_auto_state,
     update_build_info,
@@ -135,6 +137,7 @@ from core.update_job import (
     update_log_tail,
     update_script_ready,
 )
+from core.update_sources import update_sources
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -2029,6 +2032,9 @@ def update_state():
                 **update_build_info(),
                 "script_available": update_script_ready(),
                 **snapshot,
+                # The source the page used last, so a reload keeps showing the
+                # release or branch it selected instead of resetting to latest.
+                "target": persisted_update_target(),
                 "check": update_check_state(snapshot, log_tail),
                 "auto": update_auto_state(),
                 "log": log_tail,
@@ -2038,18 +2044,26 @@ def update_state():
     )
 
 
+@index_bp.get("/api/update/sources")
+def update_sources_list():
+    """List the releases and branches the update panel can install."""
+    return no_store(jsonify(update_sources(refresh=request.args.get("refresh") == "1")))
+
+
 @index_bp.post("/api/update/run")
 def update_run():
     """Run update.sh for a dry-run check or a real update, detached from Flask."""
     body = request.get_json(silent=True) or {}
     mode = str(body.get("mode") or "apply").strip().lower()
     try:
-        new_process = start_update_job(mode)
+        target = normalize_update_target(body.get("source"), body.get("value"))
+        new_process = start_update_job(mode, target=target)
     except UpdateJobError as exc:
         # "busy" covers a job that is still running after a server restart, so
         # the same updater is never replaced by a second one.
         key, status = {
             "invalid_mode": ("update_mode_invalid", 400),
+            "invalid_target": ("update_target_invalid", 400),
             "missing": ("update_script_missing", 400),
             "busy": ("update_busy", 409),
         }.get(exc.kind, ("update_start_failed", 500))
@@ -2057,7 +2071,11 @@ def update_run():
             {"ok": False, "error": status_message(request_language(), key)}
         ), status
     log_event(
-        "system.update_started", "Started a system update from the web page", mode=mode
+        "system.update_started",
+        "Started a system update from the web page",
+        mode=mode,
+        source=target["source"],
+        target=target["value"],
     )
     return jsonify({"ok": True, "mode": mode, "pid": new_process.pid}), 202
 

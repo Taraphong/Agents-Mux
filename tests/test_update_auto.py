@@ -160,10 +160,17 @@ def test_maybe_run_auto_check_starts_once_then_cools_down(monkeypatch):
     monkeypatch.setattr(
         update_job, "update_job_snapshot", lambda: {"running": False, "job": {}}
     )
+    # The idle check reuses the source the page used last; the machine's own
+    # status file must not decide that in a test.
+    monkeypatch.setattr(
+        update_job,
+        "persisted_update_target",
+        lambda: {"source": "latest", "value": ""},
+    )
     monkeypatch.setattr(
         update_job,
         "start_update_job",
-        lambda mode, trigger="web": calls.append((mode, trigger)),
+        lambda mode, trigger="web", **_kwargs: calls.append((mode, trigger)),
     )
     monkeypatch.setattr(update_job, "_LAST_AUTO_CHECK", 0.0)
     assert update_job.maybe_run_auto_check() is True
