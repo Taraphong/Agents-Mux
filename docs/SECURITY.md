@@ -6,7 +6,7 @@ Thai: **[SECURITY.th.md](SECURITY.th.md)**
 
 ## Supported versions
 
-This project does not publish versioned releases. Only the **latest commit on the `main` branch** is supported. Security fixes are made on `main`; older commits and forks are not maintained.
+Normal installations update from the **latest published GitHub Release**. Release tags are checked by CI before publication. Security fixes are made on `main` and included in a tagged release; older tags and forks are not maintained.
 
 ## Reporting a vulnerability
 
