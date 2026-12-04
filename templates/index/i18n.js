@@ -44,6 +44,7 @@ export const I18N = {
     "message.copyAnswer": "คัดลอกคำตอบ",
     "message.editPrompt": "แก้ไขคำสั่ง",
     "message.editTitle": "แก้ไขคำสั่ง",
+    "message.editInputLabel": "ข้อความที่ต้องการแก้ไข",
     "message.editHint":
       "บันทึกแล้วระบบจะลบคำตอบเดิมของคำสั่งนี้ แล้วส่งคำสั่งที่แก้ไขไปถาม AI ใหม่อีกครั้ง",
     "message.editSave": "บันทึกและส่งใหม่",
@@ -685,6 +686,7 @@ export const I18N = {
       "ยังไม่มีคีย์ของ {provider} — ถ้าเว้นว่าง สถานะจะยังไม่พร้อมใช้งาน",
     "notice.settingsSaved": "บันทึกการตั้งค่าแล้ว",
     "notice.settingsSaveFailed": "บันทึกไม่สำเร็จ",
+    "notice.errorTitle": "เกิดข้อผิดพลาด",
     "notice.testing": "กำลังทดสอบ...",
     "notice.testSuccess": "เชื่อมต่อสำเร็จ: {answer}",
     "notice.testFailed": "เชื่อมต่อไม่สำเร็จ: {error}",
@@ -887,6 +889,7 @@ export const I18N = {
     "message.copyAnswer": "Copy answer",
     "message.editPrompt": "Edit prompt",
     "message.editTitle": "Edit prompt",
+    "message.editInputLabel": "Message to edit",
     "message.editHint":
       "Saving removes this prompt's old answer and sends the edited prompt to the AI again",
     "message.editSave": "Save and resend",
@@ -1531,6 +1534,7 @@ export const I18N = {
       "No {provider} key yet — leaving it blank keeps the app not ready",
     "notice.settingsSaved": "Settings saved",
     "notice.settingsSaveFailed": "Could not save",
+    "notice.errorTitle": "Something went wrong",
     "notice.testing": "Testing...",
     "notice.testSuccess": "Connection successful: {answer}",
     "notice.testFailed": "Connection failed: {error}",

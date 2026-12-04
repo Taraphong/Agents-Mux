@@ -13,6 +13,8 @@ from collections import deque
 from datetime import datetime, timedelta
 from typing import Any
 
+from flask import g, has_request_context
+
 from core.config import LOG_FILE
 from core.env import env_int
 from core.redaction import redact_secrets
@@ -99,6 +101,10 @@ def load_persisted_logs() -> None:
 
 def log_event(event: str, message: str, **details: Any) -> None:
     """Append a UI-readable diagnostic record without storing secrets."""
+    if has_request_context():
+        request_id = getattr(g, "request_id", None)
+        if request_id:
+            details.setdefault("request_id", request_id)
     if (
         LOG_RETENTION_DAYS > 0
         and time.monotonic() - _last_prune_at >= LOG_PRUNE_INTERVAL_SECONDS
