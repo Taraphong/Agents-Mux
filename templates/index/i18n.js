@@ -266,8 +266,6 @@ export const I18N = {
     "settings.updateTargetNameLatest": "Releases ล่าสุด",
     "settings.updateTargetNameTag": "Release {name}",
     "settings.updateTargetNameBranch": "Branch {name}",
-    "settings.updateTargetInvalid":
-      "ชื่อ tag หรือ branch ไม่ถูกต้อง — ใช้ได้เฉพาะตัวอักษร ตัวเลข จุด ขีด และ /",
     "settings.updateBuildTitle": "เวอร์ชันที่ติดตั้ง",
     "settings.updateBuildHint":
       "เวลาที่ไฟล์แอปถูกแก้ไขล่าสุดบนเครื่องนี้ และสถานะสคริปต์ updater",
@@ -1146,8 +1144,6 @@ export const I18N = {
     "settings.updateTargetNameLatest": "the latest release",
     "settings.updateTargetNameTag": "release {name}",
     "settings.updateTargetNameBranch": "branch {name}",
-    "settings.updateTargetInvalid":
-      "That tag or branch is not valid — use letters, numbers, dots, dashes and / only",
     "settings.updateBuildTitle": "Installed build",
     "settings.updateBuildHint":
       "When the app files were last changed on this machine, and whether the updater is available",

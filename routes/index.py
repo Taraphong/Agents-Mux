@@ -128,7 +128,6 @@ from core.tools import (
 from core.update_job import (
     UpdateJobError,
     normalize_update_target,
-    persisted_update_target,
     start_update_job,
     update_auto_state,
     update_build_info,
@@ -2032,9 +2031,6 @@ def update_state():
                 **update_build_info(),
                 "script_available": update_script_ready(),
                 **snapshot,
-                # The source the page used last, so a reload keeps showing the
-                # release or branch it selected instead of resetting to latest.
-                "target": persisted_update_target(),
                 "check": update_check_state(snapshot, log_tail),
                 "auto": update_auto_state(),
                 "log": log_tail,

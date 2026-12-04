@@ -226,7 +226,7 @@ The **Logs** page shows recent system events and agent/tool activity: provider c
 
 ## Update and server control
 
-- **Update** shows the installed build and the last run, and can do a dry run (`update.sh --dry-run --no-restart`) or a real update. The **Version to install** selector chooses a branch (`main` by default), a specific release tag, or the latest release; both the check and the update use it, and either name can be typed by hand when the GitHub list cannot be loaded. It runs `update.sh` with `--tag` or `--branch`, which replaces app files only and never touches `.env`, settings, auth state, certificates, history, logs, schedules, or `.venv`.
+- **Update** shows the installed build and the last run, and can do a dry run (`update.sh --dry-run --no-restart`) or a real update. The **Version to install** selector chooses a branch (`main` by default), a specific release tag, or the latest release; both the check and the update use it, and either name can be typed by hand when the GitHub list cannot be loaded. An idle automatic check uses the saved tag or branch, and branch `main` when the saved source is the latest release or nothing was saved. It runs `update.sh` with `--tag` or `--branch`, which replaces app files only and never touches `.env`, settings, auth state, certificates, history, logs, schedules, or `.venv`.
 - **Server** sends start, stop, or restart to `start_web.sh`, which is the same script the CLI uses. A restart from the page waits two seconds so the response reaches the browser first.
 
 ## Discord bot

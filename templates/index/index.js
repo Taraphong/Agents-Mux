@@ -1790,7 +1790,7 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // and the releases/branches list when it is old enough to fetch again.
     if (button.dataset.settingsSection === "update") {
       loadUpdateState({ quiet: true });
-      loadUpdateSourcesIfStale();
+      loadUpdateSources();
     }
     // The model panel reads the provider list, so it loads when opened.
     if (button.dataset.settingsSection === "models") {
@@ -5800,8 +5800,6 @@ const updateState = {
   sources: {
     loading: false,
     loaded: false,
-    repo: "",
-    defaultBranch: "main",
     releases: [],
     branches: [],
     error: "",
@@ -5852,20 +5850,12 @@ function updateTargetValid(target = selectedUpdateTarget()) {
     );
   return target.source === "latest";
 }
-function updateTargetLabel(source, value) {
-  if (source === "tag")
-    return t("settings.updateTargetNameTag", { name: value || "?" });
-  if (source === "branch")
-    return t("settings.updateTargetNameBranch", { name: value || "main" });
-  return t("settings.updateTargetNameLatest");
-}
 // A check records the source it compared against, so the banner describes
-// that run and not a source the user selected afterwards.
-function updateCheckedTarget() {
-  const check = updateState.check || {};
-  if (check.source) return updateTargetLabel(check.source, check.target || "");
-  const target = selectedUpdateTarget();
-  return updateTargetLabel(target.source, target.value);
+// that run; an empty source falls back to the page default, branch main.
+function updateTargetLabel(source, value) {
+  if (source === "tag") return t("settings.updateTargetNameTag", { name: value });
+  if (source === "latest") return t("settings.updateTargetNameLatest");
+  return t("settings.updateTargetNameBranch", { name: value || "main" });
 }
 function updateMinutes(value) {
   const minutes = Math.round(Number(value));
@@ -5875,6 +5865,7 @@ function updateBannerState(state, title, detail = "") {
   return { state, title, detail };
 }
 function updateBanner() {
+  const check = updateState.check;
   if (updateState.restarting)
     return updateBannerState(
       "running",
@@ -5913,16 +5904,16 @@ function updateBanner() {
       t("settings.updateBannerAvailableTitle"),
       t("settings.updateBannerAvailableDetail", {
         count: updateChangedCount(),
-        target: updateCheckedTarget(),
+        target: updateTargetLabel(check.source, check.target),
       }),
     );
-  if (updateState.check.available === false)
+  if (check.available === false)
     return updateBannerState(
       "current",
       t("settings.updateBannerCurrentTitle"),
       t("settings.updateBannerCurrentDetail", {
-        time: updateState.check.finished_at,
-        target: updateCheckedTarget(),
+        time: check.finished_at,
+        target: updateTargetLabel(check.source, check.target),
       }),
     );
   if (updateJobFinished())
@@ -6035,21 +6026,6 @@ function notifyUpdateAvailable() {
     t("settings.updateAvailableNotice", { count: updateChangedCount() }),
   );
 }
-function applySavedUpdateTarget(saved) {
-  if (!$("update-source") || !saved || typeof saved !== "object") return;
-  const source = String(saved.source || "");
-  if (!["latest", "tag", "branch"].includes(source)) return;
-  // The page default is the main branch: a saved "latest release" from an
-  // older build (or a repository without a release) must not bring back the
-  // failing default on reload.
-  if (source === "latest") return;
-  $("update-source").value = source;
-  if (source === "tag" && typeof saved.value === "string")
-    $("update-tag").value = saved.value;
-  if (source === "branch" && typeof saved.value === "string" && saved.value)
-    $("update-branch").value = saved.value;
-  renderUpdateTargetFields();
-}
 function renderUpdateTargetFields() {
   if (!$("update-source")) return;
   const source = $("update-source").value;
@@ -6076,35 +6052,22 @@ function renderUpdateTargetList() {
 function fillUpdateDatalist(id, values) {
   const list = $(id);
   if (!list) return;
-  // Tag and branch names are data from GitHub, so they become option elements
-  // rather than markup.
-  const seen = new Set();
-  const options = [];
-  values.forEach((value) => {
-    if (typeof value !== "string" || !value || seen.has(value)) return;
-    seen.add(value);
-    const option = document.createElement("option");
-    option.value = value;
-    options.push(option);
-  });
-  list.replaceChildren(...options);
+  // Tag and branch names are data from GitHub, so they become option
+  // elements rather than markup.
+  list.replaceChildren(
+    ...values
+      .filter((value) => typeof value === "string" && value)
+      .map((value) => new Option(value)),
+  );
 }
 function renderUpdateTargetOptions() {
-  const sources = updateState.sources;
-  fillUpdateDatalist(
-    "update-tag-options",
-    sources.releases.map((release) => release && release.tag),
-  );
-  fillUpdateDatalist("update-branch-options", sources.branches);
-  if (!$("update-branch").value.trim())
-    $("update-branch").value = sources.defaultBranch || "main";
+  fillUpdateDatalist("update-tag-options", updateState.sources.releases);
+  fillUpdateDatalist("update-branch-options", updateState.sources.branches);
 }
-// The list costs a few GitHub requests, so it is cached and only fetched
-// when the panel opens after the last list got old.
-const UPDATE_SOURCES_TTL_MS = 10 * 60 * 1000;
-let updateSourcesLoadedAt = 0;
+// The server caches the list too, so one call per panel visit is enough.
 async function loadUpdateSources(options = {}) {
   if (updateState.sources.loading) return;
+  if (!options.refresh && updateState.sources.loaded) return;
   updateState.sources.loading = true;
   renderUpdateTargetList();
   try {
@@ -6117,16 +6080,12 @@ async function loadUpdateSources(options = {}) {
     updateState.sources.error = data.ok
       ? ""
       : t("settings.updateTargetListFailed");
-    updateState.sources.repo = data.repo || "";
-    updateState.sources.defaultBranch = data.default_branch || "main";
     updateState.sources.releases = Array.isArray(data.releases)
       ? data.releases
       : [];
     updateState.sources.branches = Array.isArray(data.branches)
       ? data.branches
       : [];
-    // A failed lookup is retried the next time the panel opens.
-    if (data.ok) updateSourcesLoadedAt = Date.now();
     renderUpdateTargetOptions();
   } catch (error) {
     updateState.sources.loaded = false;
@@ -6137,16 +6096,7 @@ async function loadUpdateSources(options = {}) {
     renderUpdateTargetList();
   }
 }
-function loadUpdateSourcesIfStale(options = {}) {
-  if (
-    !options.refresh &&
-    Date.now() - updateSourcesLoadedAt < UPDATE_SOURCES_TTL_MS
-  )
-    return;
-  loadUpdateSources(options);
-}
 async function loadUpdateState(options = {}) {
-  const firstLoad = !updateState.loaded;
   try {
     const response = await fetch("/api/update");
     if (!response.ok) throw new Error(t("settings.updateLoadFailed"));
@@ -6162,9 +6112,6 @@ async function loadUpdateState(options = {}) {
     updateState.logTruncated = Boolean(data.log_truncated);
     updateState.appUpdatedAt = data.app_updated_at || "";
     updateState.scriptAvailable = Boolean(data.script_available);
-    // Only the first load restores the saved choice: a poll must never
-    // overwrite a source the user is picking right now.
-    if (firstLoad) applySavedUpdateTarget(data.target);
   } catch (error) {
     if (updateState.pending) {
       // The updater restarts the server, so a failed request is expected here.
@@ -6222,10 +6169,6 @@ function pollUpdateState(attempt = 0) {
 }
 async function startUpdate(mode) {
   const target = selectedUpdateTarget();
-  if (!updateTargetValid(target)) {
-    showNotice(t("settings.updateTargetInvalid"), true);
-    return;
-  }
   if (
     mode === "apply" &&
     !(await confirmDialog({
@@ -6271,11 +6214,10 @@ async function startUpdate(mode) {
   }
 }
 $("update-source").addEventListener("change", () => {
-  renderUpdateTargetFields();
+  // renderUpdatePanel shows the field for the selected source.
   renderUpdatePanel();
-  // The list costs one GitHub request, so it is only fetched when the user
-  // asks for a tag or branch and the last list is old.
-  if ($("update-source").value !== "latest") loadUpdateSourcesIfStale();
+  // The list is only needed for a tag or branch, so it is fetched then.
+  if ($("update-source").value !== "latest") loadUpdateSources();
 });
 ["update-tag", "update-branch"].forEach((id) =>
   $(id).addEventListener("input", () => renderUpdatePanel()),
