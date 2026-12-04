@@ -27,9 +27,6 @@ UPDATE_SCRIPT = PROJECT_ROOT / "update.sh"
 UPDATE_LOG_FILE = Path(os.getenv("AI_WEB_UPDATE_LOG_FILE", "logs/update.log"))
 UPDATE_LOG_TAIL_LINES = 160
 UPDATE_MODES = {"check", "apply"}
-# The repository update.sh downloads from, listed on the page so it can offer
-# real release tags and branches.
-UPDATE_REPO = os.getenv("AI_WEB_UPDATE_REPO", "Taraphong/Agents-mux").strip()
 # The page picks one of these three sources: the latest release, one release
 # tag, or a branch. Nothing else reaches update.sh's argument list.
 UPDATE_TARGET_KINDS = {"latest", "tag", "branch"}

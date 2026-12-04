@@ -1,7 +1,7 @@
 """Choosing the release or branch the updater installs.
 
 The page sends one of three sources and a validated name; update.sh receives
-it as --tag or --branch, and the GitHub list only feeds the page.
+it as --tag or --branch.
 """
 
 import threading
@@ -9,7 +9,6 @@ import threading
 import pytest
 
 import core.update_job as update_job
-import core.update_sources as update_sources_module
 
 
 @pytest.fixture(autouse=True)
@@ -58,11 +57,6 @@ def _prepare_start(monkeypatch, tmp_path):
         )(),
     )
     return started, status
-
-
-def _clear_sources_cache():
-    update_sources_module._SOURCES_CACHE.clear()
-    update_sources_module._SOURCES_FETCHED_AT = 0.0
 
 
 def test_normalize_update_target_accepts_the_three_sources():
@@ -258,86 +252,3 @@ def test_maybe_run_auto_check_reuses_the_saved_target(monkeypatch):
     monkeypatch.setattr(update_job, "_LAST_AUTO_CHECK", 0.0)
     assert update_job.maybe_run_auto_check() is True
     assert calls[0]["target"] == {"source": "branch", "value": "dev"}
-
-
-def test_update_sources_lists_releases_and_branches(monkeypatch):
-    calls = []
-
-    def fake_get(path):
-        calls.append(path)
-        if path.startswith("/releases"):
-            return [
-                {"tag_name": "v2.0.0", "name": "v2", "prerelease": False},
-                {"tag_name": "v1.0.0"},
-                {"tag_name": "v1.0.0"},
-                {"tag_name": ""},
-            ]
-        return [{"name": "dev"}, {"name": "main"}, {"name": "main"}]
-
-    monkeypatch.setattr(update_sources_module, "_github_get", fake_get)
-    _clear_sources_cache()
-    data = update_sources_module.update_sources(refresh=True)
-    _clear_sources_cache()
-    assert data["ok"] is True
-    # Only the tag and branch names are read, without duplicates.
-    assert data["releases"] == ["v2.0.0", "v1.0.0"]
-    # The page defaults to this branch, so it leads the list.
-    assert data["branches"] == ["main", "dev"]
-    # Main is already listed, so it is not requested again.
-    assert "/branches/main" not in calls
-
-
-def test_update_sources_offers_the_default_branch_outside_the_page(monkeypatch):
-    calls = []
-
-    def fake_get(path):
-        calls.append(path)
-        if path.startswith("/releases"):
-            return []
-        if path == "/branches/main":
-            return {"name": "main"}
-        return [{"name": "dev"}, {"name": "feature"}]
-
-    monkeypatch.setattr(update_sources_module, "_github_get", fake_get)
-    _clear_sources_cache()
-    data = update_sources_module.update_sources(refresh=True)
-    _clear_sources_cache()
-    # A repository with more than one page of branches still offers the
-    # default branch the page starts from.
-    assert data["branches"] == ["main", "dev", "feature"]
-    assert "/branches/main" in calls
-
-
-def test_update_sources_keeps_the_last_list_after_a_failure(monkeypatch):
-    def ok_get(path):
-        if path.startswith("/releases"):
-            return [{"tag_name": "v1.0.0"}]
-        return [{"name": "main"}]
-
-    monkeypatch.setattr(update_sources_module, "_github_get", ok_get)
-    monkeypatch.setattr(update_sources_module, "log_event", lambda *_a, **_k: None)
-    _clear_sources_cache()
-    update_sources_module.update_sources(refresh=True)
-
-    def failing_get(_path):
-        raise RuntimeError("offline")
-
-    monkeypatch.setattr(update_sources_module, "_github_get", failing_get)
-    data = update_sources_module.update_sources(refresh=True)
-    _clear_sources_cache()
-    assert data["ok"] is False
-    assert data["releases"] == ["v1.0.0"]
-    assert data["branches"] == ["main"]
-
-
-def test_update_sources_reports_a_failed_lookup(monkeypatch):
-    def failing_get(_path):
-        raise RuntimeError("offline")
-
-    monkeypatch.setattr(update_sources_module, "_github_get", failing_get)
-    _clear_sources_cache()
-    data = update_sources_module.update_sources(refresh=True)
-    _clear_sources_cache()
-    assert data["ok"] is False
-    assert data["releases"] == []
-    assert data["branches"] == []

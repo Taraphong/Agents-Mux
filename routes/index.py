@@ -136,7 +136,6 @@ from core.update_job import (
     update_log_tail,
     update_script_ready,
 )
-from core.update_sources import update_sources
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -2038,12 +2037,6 @@ def update_state():
             }
         )
     )
-
-
-@index_bp.get("/api/update/sources")
-def update_sources_list():
-    """List the releases and branches the update panel can install."""
-    return no_store(jsonify(update_sources(refresh=request.args.get("refresh") == "1")))
 
 
 @index_bp.post("/api/update/run")
