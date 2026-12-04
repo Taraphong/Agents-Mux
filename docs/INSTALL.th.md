@@ -286,17 +286,20 @@ cd ~/ai-web
 ./update.sh
 ```
 
-`update.sh` ดาวน์โหลดไฟล์แอปล่าสุดจาก GitHub (branch `main` เป็นค่าเริ่มต้น) ติดตั้ง dependencies เฉพาะเมื่อ `requirements.txt` เปลี่ยน รีสตาร์ตเซิร์ฟเวอร์ และตรวจว่าเซิร์ฟเวอร์ตอบกลับ ไม่แตะ `.env`, `.app-settings.json`, `.app-auth.json`, `certs/`, `history/`, `logs/`, `scheduled-jobs.json` หรือ `.venv`
+`update.sh` ดาวน์โหลดไฟล์แอปจาก GitHub Release ล่าสุดเป็นค่าเริ่มต้น ติดตั้ง dependencies เฉพาะเมื่อ `requirements.txt` เปลี่ยน รีสตาร์ตเซิร์ฟเวอร์ และตรวจว่าเซิร์ฟเวอร์ตอบกลับ ใช้ release tag สำหรับการอัปเดตปกติ ส่วนการดาวน์โหลด branch หรือ `rsync` ใช้เฉพาะระหว่างพัฒนา สคริปต์ไม่แตะ `.env`, `.app-settings.json`, `.app-auth.json`, `certs/`, `history/`, `logs/`, `scheduled-jobs.json` หรือ `.venv`
 
 ตัวเลือก:
 
 ```bash
-./update.sh --branch dev     # ใช้ branch อื่น
+./update.sh --tag v1.2.3     # ติดตั้ง release ที่ระบุ
+./update.sh --branch dev     # ใช้ branch ระหว่างพัฒนาเท่านั้น
 ./update.sh --repo owner/repo
 ./update.sh --dry-run        # แสดงสิ่งที่จะเปลี่ยน โดยไม่เขียนไฟล์
 ./update.sh --no-restart     # คัดลอกไฟล์เท่านั้น ไม่รีสตาร์ตหรือตรวจสถานะ
 ./update.sh --help
 ```
+
+การเผยแพร่ release ให้ merge งานที่ผ่านการ review เข้า `main` แล้วสร้างและ push annotated version tag (เช่น `git tag -a v1.2.3 -m "Release v1.2.3"` และ `git push origin v1.2.3`) CI จะรันชุดตรวจทั้งหมดและสร้าง GitHub Release เมื่อผ่านเท่านั้น อุปกรณ์จะอัปเดตจาก release ล่าสุดด้วย `./update.sh`
 
 สั่งอัปเดตจาก **Settings → อัปเดต** ได้เช่นกัน ซึ่งมีการตรวจแบบ dry run และแสดง log ของการอัปเดต
 

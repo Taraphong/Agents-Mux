@@ -1,7 +1,9 @@
+/** @param {string|null|undefined} title */
 export function normalizeConversationTitle(title) {
   return (String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) || null);
 }
 
+/** @param {Record<string, any>} [message] @returns {Record<string, any>} */
 export function historyMessagePayload(message = {}) {
   let payload = message;
   if (payload?.attachment?.data) {
@@ -14,10 +16,18 @@ export function historyMessagePayload(message = {}) {
 }
 
 /** Build title operations with page state supplied by the entry module. */
+/**
+ * @param {{fetcher: (url: string, options: RequestInit) => Promise<Response>,
+ *   model: () => string, language: () => string,
+ *   conversationId: () => string|null, conversationTitle: () => string|null,
+ *   setConversationTitle: (title: string) => void,
+ *   loadHistoryList: () => Promise<unknown>}} dependencies
+ */
 export function createHistoryTitleActions({
   fetcher, model, language, conversationId, conversationTitle,
   setConversationTitle, loadHistoryList,
 }) {
+  /** @param {string} question @returns {Promise<string|null>} */
   async function requestGeneratedTitle(question) {
     try {
       const response = await fetcher("/api/history/title", {
@@ -29,6 +39,7 @@ export function createHistoryTitleActions({
       return typeof data.title === "string" && data.title.trim() ? data.title.trim() : null;
     } catch (error) { return null; }
   }
+  /** @param {Promise<string|null>} promise @param {string} id @param {string|null} fallbackTitle */
   async function applyGeneratedTitle(promise, id, fallbackTitle) {
     const generated = await promise;
     if (!generated || conversationId() !== id || conversationTitle() !== normalizeConversationTitle(fallbackTitle)) return;
@@ -43,6 +54,7 @@ export function createHistoryTitleActions({
     setConversationTitle(generated);
     await loadHistoryList();
   }
+  /** @param {string|null} id @param {string} prompt @param {string|null} previousTitle */
   function refreshTitleAfterPromptEdit(id, prompt, previousTitle) {
     if (!id || !prompt) return null;
     const title = requestGeneratedTitle(prompt).then((generated) => generated || prompt);
