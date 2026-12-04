@@ -196,3 +196,59 @@ def test_maybe_run_auto_check_skips_a_running_job(monkeypatch):
     )
     assert update_job.maybe_run_auto_check() is False
     assert calls == []
+
+
+def test_update_job_snapshot_ignores_a_record_without_a_source(tmp_path, monkeypatch):
+    # A record from before the page could choose a source has no source field;
+    # its log verdict is the release lookup that used to fail, not a result of
+    # a check this build can show.
+    log = tmp_path / "update.log"
+    log.write_text(
+        "curl: (22) The requested URL returned error: 404\n"
+        "❌ Could not find the latest published release\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(update_job, "UPDATE_LOG_FILE", log)
+    monkeypatch.setattr(
+        update_job,
+        "load_update_status",
+        lambda: {
+            "mode": "check",
+            "started_at": "2026-12-04 21:24:03",
+            "pid": 13413,
+            "trigger": "auto",
+            "auto_checked_at": "2026-12-04 21:24:03",
+        },
+    )
+    monkeypatch.setattr(update_job, "process_is_alive", lambda _pid: False)
+    update_job.UPDATE_JOB.clear()
+    snapshot = update_job.update_job_snapshot()
+    assert snapshot["running"] is False
+    assert snapshot["job"]["ok"] is None
+    assert snapshot["job"]["finished_at"] == ""
+    # The old log stays for the Output panel.
+    assert log.exists()
+
+
+def test_update_job_snapshot_keeps_a_sourced_failure(tmp_path, monkeypatch):
+    log = tmp_path / "update.log"
+    log.write_text("❌ Download failed: https://example.invalid\n", encoding="utf-8")
+    monkeypatch.setattr(update_job, "UPDATE_LOG_FILE", log)
+    monkeypatch.setattr(
+        update_job,
+        "load_update_status",
+        lambda: {
+            "mode": "check",
+            "pid": 42,
+            "source": "branch",
+            "target": "main",
+            "trigger": "web",
+        },
+    )
+    monkeypatch.setattr(update_job, "process_is_alive", lambda _pid: False)
+    update_job.UPDATE_JOB.clear()
+    snapshot = update_job.update_job_snapshot()
+    assert snapshot["running"] is False
+    assert snapshot["job"]["ok"] is False
+    assert snapshot["job"]["finished_at"]
+    assert snapshot["job"]["source"] == "branch"

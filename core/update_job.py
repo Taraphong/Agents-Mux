@@ -253,8 +253,13 @@ def update_job_snapshot() -> dict[str, Any]:
     persisted = load_update_status()
     if not persisted:
         return {"running": False, "job": _job_fields({})}
-    # The updater runs in its own session, so it outlives the restart we just did.
+    # The updater runs in its own session, so it outlives the restart we did.
     running = process_is_alive(persisted.get("pid"))
+    # A record written before the page could choose a source has no source
+    # field, and its log verdict belongs to the release lookup that used to
+    # fail. Report no result for it, and leave the log for the Output panel.
+    if not running and not persisted.get("source"):
+        return {"running": False, "job": _job_fields({})}
     job = _job_fields(persisted)
     if not running:
         tail, _ = update_log_tail()
