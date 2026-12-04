@@ -149,7 +149,7 @@ The Settings view is grouped into cards:
 - **Response** — response language (`auto`, Thai, English), response style, markdown, clarifying questions, temperature, top-p, max tokens, streaming, thinking level, and the fallback model.
 - **Integrations** — machine access and the Discord bot (token, prefix, allowlists).
 - **Security** — Pairing Keys and connected devices, with per-device revoke and sign-out.
-- **Update** — installed build, the release or branch to install (latest release by default, a specific release, or a branch such as `main`), a dry-run check, a real update, and the update log.
+- **Update** — installed build, the release or branch to install (branch `main` by default, a specific release, or the latest release), a dry-run check, a real update, and the update log.
 - **Server** — start, stop, and restart through `start_web.sh`, plus PID and uptime.
 - **Web and HTTPS** — HTTP/HTTPS mode, certificate state, and the restart notice with the new address.
 
@@ -226,7 +226,7 @@ The **Logs** page shows recent system events and agent/tool activity: provider c
 
 ## Update and server control
 
-- **Update** shows the installed build and the last run, and can do a dry run (`update.sh --dry-run --no-restart`) or a real update. The **Version to install** selector chooses the latest release, a specific release tag, or a branch (`main` by default); both the check and the update use it, and either name can be typed by hand when the GitHub list cannot be loaded. It runs `update.sh` with `--tag` or `--branch`, which replaces app files only and never touches `.env`, settings, auth state, certificates, history, logs, schedules, or `.venv`.
+- **Update** shows the installed build and the last run, and can do a dry run (`update.sh --dry-run --no-restart`) or a real update. The **Version to install** selector chooses a branch (`main` by default), a specific release tag, or the latest release; both the check and the update use it, and either name can be typed by hand when the GitHub list cannot be loaded. It runs `update.sh` with `--tag` or `--branch`, which replaces app files only and never touches `.env`, settings, auth state, certificates, history, logs, schedules, or `.venv`.
 - **Server** sends start, stop, or restart to `start_web.sh`, which is the same script the CLI uses. A restart from the page waits two seconds so the response reaches the browser first.
 
 ## Discord bot

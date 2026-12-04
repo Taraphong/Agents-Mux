@@ -70,6 +70,16 @@ def test_normalize_update_target_accepts_the_three_sources():
         "source": "latest",
         "value": "",
     }
+    # A repository without a published release still works: the page default
+    # is the main branch, and a branch without a name means main.
+    assert update_job.normalize_update_target("", "") == {
+        "source": "branch",
+        "value": "main",
+    }
+    assert update_job.normalize_update_target("branch", " ") == {
+        "source": "branch",
+        "value": "main",
+    }
     assert update_job.normalize_update_target("tag", " v1.2.3 ") == {
         "source": "tag",
         "value": "v1.2.3",
@@ -87,7 +97,6 @@ def test_normalize_update_target_accepts_the_three_sources():
         ("tag", "--dry-run"),
         ("tag", "v1.2.3 --branch main"),
         ("tag", "v1.2.3;rm -rf"),
-        ("branch", ""),
         ("branch", "main..evil"),
         ("branch", "release/"),
         ("branch", "bad branch"),
@@ -116,21 +125,32 @@ def test_start_update_job_installs_the_chosen_branch(tmp_path, monkeypatch):
     assert status["target"] == "dev"
 
 
-def test_start_update_job_defaults_to_the_latest_release(tmp_path, monkeypatch):
+def test_start_update_job_defaults_to_the_main_branch(tmp_path, monkeypatch):
     started, status = _prepare_start(monkeypatch, tmp_path)
     update_job.start_update_job("check")
-    assert started[0][1:] == ["--dry-run", "--no-restart"]
+    assert started[0][1:] == ["--branch", "main", "--dry-run", "--no-restart"]
+    assert status["source"] == "branch"
+    assert status["target"] == "main"
+
+
+def test_start_update_job_can_still_install_the_latest_release(tmp_path, monkeypatch):
+    started, status = _prepare_start(monkeypatch, tmp_path)
+    update_job.start_update_job("apply", target={"source": "latest", "value": ""})
+    assert started[0][1:] == []
     assert status["source"] == "latest"
     assert status["target"] == ""
 
 
-def test_persisted_update_target_falls_back_to_the_latest_release(monkeypatch):
+def test_persisted_update_target_falls_back_to_the_main_branch(monkeypatch):
     monkeypatch.setattr(
         update_job,
         "load_update_status",
         lambda: {"source": "branch", "target": "bad branch"},
     )
-    assert update_job.persisted_update_target() == {"source": "latest", "value": ""}
+    assert update_job.persisted_update_target() == {
+        "source": "branch",
+        "value": "main",
+    }
     monkeypatch.setattr(
         update_job,
         "load_update_status",
