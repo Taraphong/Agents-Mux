@@ -188,11 +188,14 @@ def run(
             stats["promoted"] = len(promoted)
         # An empty answer means the model had nothing usable to say within its
         # budget; the local heuristics already covered the run, so treat it as
-        # a skip instead of marking the whole night as degraded.
-        if stats["llm_error"] == "empty_model_answer":
+        # a skip instead of marking the whole night as degraded. A rate limit
+        # (a daily quota that is already spent) is the same kind of skip: the
+        # fallback model was tried first, and retrying tonight cannot help.
+        if stats["llm_error"] in {"empty_model_answer", "rate_limit"}:
             stats["llm_skipped"] = True
-            stats["llm_error"] = ""
-        if stats["llm_error"]:
+            if stats["llm_error"] == "empty_model_answer":
+                stats["llm_error"] = ""
+        if stats["llm_error"] and stats["llm_error"] != "rate_limit":
             status_text = "degraded"
         if not dry_run:
             write_dreams(stats, promoted, language)

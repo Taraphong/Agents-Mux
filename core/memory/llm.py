@@ -101,6 +101,22 @@ def _llm_available(settings: dict[str, Any], config: dict[str, Any]) -> bool:
         return False
 
 
+def _summary_attempts(
+    settings: dict[str, Any], config: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Return the summary settings to try, primary first, then the fallback.
+
+    Only the model changes: a free tier's 429 is a per-model daily quota, so
+    another model on the same key and endpoint usually still answers.
+    """
+    primary = _llm_settings(settings, config)
+    attempts = [primary]
+    fallback = str(config.get("fallback_model") or "").strip()
+    if fallback and fallback != str(primary.get("model") or "").strip():
+        attempts.append({**primary, "model": fallback})
+    return attempts
+
+
 def _ask_model(
     settings: dict[str, Any],
     config: dict[str, Any],
@@ -110,26 +126,49 @@ def _ask_model(
     """Ask the configured model for theme and importance per candidate.
 
     Returns the mapping keyed by candidate id plus an error string. Any failure
-    is non-fatal: the engine falls back to its local heuristics.
+    is non-fatal: the engine falls back to its local heuristics. A rate limit
+    is retried once on the configured fallback model before giving up.
     """
     if not items:
         return {}, ""
-    try:
-        language_name = "Thai" if language == "th" else "English"
-        system = (
-            "You consolidate long-term memory for one user. For each item decide how much it "
-            "deserves to be remembered for months: 5 = durable preference, identity, project fact "
-            "or decision; 1 = small talk. Give every item a short topic theme (2-4 words). "
-            f"Write themes and summaries in {language_name}. "
-            'Answer with a JSON array only: [{"id":"...","importance":1-5,"theme":"..."}]'
-        )
-        answer, _usage = call_provider(
-            [
-                {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(items, ensure_ascii=False)},
-            ],
-            _llm_settings(settings, config),
-        )
+    language_name = "Thai" if language == "th" else "English"
+    system = (
+        "You consolidate long-term memory for one user. For each item decide how much it "
+        "deserves to be remembered for months: 5 = durable preference, identity, project fact "
+        "or decision; 1 = small talk. Give every item a short topic theme (2-4 words). "
+        f"Write themes and summaries in {language_name}. "
+        'Answer with a JSON array only: [{"id":"...","importance":1-5,"theme":"..."}]'
+    )
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(items, ensure_ascii=False)},
+    ]
+    attempts = _summary_attempts(settings, config)
+    error = ""
+    for index, attempt in enumerate(attempts):
+        try:
+            answer, _usage = call_provider(messages, attempt)
+        except Exception as exc:  # noqa: BLE001 - the run must survive a bad model
+            message = _redact(str(exc))[:300]
+            log(
+                "memory.llm",
+                "Model summary failed",
+                error=message,
+                model=str(attempt.get("model") or ""),
+            )
+            # Gemini and Anthropic raise on an answer with no text. That is the
+            # same outcome as the OpenAI empty answer: the local heuristics
+            # covered the run, so it is a skip, not a degraded night.
+            if "contained no text" in message:
+                return {}, "empty_model_answer"
+            # Only a category travels back: these stats are stored in the index
+            # and returned by /api/memory/run.
+            error = safe_llm_error(message)
+            # A spent quota belongs to one model, so the fallback may still
+            # answer; any other failure would repeat there unchanged.
+            if error == "rate_limit" and index + 1 < len(attempts):
+                continue
+            return {}, error
         result: dict[str, dict[str, Any]] = {}
         for item in _parse_llm_json(answer):
             item_id = str(item.get("id") or "")
@@ -144,17 +183,7 @@ def _ask_model(
                 "theme": str(item.get("theme") or "").strip()[:60],
             }
         return result, "" if result else "empty_model_answer"
-    except Exception as exc:  # noqa: BLE001 - the run must survive a bad model
-        message = _redact(str(exc))[:300]
-        log("memory.llm", "Model summary failed", error=message)
-        # Gemini and Anthropic raise on an answer with no text. That is the same
-        # outcome as the OpenAI empty answer: the local heuristics covered the
-        # run, so it is a skip, not a degraded night.
-        if "contained no text" in message:
-            return {}, "empty_model_answer"
-        # Only a category travels back: these stats are stored in the index and
-        # returned by /api/memory/run.
-        return {}, safe_llm_error(message)
+    return {}, error
 
 
 def safe_llm_error(error: str) -> str:
@@ -181,7 +210,20 @@ def safe_llm_error(error: str) -> str:
         )
     ):
         return "auth"
-    if any(marker in text for marker in ("429", "rate limit", "quota")):
+    # A 402 or an out-of-credit answer is the same kind of refusal as a 429:
+    # the allowance for this model is gone, so the night is a skip rather than
+    # a failure. "quota" covers Gemini's RESOURCE_EXHAUSTED description.
+    if any(
+        marker in text
+        for marker in (
+            "429",
+            "402",
+            "rate limit",
+            "quota",
+            "payment required",
+            "insufficient_quota",
+        )
+    ):
         return "rate_limit"
     if "timeout" in text or "timed out" in text:
         return "timeout"

@@ -20,6 +20,7 @@ from core.memory import config as memory_config
 from core.memory import deep as memory_deep
 from core.memory import index as memory_index
 from core.memory import llm as memory_llm
+from core.memory import rem as memory_rem
 from core.memory import runtime as memory_runtime
 from core.memory import scheduler as memory_scheduler
 from core.memory import text as memory_text
@@ -285,6 +286,34 @@ def test_run_promotes_and_the_promoted_entry_can_be_forgotten(engine):
     assert "deploy key" not in engine.MEMORY_FILE.read_text(encoding="utf-8")
 
 
+def test_a_spent_quota_skips_the_summary_without_degrading_the_run(engine, monkeypatch):
+    write_history(
+        [
+            {"role": "user", "content": REMEMBER},
+            {"role": "assistant", "content": "Noted."},
+        ],
+    )
+    monkeypatch.setattr(
+        memory_rem, "_ask_model", lambda *_args, **_kwargs: ({}, "rate_limit")
+    )
+
+    result = engine.run(
+        dry_run=True,
+        settings={
+            "provider": "openai",
+            "model": "m",
+            "api_keys": {"openai": "k"},
+            "memory": {"llm": True},
+        },
+        language="en",
+    )
+
+    assert result["status"] == "ok"
+    assert result["stats"]["llm_skipped"] is True
+    # The category stays in the stats so the night can be diagnosed later.
+    assert result["stats"]["llm_error"] == "rate_limit"
+
+
 def test_a_run_that_fails_after_promotion_removes_what_it_published(
     engine, monkeypatch
 ):
@@ -416,6 +445,10 @@ def test_scheduler_does_nothing_when_disabled(engine, monkeypatch):
         ("401 Client Error: Unauthorized for url: https://api.example/v1", "auth"),
         ("403 Forbidden: invalid API key", "auth"),
         ("429 Too Many Requests", "rate_limit"),
+        (
+            "402 Client Error: Payment Required for url: https://openrouter.ai",
+            "rate_limit",
+        ),
         ("HTTPSConnectionPool read timeout", "timeout"),
         ("Connection reset by peer", "connection"),
         ("404 model not found", "model_missing"),
