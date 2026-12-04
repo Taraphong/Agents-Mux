@@ -795,6 +795,9 @@ export const I18N = {
     "memory.providerLabel": "โมเดลที่ใช้สรุป",
     "memory.providerInherit": "ใช้ provider ที่ตั้งไว้",
     "memory.modelLabel": "ชื่อโมเดล (เว้นว่าง = ใช้ค่าเดิม)",
+    "memory.fallbackModelLabel": "โมเดลสำรองเมื่อสรุปไม่สำเร็จ",
+    "memory.fallbackModelHint":
+      "ใช้เมื่อโมเดลหลักตอบ 429 หรือโควตารายวันหมด ถ้าเว้นว่างหรือใช้ไม่ได้ งานสรุปจะถูกข้ามและ run ยังขึ้น ok",
     "memory.baseUrlLabel": "Base URL เฉพาะงานสรุปความจำ",
     "memory.baseUrlHint":
       "เว้นว่างเพื่อใช้ Base URL เดียวกับแชต ใช้ค่านี้เมื่ออยากให้แชตอยู่บน Cloud แต่สรุปความจำในเครื่อง",
@@ -1643,6 +1646,9 @@ export const I18N = {
     "memory.providerLabel": "Model used for summaries",
     "memory.providerInherit": "Use the configured provider",
     "memory.modelLabel": "Model name (blank = keep the current one)",
+    "memory.fallbackModelLabel": "Fallback model for summaries",
+    "memory.fallbackModelHint":
+      "Used when the primary model answers 429 or its daily quota is spent. If it is blank or also fails, the summary is skipped and the run still reports ok.",
     "memory.baseUrlLabel": "Base URL for summaries only",
     "memory.baseUrlHint":
       "Leave blank to use the chat Base URL. Set it to keep chat on a cloud provider while summaries run locally.",

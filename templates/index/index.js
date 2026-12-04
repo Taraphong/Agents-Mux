@@ -5074,6 +5074,7 @@ async function loadSettings() {
   $("memory_llm").checked = memory.llm !== false;
   $("memory_provider").value = memory.provider || "";
   $("memory_model").value = memory.model || "";
+  $("memory_fallback_model").value = memory.fallback_model || "";
   $("memory_base_url").value = memory.base_url || "";
   const update = s.update || {};
   $("update_auto_check").checked = update.auto_check !== false;
@@ -5676,6 +5677,7 @@ function collectSettingsBody() {
       llm: $("memory_llm").checked,
       provider: $("memory_provider").value,
       model: $("memory_model").value.trim(),
+      fallback_model: $("memory_fallback_model").value.trim(),
       base_url: $("memory_base_url").value.trim(),
     },
   };
