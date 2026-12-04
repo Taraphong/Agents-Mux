@@ -207,6 +207,9 @@ DEFAULT_MEMORY_SETTINGS = {
     "llm": True,
     "provider": "",
     "model": "",
+    # Second model for the nightly summary, tried when the first is rate
+    # limited: a free tier's daily quota is spent per model.
+    "fallback_model": "",
     "base_url": "",
     "window_end": "06:00",
     "dedupe": 0.92,
