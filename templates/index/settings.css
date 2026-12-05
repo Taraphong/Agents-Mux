@@ -157,6 +157,30 @@ body.light-theme .provider-picker .provider-option[aria-pressed="true"] {
   border-color: #9da6ef;
   color: #27327f;
 }
+/* The checkbox in front of each provider chip decides whether the Connection
+   page lists that provider; the chip itself still picks the model list. */
+.provider-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.provider-item[hidden] {
+  display: none;
+}
+.provider-show {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #818cf8;
+  cursor: pointer;
+}
+body.light-theme .provider-show {
+  accent-color: #4f46e5;
+}
+.provider-show-hint {
+  margin: 0;
+}
 .provider-empty {
   margin: 0;
 }

@@ -233,6 +233,7 @@ let currentChatSelected = "";
 // Models the user allowed in the chat picker, per provider. A provider without
 // an entry is unrestricted, so a fresh install still lists every model.
 let visibleModels = {};
+let visibleProviders = [];
 let visibleModelsList = [];
 let visibleModelsRenderedProvider = "";
 let visibleModelsRequest = 0;
@@ -3989,6 +3990,36 @@ function applyProviderCatalog(providers) {
     `<option value="">${escapeHtml(t("memory.providerInherit"))}</option>` +
     options;
 }
+// Rebuild the Connection provider selects from the full catalog, keeping only
+// the providers the user chose to show. The active choice is kept even when it
+// is hidden, so unticking a provider never silently changes the chat provider
+// behind the user's back.
+function applyProviderVisibility() {
+  const full = Array.from($("visible_models_provider").options);
+  if (!full.length) return;
+  const ids = full.map((option) => option.value);
+  const allowed = new Set(visibleProviders.length ? visibleProviders : ids);
+  ["provider", "fallback_provider_select"].forEach((id) => {
+    const select = $(id);
+    if (!select) return;
+    const current = select.value;
+    const visible = full.filter((option) => allowed.has(option.value));
+    if (current && !allowed.has(current)) {
+      const active = full.find((option) => option.value === current);
+      if (active) visible.unshift(active);
+    }
+    select.innerHTML = visible
+      .map(
+        (option) =>
+          `<option value="${escapeHtml(option.value)}">${escapeHtml(option.textContent)}</option>`,
+      )
+      .join("");
+    select.value =
+      current && Array.from(select.options).some((option) => option.value === current)
+        ? current
+        : visible[0]?.value || "";
+  });
+}
 function updateModelOptions(provider, selected = "", models = null) {
   const select = $("model_select");
   const choices = models?.length
@@ -4420,15 +4451,31 @@ function modelRowMarkup(entry, checked) {
   );
 }
 // The provider picker searches the supported providers and shows the chosen
-// one; its buttons set the hidden select the model list already reads.
+// one; its buttons set the hidden select the model list already reads. The
+// checkbox in front of each provider decides whether the Connection page lists
+// it, mirroring how the model rows decide the chat picker.
+function providerIsShown(provider) {
+  return !visibleProviders.length || visibleProviders.includes(provider);
+}
+function providerCatalogIds() {
+  return Array.from($("visible_models_provider").options)
+    .map((option) => option.value)
+    .filter(Boolean);
+}
 function renderVisibleProviders() {
   const list = $("visible-provider-list");
   if (!list) return;
   list.innerHTML = Array.from($("visible_models_provider").options)
-    .map(
-      (option) =>
-        `<button type="button" class="provider-option" data-provider="${escapeHtml(option.value)}" data-search="${escapeHtml(option.textContent.trim().toLowerCase())}">${escapeHtml(option.textContent)}</button>`,
-    )
+    .map((option) => {
+      const label = option.textContent;
+      const shown = providerIsShown(option.value);
+      return (
+        `<span class="provider-item">` +
+        `<input type="checkbox" class="provider-show" value="${escapeHtml(option.value)}"${shown ? " checked" : ""} aria-label="${escapeHtml(t("settings.models.providerShowAria", { name: label }))}" />` +
+        `<button type="button" class="provider-option" data-provider="${escapeHtml(option.value)}" data-search="${escapeHtml(label.trim().toLowerCase())}">${escapeHtml(label)}</button>` +
+        `</span>`
+      );
+    })
     .join("");
   syncVisibleProviders();
   applyVisibleProvidersFilter();
@@ -4450,15 +4497,16 @@ function syncVisibleProviders() {
 }
 function applyVisibleProvidersFilter() {
   const term = $("visible-models-provider-search").value.trim().toLowerCase();
-  const buttons = $("visible-provider-list").querySelectorAll(".provider-option");
+  const items = $("visible-provider-list").querySelectorAll(".provider-item");
   let shown = 0;
-  buttons.forEach((button) => {
-    const match = !term || (button.dataset.search || "").includes(term);
-    button.hidden = !match;
+  items.forEach((item) => {
+    const search = item.querySelector(".provider-option")?.dataset.search || "";
+    const match = !term || search.includes(term);
+    item.hidden = !match;
     if (match) shown += 1;
   });
   // An empty catalog is not a search miss; the model list reports that state.
-  $("visible-provider-empty").hidden = !buttons.length || shown > 0;
+  $("visible-provider-empty").hidden = !items.length || shown > 0;
 }
 $("visible-provider-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-provider]");
@@ -4469,6 +4517,35 @@ $("visible-provider-list").addEventListener("click", (event) => {
   syncVisibleProviders();
   // The change handler clears the model search and loads this provider's list.
   select.dispatchEvent(new Event("change"));
+});
+// Ticking a provider adds it to the Connection picker; unticking removes it.
+// The last visible provider stays ticked, because hiding every provider would
+// leave the chat with no provider to choose at all.
+$("visible-provider-list").addEventListener("change", (event) => {
+  const box = event.target.closest(".provider-show");
+  if (!box) return;
+  const ids = providerCatalogIds();
+  const shown = ids.filter((provider) => providerIsShown(provider));
+  const provider = box.value;
+  if (box.checked) {
+    if (!shown.includes(provider)) shown.push(provider);
+  } else {
+    const remaining = shown.filter((item) => item !== provider);
+    if (!remaining.length) {
+      box.checked = true;
+      showNotice(t("settings.models.providerMinimum"));
+      return;
+    }
+    shown.length = 0;
+    shown.push(...remaining);
+  }
+  // Every provider shown is stored as the empty default, so the value stays
+  // canonical when the checkbox is ticked back on.
+  visibleProviders =
+    shown.length === ids.length
+      ? []
+      : ids.filter((item) => shown.includes(item));
+  applyProviderVisibility();
 });
 $("visible-models-provider-search").addEventListener(
   "input",
@@ -5091,6 +5168,9 @@ async function loadSettings() {
     s.visible_models && typeof s.visible_models === "object"
       ? { ...s.visible_models }
       : {};
+  visibleProviders = Array.isArray(s.visible_providers)
+    ? s.visible_providers.map(String)
+    : [];
   const modelsPanelProvider = resolveSettingsProvider(s.provider);
   const modelsPanelChanged =
     $("visible_models_provider").value !== modelsPanelProvider;
@@ -5143,6 +5223,9 @@ async function loadSettings() {
   $("stream").checked = !!s.stream;
   $("fallback_enabled").checked = !!s.fallback_enabled;
   $("fallback_provider_select").value = s.fallback_provider ?? "openai";
+  // Filter both Connection provider selects now that their saved values are in
+  // place; the filter keeps the active value even when it was hidden.
+  applyProviderVisibility();
   geminiSettings.liveModel = s.gemini_live_model || "";
   geminiSettings.agent = s.gemini_agent || "";
   geminiSettings.decisionModel = s.gemini_decision_model || "";
@@ -5736,6 +5819,7 @@ function collectSettingsBody() {
     provider: $("provider").value,
     model: currentModel(),
     visible_models: visibleModels,
+    visible_providers: visibleProviders,
     base_url: $("base_url").value,
     system_prompt: $("system_prompt").value,
     skills: Array.from($("skills").selectedOptions).map((option) => option.value),

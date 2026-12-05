@@ -743,6 +743,12 @@ export const I18N = {
     "settings.models.providerSearchLabel": "ค้นหาผู้ให้บริการ",
     "settings.models.providerSearchPlaceholder": "พิมพ์ชื่อผู้ให้บริการ",
     "settings.models.providerNoMatch": "ไม่พบผู้ให้บริการที่ตรงกับคำค้น",
+    "settings.models.providerShowHint":
+      "ติ๊กถูกหน้าชื่อผู้ให้บริการเพื่อแสดงในช่อง Provider ของหน้าเชื่อมต่อ",
+    "settings.models.providerShowAria":
+      "แสดง {name} ในช่องผู้ให้บริการของหน้าเชื่อมต่อ",
+    "settings.models.providerMinimum":
+      "ต้องแสดงผู้ให้บริการอย่างน้อยหนึ่งราย",
     "settings.models.searchLabel": "ค้นหาโมเดล",
     "settings.models.searchPlaceholder": "พิมพ์ชื่อหรือ id ของโมเดล",
     "settings.models.reload": "โหลดรายการใหม่",
@@ -1615,6 +1621,11 @@ export const I18N = {
     "settings.models.providerSearchLabel": "Search providers",
     "settings.models.providerSearchPlaceholder": "Type a provider name",
     "settings.models.providerNoMatch": "No provider matches the search",
+    "settings.models.providerShowHint":
+      "Tick a provider to show it in the Connection provider picker",
+    "settings.models.providerShowAria":
+      "Show {name} in the Connection provider picker",
+    "settings.models.providerMinimum": "Keep at least one provider shown",
     "settings.models.searchLabel": "Find a model",
     "settings.models.searchPlaceholder": "Type a model name or id",
     "settings.models.reload": "Reload list",
