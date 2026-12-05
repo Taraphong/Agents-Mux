@@ -691,7 +691,6 @@ body.light-theme .network-option small {
   color: var(--muted);
   font-size: 0.86rem;
   font-weight: 600;
-  box-shadow: none;
   text-align: center;
 }
 .update-target-card .update-source-option:hover:not(:disabled) {
@@ -710,10 +709,6 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
   background: #e9eaff;
   border-color: #9da6ef;
   color: #27327f;
-}
-.update-target-card .update-source-option:focus-visible {
-  outline: 2px solid #818cf8;
-  outline-offset: 2px;
 }
 .update-target-summary {
   display: inline-flex;
@@ -738,9 +733,6 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
   height: 6px;
   border-radius: 50%;
   background: #818cf8;
-}
-.update-target-fields {
-  gap: 12px;
 }
 .update-banner-card {
   display: grid;

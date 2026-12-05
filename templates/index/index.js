@@ -30,11 +30,10 @@ const customBaseUrls = {};
 // switching to another provider and back keeps the earlier model instead of
 // resetting to the new provider's first one.
 const selectedModels = {};
-function rememberSelectedModel(provider, value) {
-  const id = String(provider || "").trim();
-  const model = String(value ?? currentModel()).trim();
-  if (!id || !model || model === "__custom__") return;
-  selectedModels[id] = model;
+function rememberSelectedModel(provider) {
+  const model = currentModel();
+  if (!provider || !model || model === "__custom__") return;
+  selectedModels[provider] = model;
 }
 
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
@@ -4217,12 +4216,6 @@ $("model_select").addEventListener("change", () => {
   $("model_custom").style.display =
     $("model_select").value === "__custom__" ? "block" : "none";
   if ($("model_select").value === "__custom__") $("model_custom").focus();
-  rememberSelectedModel(activeProvider);
-});
-$("model_custom").addEventListener("input", () => {
-  if ($("model_select").value === "__custom__") {
-    rememberSelectedModel(activeProvider);
-  }
 });
 $("chat-model-select").addEventListener("change", (event) => {
   currentChatSelected = event.target.value;
@@ -6033,9 +6026,14 @@ function renderUpdatePanel() {
   // the Update panel.
   $("settings-tab-update").classList.toggle("has-update", updateAvailable());
   const busy = updateState.running || updateState.pending;
-  // An incomplete tag or branch disables both actions, so the page never sends
-  // a target the server would reject.
-  const targetValid = updateTargetValid();
+  // The chip and the action buttons share one validity check: an incomplete
+  // tag or branch disables both actions, so the page never sends a target the
+  // server would reject.
+  const target = selectedUpdateTarget();
+  const targetValid = updateTargetValid(target);
+  $("update-target-summary").textContent = targetValid
+    ? updateTargetLabel(target.source, target.value)
+    : "";
   $("update-check").disabled = busy || !targetValid;
   $("update-run").disabled =
     busy ||
@@ -6078,10 +6076,6 @@ function renderUpdateTargetFields() {
       String(button.dataset.updateSource === source),
     );
   });
-  const target = selectedUpdateTarget();
-  $("update-target-summary").textContent = updateTargetValid(target)
-    ? updateTargetLabel(target.source, target.value)
-    : "";
 }
 async function loadUpdateState(options = {}) {
   try {
