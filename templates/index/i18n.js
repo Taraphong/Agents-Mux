@@ -747,6 +747,7 @@ export const I18N = {
       "ติ๊กถูกหน้าชื่อผู้ให้บริการเพื่อแสดงในช่อง Provider ของหน้าเชื่อมต่อ",
     "settings.models.providerShowAria":
       "แสดง {name} ในช่องผู้ให้บริการของหน้าเชื่อมต่อ",
+    "settings.models.providerManageAria": "จัดการโมเดลของ {name}",
     "settings.models.providerMinimum":
       "ต้องแสดงผู้ให้บริการอย่างน้อยหนึ่งราย",
     "settings.models.searchLabel": "ค้นหาโมเดล",
@@ -1625,6 +1626,7 @@ export const I18N = {
       "Tick a provider to show it in the Connection provider picker",
     "settings.models.providerShowAria":
       "Show {name} in the Connection provider picker",
+    "settings.models.providerManageAria": "Manage models for {name}",
     "settings.models.providerMinimum": "Keep at least one provider shown",
     "settings.models.searchLabel": "Find a model",
     "settings.models.searchPlaceholder": "Type a model name or id",
