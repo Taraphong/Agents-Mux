@@ -674,8 +674,8 @@ def page_asset(page: str, filename: str):
     # send_from_directory streams the file; the body must be readable here so it
     # can be gzipped before it travels over the slow link.
     response.direct_passthrough = False
-    response.headers["Cache-Control"] = ASSET_CACHE_CONTROL
     cache_key = None
+    immutable = False
     try:
         stat = (TEMPLATES_ROOT / page / filename).stat()
         cache_key = (
@@ -683,8 +683,13 @@ def page_asset(page: str, filename: str):
             stat.st_mtime_ns,
             stat.st_size,
         )
+        # Only asset_url() URLs carry the file's current mtime and may be cached
+        # forever. Nested files (@import "./settings.css", import "./i18n.js")
+        # must revalidate, or a deploy never reaches a browser that cached them.
+        immutable = request.args.get("v") == str(stat.st_mtime_ns)
     except OSError:
         cache_key = None
+    response.headers["Cache-Control"] = ASSET_CACHE_CONTROL if immutable else "no-cache"
     return compress_response(response, cache_key, accept_ranges=True)
 
 

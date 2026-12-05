@@ -1,6 +1,9 @@
-@import "./chat.css";
-@import "./settings.css";
-@import "./history.css";
+/* The version query only makes the URL distinct from the copies browsers
+   cached before nested assets revalidated; the server keeps these no-cache
+   because the value is not the file's mtime. */
+@import "./chat.css?v=1";
+@import "./settings.css?v=1";
+@import "./history.css?v=1";
 
 :root {
   color-scheme: dark;
