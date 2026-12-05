@@ -6,7 +6,7 @@ list request (and key check) send that provider's key to the OpenAI host.
 
 import core.providers
 from core.providers import get_base_url, list_models, provider_key_check
-from core.settings import PROVIDER_BASE_URLS
+from core.provider_catalog import PROVIDER_BASE_URLS
 
 CUSTOM = "https://openai-proxy.example/v1"
 
