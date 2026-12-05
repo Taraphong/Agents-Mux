@@ -667,6 +667,81 @@ body.light-theme .network-option small {
 .update-target-field[hidden] {
   display: none;
 }
+/* Update target: a short source caption, a segmented picker and one field for
+   the chosen source, so the card reads as one choice instead of stacked form
+   rows. The hidden select stays as the value the panel reads. */
+.update-source-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.update-source-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.update-target-card .update-source-option {
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--glass-3);
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  box-shadow: none;
+  text-align: center;
+}
+.update-target-card .update-source-option:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.update-target-card .update-source-option[aria-pressed="true"] {
+  background: rgba(129, 140, 248, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+body.light-theme .update-target-card .update-source-option[aria-pressed="true"] {
+  background: #e9eaff;
+  border-color: #9da6ef;
+  color: #27327f;
+}
+.update-target-card .update-source-option:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
+}
+.update-target-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-3);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.update-target-summary:empty {
+  display: none;
+}
+.update-target-summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #818cf8;
+}
+.update-target-fields {
+  gap: 12px;
+}
 .update-banner-card {
   display: grid;
   gap: 12px;

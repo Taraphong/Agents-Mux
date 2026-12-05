@@ -26,6 +26,16 @@ let activeProvider = "openai";
 // A custom OpenAI-compatible endpoint is remembered per provider so switching
 // away and back does not silently discard it.
 const customBaseUrls = {};
+// The model picked for each provider is remembered for this page session, so
+// switching to another provider and back keeps the earlier model instead of
+// resetting to the new provider's first one.
+const selectedModels = {};
+function rememberSelectedModel(provider, value) {
+  const id = String(provider || "").trim();
+  const model = String(value ?? currentModel()).trim();
+  if (!id || !model || model === "__custom__") return;
+  selectedModels[id] = model;
+}
 
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
 // control on the page reads and writes the same stored choice.
@@ -4003,6 +4013,7 @@ function updateModelOptions(provider, selected = "", models = null) {
       : "__custom__";
     $("model_custom").style.display = choices.length ? "none" : "block";
   }
+  rememberSelectedModel(provider);
 }
 let modelsRequestGeneration = 0;
 async function fetchModels(provider, selected = "", apiKey = "") {
@@ -4163,6 +4174,8 @@ function confirmDialog({ title, text, confirmLabel }) {
 
 $("provider").addEventListener("change", () => {
   const provider = $("provider").value;
+  // Save the model that belongs to the provider being left behind.
+  rememberSelectedModel(activeProvider);
   const previousDefault = (PROVIDER_BASE_URLS[activeProvider] ?? "").replace(
     /\/+$/,
     "",
@@ -4178,7 +4191,8 @@ $("provider").addEventListener("change", () => {
   $("api_key").value = "";
   updateApiKeyHint(provider);
   updateGeminiToolsVisibility();
-  fetchModels(provider);
+  // Come back to the model this provider had before, not its first one.
+  fetchModels(provider, selectedModels[provider] ?? "");
 });
 let apiKeyFetchTimer = null;
 $("api_key").addEventListener("input", () => {
@@ -4203,6 +4217,12 @@ $("model_select").addEventListener("change", () => {
   $("model_custom").style.display =
     $("model_select").value === "__custom__" ? "block" : "none";
   if ($("model_select").value === "__custom__") $("model_custom").focus();
+  rememberSelectedModel(activeProvider);
+});
+$("model_custom").addEventListener("input", () => {
+  if ($("model_select").value === "__custom__") {
+    rememberSelectedModel(activeProvider);
+  }
 });
 $("chat-model-select").addEventListener("change", (event) => {
   currentChatSelected = event.target.value;
@@ -6050,6 +6070,18 @@ function renderUpdateTargetFields() {
   const source = $("update-source").value;
   $("update-tag-field").hidden = source !== "tag";
   $("update-branch-field").hidden = source !== "branch";
+  // The segmented buttons are the visible picker; the hidden select keeps the
+  // value the rest of the panel already reads.
+  document.querySelectorAll("[data-update-source]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.updateSource === source),
+    );
+  });
+  const target = selectedUpdateTarget();
+  $("update-target-summary").textContent = updateTargetValid(target)
+    ? updateTargetLabel(target.source, target.value)
+    : "";
 }
 async function loadUpdateState(options = {}) {
   try {
@@ -6181,6 +6213,13 @@ async function startUpdate(mode) {
   }
 }
 $("update-source").addEventListener("change", renderUpdatePanel);
+document.querySelectorAll("[data-update-source]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if ($("update-source").value === button.dataset.updateSource) return;
+    $("update-source").value = button.dataset.updateSource;
+    renderUpdatePanel();
+  });
+});
 ["update-tag", "update-branch"].forEach((id) =>
   $(id).addEventListener("input", () => renderUpdatePanel()),
 );
