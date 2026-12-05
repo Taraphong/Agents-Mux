@@ -1908,6 +1908,11 @@ body.light-theme .attach-button:hover {
     font-size: 0.82rem;
     line-height: 1.3;
   }
+  /* The longest label ("ผู้ให้บริการและโมเดล", "Providers and models") wraps in a
+     half-width tile; its own full-width row keeps it on one line. */
+  .settings-rail button[data-settings-section="models"] {
+    grid-column: 1 / -1;
+  }
   .settings-panel-head {
     margin-bottom: 12px;
   }
