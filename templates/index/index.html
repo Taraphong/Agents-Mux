@@ -1687,38 +1687,78 @@
                       <h2 data-i18n="settings.updateTargetTitle">
                         เวอร์ชันที่จะอัปเดต
                       </h2>
+                      <span
+                        class="update-target-summary"
+                        id="update-target-summary"
+                      ></span>
                     </div>
                     <p class="hint" data-i18n="settings.updateTargetHint">
                       เลือก Releases ล่าสุด Release ที่ระบุ หรือ Branch
                       ที่จะดึงไฟล์จาก GitHub — การตรวจสอบและการติดตั้งด้านล่างใช้
                       ตัวเลือกนี้
                     </p>
-                    <div class="grid">
-                      <label class="full">
-                        <span data-i18n="settings.updateTargetLabel"
-                          >อัปเดตจาก</span
-                        ><select id="update-source">
-                          <option
-                            value="latest"
-                            data-i18n="settings.updateTargetLatest"
-                          >
-                            Releases ล่าสุด
-                          </option>
-                          <option
-                            value="tag"
-                            data-i18n="settings.updateTargetTag"
-                          >
-                            Release ที่ระบุ
-                          </option>
-                          <option
-                            value="branch"
-                            selected
-                            data-i18n="settings.updateTargetBranch"
-                          >
-                            Branch
-                          </option>
-                        </select>
-                      </label>
+                    <div class="update-source">
+                      <span
+                        class="update-source-label"
+                        id="update-source-label"
+                        data-i18n="settings.updateTargetLabel"
+                        >อัปเดตจาก</span
+                      >
+                      <div
+                        class="update-source-group"
+                        role="group"
+                        aria-labelledby="update-source-label"
+                      >
+                        <button
+                          type="button"
+                          class="update-source-option"
+                          data-update-source="latest"
+                          aria-pressed="false"
+                          data-i18n="settings.updateTargetLatest"
+                        >
+                          Releases ล่าสุด
+                        </button>
+                        <button
+                          type="button"
+                          class="update-source-option"
+                          data-update-source="tag"
+                          aria-pressed="false"
+                          data-i18n="settings.updateTargetTag"
+                        >
+                          Release ที่ระบุ
+                        </button>
+                        <button
+                          type="button"
+                          class="update-source-option"
+                          data-update-source="branch"
+                          aria-pressed="true"
+                          data-i18n="settings.updateTargetBranch"
+                        >
+                          Branch
+                        </button>
+                      </div>
+                      <!-- The rest of the panel reads this select; the buttons
+                           above only mirror it. -->
+                      <select id="update-source" hidden aria-hidden="true">
+                        <option
+                          value="latest"
+                          data-i18n="settings.updateTargetLatest"
+                        >
+                          Releases ล่าสุด
+                        </option>
+                        <option value="tag" data-i18n="settings.updateTargetTag">
+                          Release ที่ระบุ
+                        </option>
+                        <option
+                          value="branch"
+                          selected
+                          data-i18n="settings.updateTargetBranch"
+                        >
+                          Branch
+                        </option>
+                      </select>
+                    </div>
+                    <div class="grid update-target-fields">
                       <label
                         class="full update-target-field"
                         id="update-tag-field"
