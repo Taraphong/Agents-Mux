@@ -4609,6 +4609,13 @@ $("visible-models-all").addEventListener("click", () => {
   delete visibleModels[provider];
   renderVisibleModels(provider, visibleModelsList);
 });
+$("visible-models-none").addEventListener("click", () => {
+  const provider = visibleModelsRenderedProvider;
+  if (!provider || !visibleModelsList.length) return;
+  // An empty list is a real restriction (show no model), not "no restriction".
+  visibleModels[provider] = [];
+  renderVisibleModels(provider, visibleModelsList);
+});
 $("visible-models-list").addEventListener("change", storeVisibleModels);
 function updateChatModelOptions(models, selected = "") {
   const select = $("chat-model-select");
