@@ -4451,9 +4451,9 @@ function modelRowMarkup(entry, checked) {
   );
 }
 // The provider picker searches the supported providers and shows the chosen
-// one; its buttons set the hidden select the model list already reads. The
-// checkbox in front of each provider decides whether the Connection page lists
-// it, mirroring how the model rows decide the chat picker.
+// one; its rows set the hidden select the model list already reads. The
+// checkbox in each row decides whether the Connection page lists that
+// provider, mirroring how the model rows decide the chat picker.
 function providerIsShown(provider) {
   return !visibleProviders.length || visibleProviders.includes(provider);
 }
@@ -4462,20 +4462,36 @@ function providerCatalogIds() {
     .map((option) => option.value)
     .filter(Boolean);
 }
+function providerStateLabel(shown) {
+  return shown ? t("settings.models.shown") : t("settings.models.hidden");
+}
+function providerRowMarkup(option) {
+  const id = option.value;
+  const label = option.textContent.trim();
+  const shown = providerIsShown(id);
+  // The slug is only worth a second line when it says more than the name.
+  const idLine =
+    label.toLowerCase() === id.toLowerCase()
+      ? ""
+      : `<span class="provider-id">${escapeHtml(id)}</span>`;
+  return (
+    `<div class="provider-row${shown ? "" : " hidden-provider"}" data-search="${escapeHtml(`${label} ${id}`.toLowerCase())}">` +
+    `<input type="checkbox" class="provider-show" value="${escapeHtml(id)}"${shown ? " checked" : ""} aria-label="${escapeHtml(t("settings.models.providerShowAria", { name: label }))}" />` +
+    `<button type="button" class="provider-option" data-provider="${escapeHtml(id)}" aria-label="${escapeHtml(t("settings.models.providerManageAria", { name: label }))}">` +
+    `<span class="provider-text">` +
+    `<span class="provider-name">${escapeHtml(label)}</span>` +
+    idLine +
+    `</span>` +
+    `</button>` +
+    `<span class="provider-state">${escapeHtml(providerStateLabel(shown))}</span>` +
+    `</div>`
+  );
+}
 function renderVisibleProviders() {
   const list = $("visible-provider-list");
   if (!list) return;
   list.innerHTML = Array.from($("visible_models_provider").options)
-    .map((option) => {
-      const label = option.textContent;
-      const shown = providerIsShown(option.value);
-      return (
-        `<span class="provider-item">` +
-        `<input type="checkbox" class="provider-show" value="${escapeHtml(option.value)}"${shown ? " checked" : ""} aria-label="${escapeHtml(t("settings.models.providerShowAria", { name: label }))}" />` +
-        `<button type="button" class="provider-option" data-provider="${escapeHtml(option.value)}" data-search="${escapeHtml(label.trim().toLowerCase())}">${escapeHtml(label)}</button>` +
-        `</span>`
-      );
-    })
+    .map(providerRowMarkup)
     .join("");
   syncVisibleProviders();
   applyVisibleProvidersFilter();
@@ -4486,22 +4502,27 @@ function syncVisibleProviders() {
   const select = $("visible_models_provider");
   $("visible-provider-list")
     .querySelectorAll(".provider-option")
-    .forEach((button) =>
-      button.setAttribute(
-        "aria-pressed",
-        String(button.dataset.provider === select.value),
-      ),
-    );
+    .forEach((button) => {
+      const pressed = button.dataset.provider === select.value;
+      button.setAttribute("aria-pressed", String(pressed));
+      button.closest(".provider-row")?.classList.toggle("selected", pressed);
+    });
   $("visible-provider-selected").textContent =
     select.selectedOptions[0]?.textContent || "";
 }
+function updateProviderRowState(box) {
+  const row = box.closest(".provider-row");
+  if (!row) return;
+  row.classList.toggle("hidden-provider", !box.checked);
+  const state = row.querySelector(".provider-state");
+  if (state) state.textContent = providerStateLabel(box.checked);
+}
 function applyVisibleProvidersFilter() {
   const term = $("visible-models-provider-search").value.trim().toLowerCase();
-  const items = $("visible-provider-list").querySelectorAll(".provider-item");
+  const items = $("visible-provider-list").querySelectorAll(".provider-row");
   let shown = 0;
   items.forEach((item) => {
-    const search = item.querySelector(".provider-option")?.dataset.search || "";
-    const match = !term || search.includes(term);
+    const match = !term || (item.dataset.search || "").includes(term);
     item.hidden = !match;
     if (match) shown += 1;
   });
@@ -4545,6 +4566,7 @@ $("visible-provider-list").addEventListener("change", (event) => {
     shown.length === ids.length
       ? []
       : ids.filter((item) => shown.includes(item));
+  updateProviderRowState(box);
   applyProviderVisibility();
 });
 $("visible-models-provider-search").addEventListener(
