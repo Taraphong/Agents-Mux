@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 import pytest
 from flask import Flask
 
+from core.provider_catalog import PROVIDER_LABELS
 from core.providers import reasoning_token_count, with_reasoning_tokens
 from core.usage import (
     normalize_usage_range,
@@ -291,5 +292,5 @@ def test_usage_route_returns_labels_and_clamped_days(ledger_path):
     body = client.get("/api/usage?days=99").get_json()
 
     assert body["days"] == 7
-    assert body["by_model"][0]["provider_label"] == "Gemini"
+    assert body["by_model"][0]["provider_label"] == PROVIDER_LABELS["gemini"]
     assert body["by_model"][0]["total_tokens"] == 15

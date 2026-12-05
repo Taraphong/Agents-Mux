@@ -8,8 +8,10 @@ export function resolveSettingsProvider(provider) {
 export function resolveSettingsBaseUrl(settings, providerBaseUrls) {
   if (settings.base_url) return settings.base_url;
   const provider = resolveSettingsProvider(settings.provider);
-  if (provider === "custom") return "";
-  return providerBaseUrls[provider] || providerBaseUrls.openai || "";
+  // A provider with no catalog endpoint (custom, Azure, Vertex AI, Cloudflare,
+  // a RunPod endpoint...) gets an empty field: the user supplies the URL
+  // instead of inheriting another provider's host.
+  return providerBaseUrls[provider] ?? "";
 }
 
 /** @param {unknown} name @returns {name is string} */
