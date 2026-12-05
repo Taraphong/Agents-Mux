@@ -40,6 +40,9 @@ DEFAULT_SETTINGS = {
     # Per-provider model ids shown in the chat model picker. A provider without
     # an entry is not restricted, so an existing install keeps every model.
     "visible_models": {},
+    # Provider ids shown in the Connection provider picker. An empty list keeps
+    # every provider, which is also the default for an existing install.
+    "visible_providers": [],
     "base_url": os.getenv("AI_BASE_URL", ""),
     "system_prompt": "You are a polite, clear AI assistant who helps the user achieve their goals.",
     "temperature": 0.7,
@@ -163,6 +166,24 @@ def normalize_visible_models(value: Any) -> dict[str, list[str]]:
                 break
         normalized[provider] = ids
     return normalized
+
+
+def normalize_visible_providers(value: Any) -> list[str]:
+    """Keep the provider ids chosen for the Connection provider picker.
+
+    An empty list means "show every provider", which is also what a missing or
+    invalid value falls back to, so a restriction starts only when the user
+    hides one. Choosing every provider is stored as the empty default so the
+    saved value stays canonical.
+    """
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    chosen: list[str] = []
+    for item in value:
+        provider = str(item or "").strip().lower()
+        if provider in PROVIDERS and provider not in chosen:
+            chosen.append(provider)
+    return [] if len(chosen) == len(PROVIDERS) else chosen
 
 
 def parse_discord_ids(value: Any, limit: int = 100) -> tuple[list[str], list[str]]:
@@ -300,6 +321,9 @@ def load_settings() -> dict[str, Any]:
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["visible_models"] = normalize_visible_models(
             settings.get("visible_models")
+        )
+        settings["visible_providers"] = normalize_visible_providers(
+            settings.get("visible_providers")
         )
         settings["update"] = normalize_update_settings(settings.get("update"))
         # Validate tool_approval_policies on load: must be a mapping of tool name -> policy.

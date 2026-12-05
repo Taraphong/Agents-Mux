@@ -1,9 +1,12 @@
-import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js";
-import { installLanguageAwareFetch } from "./api.js";
-import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js";
-import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "./history.js";
-import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js";
-import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js";
+// The version query only makes the URL distinct from the copies browsers
+// cached before nested assets revalidated; the server keeps these no-cache
+// because the value is not the file's mtime.
+import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
+import { installLanguageAwareFetch } from "./api.js?v=1";
+import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
+import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "./history.js?v=1";
+import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
+import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 installLanguageAwareFetch();
@@ -26,6 +29,15 @@ let activeProvider = "openai";
 // A custom OpenAI-compatible endpoint is remembered per provider so switching
 // away and back does not silently discard it.
 const customBaseUrls = {};
+// The model picked for each provider is remembered for this page session, so
+// switching to another provider and back keeps the earlier model instead of
+// resetting to the new provider's first one.
+const selectedModels = {};
+function rememberSelectedModel(provider) {
+  const model = currentModel();
+  if (!provider || !model || model === "__custom__") return;
+  selectedModels[provider] = model;
+}
 
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
 // control on the page reads and writes the same stored choice.
@@ -221,6 +233,7 @@ let currentChatSelected = "";
 // Models the user allowed in the chat picker, per provider. A provider without
 // an entry is unrestricted, so a fresh install still lists every model.
 let visibleModels = {};
+let visibleProviders = [];
 let visibleModelsList = [];
 let visibleModelsRenderedProvider = "";
 let visibleModelsRequest = 0;
@@ -3977,6 +3990,36 @@ function applyProviderCatalog(providers) {
     `<option value="">${escapeHtml(t("memory.providerInherit"))}</option>` +
     options;
 }
+// Rebuild the Connection provider selects from the full catalog, keeping only
+// the providers the user chose to show. The active choice is kept even when it
+// is hidden, so unticking a provider never silently changes the chat provider
+// behind the user's back.
+function applyProviderVisibility() {
+  const full = Array.from($("visible_models_provider").options);
+  if (!full.length) return;
+  const ids = full.map((option) => option.value);
+  const allowed = new Set(visibleProviders.length ? visibleProviders : ids);
+  ["provider", "fallback_provider_select"].forEach((id) => {
+    const select = $(id);
+    if (!select) return;
+    const current = select.value;
+    const visible = full.filter((option) => allowed.has(option.value));
+    if (current && !allowed.has(current)) {
+      const active = full.find((option) => option.value === current);
+      if (active) visible.unshift(active);
+    }
+    select.innerHTML = visible
+      .map(
+        (option) =>
+          `<option value="${escapeHtml(option.value)}">${escapeHtml(option.textContent)}</option>`,
+      )
+      .join("");
+    select.value =
+      current && Array.from(select.options).some((option) => option.value === current)
+        ? current
+        : visible[0]?.value || "";
+  });
+}
 function updateModelOptions(provider, selected = "", models = null) {
   const select = $("model_select");
   const choices = models?.length
@@ -4003,6 +4046,7 @@ function updateModelOptions(provider, selected = "", models = null) {
       : "__custom__";
     $("model_custom").style.display = choices.length ? "none" : "block";
   }
+  rememberSelectedModel(provider);
 }
 let modelsRequestGeneration = 0;
 async function fetchModels(provider, selected = "", apiKey = "") {
@@ -4163,6 +4207,8 @@ function confirmDialog({ title, text, confirmLabel }) {
 
 $("provider").addEventListener("change", () => {
   const provider = $("provider").value;
+  // Save the model that belongs to the provider being left behind.
+  rememberSelectedModel(activeProvider);
   const previousDefault = (PROVIDER_BASE_URLS[activeProvider] ?? "").replace(
     /\/+$/,
     "",
@@ -4178,7 +4224,8 @@ $("provider").addEventListener("change", () => {
   $("api_key").value = "";
   updateApiKeyHint(provider);
   updateGeminiToolsVisibility();
-  fetchModels(provider);
+  // Come back to the model this provider had before, not its first one.
+  fetchModels(provider, selectedModels[provider] ?? "");
 });
 let apiKeyFetchTimer = null;
 $("api_key").addEventListener("input", () => {
@@ -4403,6 +4450,129 @@ function modelRowMarkup(entry, checked) {
     `</label>`
   );
 }
+// The provider picker searches the supported providers and shows the chosen
+// one; its rows set the hidden select the model list already reads. The
+// checkbox in each row decides whether the Connection page lists that
+// provider, mirroring how the model rows decide the chat picker.
+function providerIsShown(provider) {
+  return !visibleProviders.length || visibleProviders.includes(provider);
+}
+function providerCatalogIds() {
+  return Array.from($("visible_models_provider").options)
+    .map((option) => option.value)
+    .filter(Boolean);
+}
+function providerStateLabel(shown) {
+  return shown ? t("settings.models.shown") : t("settings.models.hidden");
+}
+function providerRowMarkup(option) {
+  const id = option.value;
+  const label = option.textContent.trim();
+  const shown = providerIsShown(id);
+  // The slug is only worth a second line when it says more than the name.
+  const idLine =
+    label.toLowerCase() === id.toLowerCase()
+      ? ""
+      : `<span class="provider-id">${escapeHtml(id)}</span>`;
+  return (
+    `<div class="provider-row${shown ? "" : " hidden-provider"}" data-search="${escapeHtml(`${label} ${id}`.toLowerCase())}">` +
+    `<input type="checkbox" class="provider-show" value="${escapeHtml(id)}"${shown ? " checked" : ""} aria-label="${escapeHtml(t("settings.models.providerShowAria", { name: label }))}" />` +
+    `<button type="button" class="provider-option" data-provider="${escapeHtml(id)}" aria-label="${escapeHtml(t("settings.models.providerManageAria", { name: label }))}">` +
+    `<span class="provider-text">` +
+    `<span class="provider-name">${escapeHtml(label)}</span>` +
+    idLine +
+    `</span>` +
+    `</button>` +
+    `<span class="provider-state">${escapeHtml(providerStateLabel(shown))}</span>` +
+    `</div>`
+  );
+}
+function renderVisibleProviders() {
+  const list = $("visible-provider-list");
+  if (!list) return;
+  list.innerHTML = Array.from($("visible_models_provider").options)
+    .map(providerRowMarkup)
+    .join("");
+  syncVisibleProviders();
+  applyVisibleProvidersFilter();
+}
+// One place owns the pressed state and the selected chip, so rendering and
+// clicking cannot drift apart.
+function syncVisibleProviders() {
+  const select = $("visible_models_provider");
+  $("visible-provider-list")
+    .querySelectorAll(".provider-option")
+    .forEach((button) => {
+      const pressed = button.dataset.provider === select.value;
+      button.setAttribute("aria-pressed", String(pressed));
+      button.closest(".provider-row")?.classList.toggle("selected", pressed);
+    });
+  $("visible-provider-selected").textContent =
+    select.selectedOptions[0]?.textContent || "";
+}
+function updateProviderRowState(box) {
+  const row = box.closest(".provider-row");
+  if (!row) return;
+  row.classList.toggle("hidden-provider", !box.checked);
+  const state = row.querySelector(".provider-state");
+  if (state) state.textContent = providerStateLabel(box.checked);
+}
+function applyVisibleProvidersFilter() {
+  const term = $("visible-models-provider-search").value.trim().toLowerCase();
+  const items = $("visible-provider-list").querySelectorAll(".provider-row");
+  let shown = 0;
+  items.forEach((item) => {
+    const match = !term || (item.dataset.search || "").includes(term);
+    item.hidden = !match;
+    if (match) shown += 1;
+  });
+  // An empty catalog is not a search miss; the model list reports that state.
+  $("visible-provider-empty").hidden = !items.length || shown > 0;
+}
+$("visible-provider-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-provider]");
+  const select = $("visible_models_provider");
+  if (!button || select.value === button.dataset.provider) return;
+  select.value = button.dataset.provider;
+  // Update in place so the clicked button keeps keyboard focus.
+  syncVisibleProviders();
+  // The change handler clears the model search and loads this provider's list.
+  select.dispatchEvent(new Event("change"));
+});
+// Ticking a provider adds it to the Connection picker; unticking removes it.
+// The last visible provider stays ticked, because hiding every provider would
+// leave the chat with no provider to choose at all.
+$("visible-provider-list").addEventListener("change", (event) => {
+  const box = event.target.closest(".provider-show");
+  if (!box) return;
+  const ids = providerCatalogIds();
+  const shown = ids.filter((provider) => providerIsShown(provider));
+  const provider = box.value;
+  if (box.checked) {
+    if (!shown.includes(provider)) shown.push(provider);
+  } else {
+    const remaining = shown.filter((item) => item !== provider);
+    if (!remaining.length) {
+      box.checked = true;
+      showNotice(t("settings.models.providerMinimum"));
+      return;
+    }
+    shown.length = 0;
+    shown.push(...remaining);
+  }
+  // Every provider shown is stored as the empty default, so the value stays
+  // canonical when the checkbox is ticked back on.
+  visibleProviders =
+    shown.length === ids.length
+      ? []
+      : ids.filter((item) => shown.includes(item));
+  updateProviderRowState(box);
+  applyProviderVisibility();
+});
+$("visible-models-provider-search").addEventListener(
+  "input",
+  applyVisibleProvidersFilter,
+);
 function applyVisibleModelsFilter() {
   const rows = Array.from(
     $("visible-models-list").querySelectorAll(".visible-model-row"),
@@ -4536,6 +4706,13 @@ $("visible-models-all").addEventListener("click", () => {
   const provider = visibleModelsRenderedProvider;
   if (!provider) return;
   delete visibleModels[provider];
+  renderVisibleModels(provider, visibleModelsList);
+});
+$("visible-models-none").addEventListener("click", () => {
+  const provider = visibleModelsRenderedProvider;
+  if (!provider || !visibleModelsList.length) return;
+  // An empty list is a real restriction (show no model), not "no restriction".
+  visibleModels[provider] = [];
   renderVisibleModels(provider, visibleModelsList);
 });
 $("visible-models-list").addEventListener("change", storeVisibleModels);
@@ -5013,10 +5190,14 @@ async function loadSettings() {
     s.visible_models && typeof s.visible_models === "object"
       ? { ...s.visible_models }
       : {};
+  visibleProviders = Array.isArray(s.visible_providers)
+    ? s.visible_providers.map(String)
+    : [];
   const modelsPanelProvider = resolveSettingsProvider(s.provider);
   const modelsPanelChanged =
     $("visible_models_provider").value !== modelsPanelProvider;
   $("visible_models_provider").value = modelsPanelProvider;
+  renderVisibleProviders();
   if (modelsPanelChanged) {
     // The rendered list belongs to the previous provider, so drop it instead
     // of showing (or saving) those ids for this one.
@@ -5064,6 +5245,9 @@ async function loadSettings() {
   $("stream").checked = !!s.stream;
   $("fallback_enabled").checked = !!s.fallback_enabled;
   $("fallback_provider_select").value = s.fallback_provider ?? "openai";
+  // Filter both Connection provider selects now that their saved values are in
+  // place; the filter keeps the active value even when it was hidden.
+  applyProviderVisibility();
   geminiSettings.liveModel = s.gemini_live_model || "";
   geminiSettings.agent = s.gemini_agent || "";
   geminiSettings.decisionModel = s.gemini_decision_model || "";
@@ -5657,6 +5841,7 @@ function collectSettingsBody() {
     provider: $("provider").value,
     model: currentModel(),
     visible_models: visibleModels,
+    visible_providers: visibleProviders,
     base_url: $("base_url").value,
     system_prompt: $("system_prompt").value,
     skills: Array.from($("skills").selectedOptions).map((option) => option.value),
@@ -6013,9 +6198,14 @@ function renderUpdatePanel() {
   // the Update panel.
   $("settings-tab-update").classList.toggle("has-update", updateAvailable());
   const busy = updateState.running || updateState.pending;
-  // An incomplete tag or branch disables both actions, so the page never sends
-  // a target the server would reject.
-  const targetValid = updateTargetValid();
+  // The chip and the action buttons share one validity check: an incomplete
+  // tag or branch disables both actions, so the page never sends a target the
+  // server would reject.
+  const target = selectedUpdateTarget();
+  const targetValid = updateTargetValid(target);
+  $("update-target-summary").textContent = targetValid
+    ? updateTargetLabel(target.source, target.value)
+    : "";
   $("update-check").disabled = busy || !targetValid;
   $("update-run").disabled =
     busy ||
@@ -6050,6 +6240,14 @@ function renderUpdateTargetFields() {
   const source = $("update-source").value;
   $("update-tag-field").hidden = source !== "tag";
   $("update-branch-field").hidden = source !== "branch";
+  // The segmented buttons are the visible picker; the hidden select keeps the
+  // value the rest of the panel already reads.
+  document.querySelectorAll("[data-update-source]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.updateSource === source),
+    );
+  });
 }
 async function loadUpdateState(options = {}) {
   try {
@@ -6181,6 +6379,13 @@ async function startUpdate(mode) {
   }
 }
 $("update-source").addEventListener("change", renderUpdatePanel);
+document.querySelectorAll("[data-update-source]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if ($("update-source").value === button.dataset.updateSource) return;
+    $("update-source").value = button.dataset.updateSource;
+    renderUpdatePanel();
+  });
+});
 ["update-tag", "update-branch"].forEach((id) =>
   $(id).addEventListener("input", () => renderUpdatePanel()),
 );
@@ -7671,6 +7876,7 @@ function applyTranslations() {
   );
   updateApiKeyHint($("provider").value);
   updateDiscordTokenHint();
+  renderVisibleProviders();
   refreshVisibleModelsLanguage();
   renderCustomApiKeys();
   renderGeminiCapabilities(geminiCapabilityReport);

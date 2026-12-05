@@ -84,6 +84,190 @@ body.light-theme .schedule-item strong {
 body.light-theme .schedule-item small {
   color: #52627a;
 }
+/* Settings → Providers and models: searchable provider picker above the
+   shortlist. Its buttons set the hidden select the list reads. */
+.provider-picker {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.provider-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.provider-picker-label {
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.provider-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  border-radius: 999px;
+  background: rgba(129, 140, 248, 0.16);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+body.light-theme .provider-chip {
+  background: #e9eaff;
+  border-color: #9da6ef;
+  color: #27327f;
+}
+/* Providers are listed like models: a checkbox, the provider name, and a
+   Shown/Hidden badge. The name button still picks the provider whose models
+   the panel manages. */
+.provider-list {
+  display: grid;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: 2px;
+  padding-right: 2px;
+}
+.provider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #263555;
+  border-radius: 10px;
+  background: #0f1729;
+  font-size: 0.85rem;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    opacity 0.16s ease;
+}
+.provider-row:hover {
+  border-color: rgba(129, 140, 248, 0.55);
+  background: rgba(129, 140, 248, 0.08);
+}
+.provider-row[hidden] {
+  display: none;
+}
+.provider-row.selected {
+  border-color: rgba(129, 140, 248, 0.6);
+  background: rgba(129, 140, 248, 0.14);
+}
+.provider-row.hidden-provider {
+  background: transparent;
+  opacity: 0.82;
+}
+.provider-show {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #6366f1;
+  cursor: pointer;
+}
+body.light-theme .provider-show {
+  accent-color: #4f46e5;
+}
+.provider-picker .provider-option {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
+}
+.provider-picker .provider-option:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.provider-picker .provider-option[aria-pressed="true"],
+body.light-theme .provider-picker .provider-option[aria-pressed="true"] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+.provider-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.provider-name {
+  color: #e5e7eb;
+  font-weight: 600;
+  font-size: 0.87rem;
+  word-break: break-word;
+}
+.provider-id {
+  color: #8b9bb4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  word-break: break-all;
+}
+.provider-state {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid rgba(126, 226, 168, 0.4);
+  border-radius: 999px;
+  background: rgba(126, 226, 168, 0.12);
+  color: #7ee2a8;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+.provider-row.hidden-provider .provider-state {
+  border-color: #475569;
+  background: transparent;
+  color: #94a3b8;
+}
+body.light-theme .provider-row {
+  background: #f8fafc;
+  border-color: #dbe3ef;
+}
+body.light-theme .provider-row:hover {
+  background: #eef2ff;
+  border-color: #b9c4f8;
+}
+body.light-theme .provider-row.selected {
+  background: #e9eaff;
+  border-color: #9da6ef;
+}
+body.light-theme .provider-row.hidden-provider {
+  background: transparent;
+}
+body.light-theme .provider-name {
+  color: #172033;
+}
+body.light-theme .provider-id {
+  color: #64748b;
+}
+body.light-theme .provider-state {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #166534;
+}
+body.light-theme .provider-row.hidden-provider .provider-state {
+  border-color: #cbd5e1;
+  background: transparent;
+  color: #64748b;
+}
+.provider-show-hint {
+  margin: 0;
+}
+.provider-empty {
+  margin: 0;
+}
 .visible-models-list {
   display: grid;
   gap: 6px;
@@ -666,6 +850,73 @@ body.light-theme .network-option small {
    not hide the tag/branch field that the selected source does not use. */
 .update-target-field[hidden] {
   display: none;
+}
+/* Update target: a short source caption, a segmented picker and one field for
+   the chosen source, so the card reads as one choice instead of stacked form
+   rows. The hidden select stays as the value the panel reads. */
+.update-source-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.update-source-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.update-target-card .update-source-option {
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--glass-3);
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: center;
+}
+.update-target-card .update-source-option:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.update-target-card .update-source-option[aria-pressed="true"] {
+  background: rgba(129, 140, 248, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+body.light-theme .update-target-card .update-source-option[aria-pressed="true"] {
+  background: #e9eaff;
+  border-color: #9da6ef;
+  color: #27327f;
+}
+.update-target-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-3);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.update-target-summary:empty {
+  display: none;
+}
+.update-target-summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #818cf8;
 }
 .update-banner-card {
   display: grid;
