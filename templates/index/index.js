@@ -3951,6 +3951,32 @@ const PROVIDER_BASE_URLS = {
   lmstudio: "http://127.0.0.1:1234/v1",
   custom: "",
 };
+// The server owns the provider catalog (core/provider_catalog.py), so the page
+// renders its selectors and Base URL defaults from that one list instead of
+// keeping a second copy that drifts.
+function applyProviderCatalog(providers) {
+  if (!Array.isArray(providers) || !providers.length) return;
+  const options = providers
+    .filter((item) => item && item.id)
+    .map(
+      (item) =>
+        `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label || item.id)}</option>`,
+    )
+    .join("");
+  providers.forEach((item) => {
+    if (!item || !item.id) return;
+    PROVIDER_LABELS_WEB[item.id] = item.label || item.id;
+    // An empty catalog URL marks an endpoint the user must supply; keeping it
+    // empty is what stops another provider's host being used by default.
+    PROVIDER_BASE_URLS[item.id] = item.base_url || "";
+  });
+  $("provider").innerHTML = options;
+  $("fallback_provider_select").innerHTML = options;
+  $("visible_models_provider").innerHTML = options;
+  $("memory_provider").innerHTML =
+    `<option value="">${escapeHtml(t("memory.providerInherit"))}</option>` +
+    options;
+}
 function updateModelOptions(provider, selected = "", models = null) {
   const select = $("model_select");
   const choices = models?.length
@@ -4147,10 +4173,7 @@ $("provider").addEventListener("change", () => {
   } else {
     delete customBaseUrls[activeProvider];
   }
-  $("base_url").value =
-    customBaseUrls[provider] ??
-    PROVIDER_BASE_URLS[provider] ??
-    PROVIDER_BASE_URLS.openai;
+  $("base_url").value = customBaseUrls[provider] ?? PROVIDER_BASE_URLS[provider] ?? "";
   activeProvider = provider;
   $("api_key").value = "";
   updateApiKeyHint(provider);
@@ -4955,6 +4978,9 @@ async function loadSettings() {
     showNotice(t("settings.loadFailed", { error: error.message }), true);
     return;
   }
+  // The provider selectors and Base URL defaults come from the catalog, so
+  // they must be in place before the saved provider is selected below.
+  applyProviderCatalog(s.providers);
   availableSkills = (s.available_skills || []).map((skill) => skill.name);
   defaultSkills = Array.isArray(s.skills) ? s.skills.map(String) : [];
   connectionState.provider = s.provider ?? connectionState.provider;
