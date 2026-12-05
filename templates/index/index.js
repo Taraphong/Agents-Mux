@@ -4424,47 +4424,49 @@ function modelRowMarkup(entry, checked) {
 function renderVisibleProviders() {
   const list = $("visible-provider-list");
   if (!list) return;
-  const select = $("visible_models_provider");
-  const selected = select.value;
-  list.innerHTML = Array.from(select.options)
+  list.innerHTML = Array.from($("visible_models_provider").options)
     .map(
       (option) =>
-        `<button type="button" class="provider-option" data-provider="${escapeHtml(option.value)}" data-search="${escapeHtml(option.textContent.trim().toLowerCase())}" aria-pressed="${option.value === selected}">${escapeHtml(option.textContent)}</button>`,
+        `<button type="button" class="provider-option" data-provider="${escapeHtml(option.value)}" data-search="${escapeHtml(option.textContent.trim().toLowerCase())}">${escapeHtml(option.textContent)}</button>`,
     )
     .join("");
-  $("visible-provider-selected").textContent =
-    select.selectedOptions[0]?.textContent || "";
+  syncVisibleProviders();
   applyVisibleProvidersFilter();
 }
-function applyVisibleProvidersFilter() {
-  const term = $("visible-models-provider-search").value.trim().toLowerCase();
-  let shown = 0;
-  $("visible-provider-list")
-    .querySelectorAll(".provider-option")
-    .forEach((button) => {
-      const match = !term || (button.dataset.search || "").includes(term);
-      button.hidden = !match;
-      if (match) shown += 1;
-    });
-  $("visible-provider-empty").hidden = shown > 0;
-}
-$("visible-provider-list").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-provider]");
-  if (!button) return;
+// One place owns the pressed state and the selected chip, so rendering and
+// clicking cannot drift apart.
+function syncVisibleProviders() {
   const select = $("visible_models_provider");
-  if (select.value === button.dataset.provider) return;
-  select.value = button.dataset.provider;
-  // Update in place so the clicked button keeps keyboard focus.
   $("visible-provider-list")
     .querySelectorAll(".provider-option")
-    .forEach((option) =>
-      option.setAttribute(
+    .forEach((button) =>
+      button.setAttribute(
         "aria-pressed",
-        String(option.dataset.provider === select.value),
+        String(button.dataset.provider === select.value),
       ),
     );
   $("visible-provider-selected").textContent =
     select.selectedOptions[0]?.textContent || "";
+}
+function applyVisibleProvidersFilter() {
+  const term = $("visible-models-provider-search").value.trim().toLowerCase();
+  const buttons = $("visible-provider-list").querySelectorAll(".provider-option");
+  let shown = 0;
+  buttons.forEach((button) => {
+    const match = !term || (button.dataset.search || "").includes(term);
+    button.hidden = !match;
+    if (match) shown += 1;
+  });
+  // An empty catalog is not a search miss; the model list reports that state.
+  $("visible-provider-empty").hidden = !buttons.length || shown > 0;
+}
+$("visible-provider-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-provider]");
+  const select = $("visible_models_provider");
+  if (!button || select.value === button.dataset.provider) return;
+  select.value = button.dataset.provider;
+  // Update in place so the clicked button keeps keyboard focus.
+  syncVisibleProviders();
   // The change handler clears the model search and loads this provider's list.
   select.dispatchEvent(new Event("change"));
 });
@@ -4573,7 +4575,6 @@ async function loadVisibleModels() {
 // language switch must rebuild them without discarding ticks the user has not
 // saved.
 function refreshVisibleModelsLanguage() {
-  renderVisibleProviders();
   const list = $("visible-models-list");
   const boxes = Array.from(list.querySelectorAll('input[type="checkbox"]'));
   boxes.forEach((box) => {
@@ -7762,6 +7763,7 @@ function applyTranslations() {
   );
   updateApiKeyHint($("provider").value);
   updateDiscordTokenHint();
+  renderVisibleProviders();
   refreshVisibleModelsLanguage();
   renderCustomApiKeys();
   renderGeminiCapabilities(geminiCapabilityReport);

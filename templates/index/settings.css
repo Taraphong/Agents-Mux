@@ -139,7 +139,6 @@ body.light-theme .provider-chip {
   color: var(--muted);
   font-size: 0.78rem;
   font-weight: 600;
-  box-shadow: none;
   white-space: nowrap;
 }
 .provider-picker .provider-option:hover:not(:disabled) {
