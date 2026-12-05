@@ -230,12 +230,13 @@ export const I18N = {
     "settings.languageThaiDesc": "แสดงผลเป็นภาษาไทย",
     "settings.languageEnglishDesc": "แสดงผลเป็นภาษาอังกฤษ",
     "settings.group.agent": "Agent",
-    "settings.group.agentDesc": "ตัวตน บทบาท คำสั่งประจำ และ Skill ของ Agent",
+    "settings.group.agentDesc":
+      "ตัวตน บทบาท คำสั่งประจำ สิทธิ์เข้าถึงเครื่อง และ Skill ของ Agent",
     "settings.group.response": "การตอบ",
     "settings.group.responseDesc":
       "พารามิเตอร์การสร้างคำตอบและระดับการคิด",
     "settings.group.integrations": "ช่องทางและเครื่องมือ",
-    "settings.group.integrationsDesc": "Discord bot และ tool ของ Agent",
+    "settings.group.integrationsDesc": "Discord bot สำหรับรับข้อความจากภายนอก",
     "settings.group.security": "ความปลอดภัย",
     "settings.group.securityDesc": "Pairing Key และอุปกรณ์ที่เชื่อมต่อ",
     "settings.group.update": "อัปเดต",
@@ -1102,12 +1103,13 @@ export const I18N = {
     "settings.languageEnglishDesc": "Show the app in English",
     "settings.group.agent": "Agent",
     "settings.group.agentDesc":
-      "Identity, role, standing instructions and skills",
+      "Identity, role, standing instructions, machine access and skills",
     "settings.group.response": "Response",
     "settings.group.responseDesc":
       "Generation parameters and thinking level",
     "settings.group.integrations": "Channels and tools",
-    "settings.group.integrationsDesc": "Discord bot and Agent tools",
+    "settings.group.integrationsDesc":
+      "The Discord bot for incoming messages",
     "settings.group.security": "Security",
     "settings.group.securityDesc": "Pairing key and paired devices",
     "settings.group.update": "Update",
