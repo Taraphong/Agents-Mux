@@ -64,6 +64,24 @@ def test_index_component_assets_are_served_from_disk(app_module):
         assert response.data, filename
 
 
+def test_asset_cache_is_immutable_only_for_the_current_mtime(app_module):
+    from core.config import ASSET_CACHE_CONTROL, TEMPLATES_ROOT
+
+    client = app_module.app.test_client()
+    mtime = (TEMPLATES_ROOT / "index" / "settings.css").stat().st_mtime_ns
+
+    versioned = client.get(f"/templates/index/settings.css?v={mtime}")
+    assert versioned.status_code == 200
+    assert versioned.headers["Cache-Control"] == ASSET_CACHE_CONTROL
+
+    # Nested imports (@import, ES modules) have no current mtime in their URL,
+    # so a deploy must reach browsers that already cached the file.
+    for query in ("", "?v=0", f"?v={mtime + 1}", "?v=not-a-number"):
+        response = client.get(f"/templates/index/settings.css{query}")
+        assert response.status_code == 200, query
+        assert response.headers["Cache-Control"] == "no-cache", query
+
+
 def test_index_page_loads_javascript_as_an_es_module():
     from core.config import TEMPLATES_ROOT
 
