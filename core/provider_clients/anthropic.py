@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import requests
-
 import re
 
 from typing import TYPE_CHECKING, Any
@@ -21,6 +19,7 @@ if TYPE_CHECKING:
         get_api_key,
         get_base_url,
         normalize_usage,
+        provider_post,
         usage_with_finish_reason,
     )  # noqa: F401
 
@@ -38,6 +37,7 @@ def configure_helpers(source):
                 "get_api_key",
                 "get_base_url",
                 "normalize_usage",
+                "provider_post",
                 "usage_with_finish_reason",
             ]
         }
@@ -124,12 +124,11 @@ def _call_anthropic_impl(
             payload.pop("temperature", None)
     anthropic_url = f"{get_base_url('anthropic', settings)}/messages"
     ensure_secure_model_endpoint(anthropic_url)
-    response = requests.post(
+    response = provider_post(
         anthropic_url,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
         json=payload,
         timeout=90,
-        allow_redirects=False,
     )
     if 300 <= response.status_code < 400:
         raise RuntimeError(

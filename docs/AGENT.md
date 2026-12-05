@@ -77,10 +77,12 @@ the conversation and no saved history file is rewritten by a continuation.
 ```
 
 Answers `{"ok": true, "turn_id": "...", "cancelled": true}`. Cancellation is
-cooperative: the turn checks it before each provider call and each tool call, and
-a running `run_command` is killed (its whole process group) within about 100 ms.
-A provider request already in flight finishes first; the turn then stops with
-`409` instead of using the reply.
+cooperative in the turn loop: the turn checks it before each provider call and
+each tool call, and a running `run_command` is killed (its whole process group)
+within about 100 ms. A provider request already in flight is aborted too: the
+cancelled turn shuts its connection down, so the provider sees the client leave
+instead of answering into nothing, and the turn stops with `409` without using
+the reply.
 
 ## Streaming
 

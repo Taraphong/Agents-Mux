@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import requests
-
 import time
 
 from typing import TYPE_CHECKING, Any
@@ -22,6 +20,7 @@ if TYPE_CHECKING:
         get_api_key,
         get_base_url,
         normalize_usage,
+        provider_post,
         reasoning_token_count,
         usage_with_finish_reason,
         with_reasoning_tokens,
@@ -42,6 +41,7 @@ def configure_helpers(source):
                 "get_api_key",
                 "get_base_url",
                 "normalize_usage",
+                "provider_post",
                 "reasoning_token_count",
                 "usage_with_finish_reason",
                 "with_reasoning_tokens",
@@ -153,12 +153,11 @@ def _call_gemini_impl(
     if system_instruction:
         request_payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
     for attempt in range(3):
-        response = requests.post(
+        response = provider_post(
             request_url,
             params={"key": key},
             json=request_payload,
             timeout=90,
-            allow_redirects=False,
         )
         if 300 <= response.status_code < 400:
             raise RuntimeError(
