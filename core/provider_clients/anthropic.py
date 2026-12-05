@@ -66,12 +66,9 @@ def _data_from_events(body: str) -> dict[str, Any]:
         index = payload.get("index")
         if kind == "message_start":
             message = payload.get("message")
-            if isinstance(message, dict):
-                # Input tokens are only reported here; output tokens follow.
-                if isinstance(message.get("usage"), dict):
-                    usage.update(message["usage"])
-                if message.get("stop_reason"):
-                    stop_reason = str(message["stop_reason"])
+            # Input tokens are only reported here; output tokens follow later.
+            if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+                usage.update(message["usage"])
         elif kind == "content_block_start" and isinstance(index, int):
             block = payload.get("content_block")
             if isinstance(block, dict):

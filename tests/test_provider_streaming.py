@@ -179,9 +179,13 @@ class _ChatHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
         try:
-            _ChatHandler.seen.append(json.loads(raw))
+            body = json.loads(raw)
         except json.JSONDecodeError:
-            pass
+            body = {}
+        _ChatHandler.seen.append(body)
+        if "/strict" in self.path:
+            self._strict(body)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -199,6 +203,34 @@ class _ChatHandler(BaseHTTPRequestHandler):
             b"data: [DONE]\n\n"
         )
         self.wfile.flush()
+
+    def _strict(self, body: dict[str, Any]) -> None:
+        """Reject the streamed request once, then answer the plain JSON one."""
+        if body.get("stream"):
+            self._send(400, b'{"error": {"message": "stream is not supported"}}')
+            return
+        self._send(
+            200,
+            json.dumps(
+                {
+                    "choices": [
+                        {"message": {"content": "plain"}, "finish_reason": "stop"}
+                    ],
+                    "usage": {
+                        "prompt_tokens": 1,
+                        "completion_tokens": 1,
+                        "total_tokens": 2,
+                    },
+                }
+            ).encode(),
+        )
+
+    def _send(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *_args: object) -> None:
         return
@@ -244,6 +276,23 @@ def test_call_openai_asks_for_a_stream_and_reports_usage(
     sent = _ChatHandler.seen[0]
     assert sent["stream"] is True
     assert sent["stream_options"] == {"include_usage": True}
+
+
+def test_call_openai_falls_back_when_the_endpoint_rejects_streaming(
+    chat_server: str, monkeypatch
+) -> None:
+    monkeypatch.setattr(openai_client, "get_api_key", lambda *_args, **_kwargs: "")
+    reply = call_openai(
+        [{"role": "user", "content": "hi"}],
+        _openai_settings(f"{chat_server}/v1/strict"),
+    )
+
+    assert reply.text == "plain"
+    first, second = _ChatHandler.seen
+    assert first["stream"] is True
+    # The retry must not carry the streaming keys the endpoint refused.
+    assert "stream" not in second
+    assert "stream_options" not in second
 
 
 def test_call_openai_stops_mid_stream(chat_server: str, monkeypatch) -> None:
