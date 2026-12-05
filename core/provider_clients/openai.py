@@ -70,8 +70,7 @@ def _merge_tool_call(tool_calls: dict[int, dict[str, Any]], raw: Any) -> None:
     if not isinstance(index, int):
         index = len(tool_calls)
     call = tool_calls.setdefault(
-        index,
-        {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+        index, {"id": "", "function": {"name": "", "arguments": ""}}
     )
     call_id = raw.get("id")
     if isinstance(call_id, str) and call_id:

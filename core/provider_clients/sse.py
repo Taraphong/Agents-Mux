@@ -14,9 +14,8 @@ from typing import Any
 
 def is_event_stream(response: Any) -> bool:
     """Whether a response carries SSE, not the plain JSON a proxy may send."""
-    headers = getattr(response, "headers", None) or {}
-    content_type = str(headers.get("Content-Type") or "").lower()
-    return "text/event-stream" in content_type
+    content_type = str(response.headers.get("Content-Type") or "")
+    return "text/event-stream" in content_type.lower()
 
 
 def event_stream_text(response: Any) -> str:
@@ -25,10 +24,7 @@ def event_stream_text(response: Any) -> str:
     ``requests`` falls back to ISO-8859-1 for a ``text/event-stream`` body with
     no charset, which would mangle any Thai (or other non-Latin) answer.
     """
-    content = getattr(response, "content", b"")
-    if isinstance(content, bytes):
-        return content.decode("utf-8", "replace")
-    return str(content)
+    return response.content.decode("utf-8", "replace")
 
 
 def iter_sse(body: str) -> Iterator[tuple[str, str]]:

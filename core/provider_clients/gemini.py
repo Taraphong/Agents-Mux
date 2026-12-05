@@ -113,10 +113,9 @@ def _gemini_payload(response: Any) -> dict[str, Any]:
                 chunks.append(chunk)
         return _merge_gemini_chunks(chunks)
     data = response.json()
-    # Without alt=sse the same endpoint answers with an array of chunks.
-    if isinstance(data, list):
-        return _merge_gemini_chunks([item for item in data if isinstance(item, dict)])
-    return data
+    # Without alt=sse the same endpoint answers with an array of the chunks.
+    chunks = data if isinstance(data, list) else [data]
+    return _merge_gemini_chunks([item for item in chunks if isinstance(item, dict)])
 
 
 def gemini_schema_parameters(parameters: Any) -> dict[str, Any]:
