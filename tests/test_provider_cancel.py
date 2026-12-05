@@ -2,7 +2,8 @@
 
 A stopped turn must not leave the provider working on an answer nobody will
 read: the body is read in chunks and the connection is shut down as soon as the
-turn's cancel check flips.
+turn's cancel check flips. A provider that answers with an error must still have
+its body readable, because the route shows that body as the failure reason.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import pytest
 
@@ -18,11 +20,13 @@ from core.providers import PROVIDER_CANCEL, ProviderCancelled, provider_post
 
 
 class _ProviderHandler(BaseHTTPRequestHandler):
-    """Answer fast, or send a partial body and keep the request open."""
+    """Answer fast, send an error, or send a partial body and stay open."""
 
     def do_POST(self) -> None:  # noqa: N802 - the base class names it this way
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        body = b'{"answer": "ready"}'
+        if self.path.endswith("/error"):
+            self._send(500, b'{"error": {"message": "boom"}}')
+            return
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -33,6 +37,14 @@ class _ProviderHandler(BaseHTTPRequestHandler):
             self.wfile.flush()
             time.sleep(10)
             return
+        self.wfile.write(b'{"answer": "ready"}')
+        self.wfile.flush()
+
+    def _send(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
         self.wfile.write(body)
         self.wfile.flush()
 
@@ -50,6 +62,33 @@ def provider_server() -> Iterator[str]:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _chat_settings() -> dict[str, Any]:
+    return {
+        "provider": "openai",
+        "model": "test-model",
+        "base_url": "",
+        "system_prompt": "",
+        "machine_access": True,
+        "command_mode": "auto",
+        "agent_tool_timeout": 30,
+    }
+
+
+def _patch_chat_route(monkeypatch, provider_type: type[Any]) -> None:
+    """Patch the route but keep the real retry/cancellation logic in place."""
+    import core.providers
+
+    from routes import index as index_routes
+
+    monkeypatch.setattr(index_routes, "rate_limit_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(index_routes, "load_settings", _chat_settings)
+    monkeypatch.setattr(index_routes, "build_system_prompt", lambda *_a, **_k: "system")
+    monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        core.providers, "get_provider_class", lambda *_a, **_k: provider_type
+    )
 
 
 def test_stop_closes_a_provider_request_in_flight(provider_server) -> None:
@@ -81,3 +120,89 @@ def test_a_cancelled_turn_does_not_send_the_request(provider_server) -> None:
             provider_post(f"{provider_server}/chat/completions", json={"model": "x"})
     finally:
         PROVIDER_CANCEL.reset(token)
+
+
+def test_a_turn_cancelled_while_waiting_for_the_provider_answers_409(
+    engine, monkeypatch, provider_server
+) -> None:
+    """The real path: cancel arrives while the provider call is blocked."""
+    import app as app_module
+
+    from routes import index as index_routes
+
+    calls = {"count": 0}
+
+    class SlowProvider:
+        def __init__(self, _messages, _settings, _tools=None) -> None:
+            pass
+
+        def complete(self) -> Any:
+            calls["count"] += 1
+            response = provider_post(f"{provider_server}/slow", json={"model": "x"})
+            return response.json()
+
+    _patch_chat_route(monkeypatch, SlowProvider)
+    timer = threading.Timer(
+        0.4, index_routes._cancel_agent_turn, args=("turn-waiting",)
+    )
+    timer.start()
+    started = time.monotonic()
+    try:
+        with app_module.app.test_request_context(
+            "/api/chat",
+            method="POST",
+            json={
+                "messages": [{"role": "user", "content": "slow answer"}],
+                "turn_id": "turn-waiting",
+                "lang": "en",
+            },
+        ):
+            response = index_routes.chat()
+    finally:
+        timer.cancel()
+        index_routes.ACTIVE_AGENT_TURNS.pop("turn-waiting", None)
+
+    body = response.get_json()
+
+    assert response.status_code == 409
+    assert body["cancelled"] is True
+    assert body["turn_id"] == "turn-waiting"
+    # One attempt only: a stopped turn must not retry and spend tokens again.
+    assert calls["count"] == 1
+    # The request was cut instead of waiting for the slow provider to finish.
+    assert time.monotonic() - started < 3
+
+
+def test_a_provider_error_still_exposes_its_body_to_the_route(
+    engine, monkeypatch, provider_server
+) -> None:
+    import app as app_module
+
+    from routes import index as index_routes
+
+    class ErrorProvider:
+        def __init__(self, _messages, _settings, _tools=None) -> None:
+            pass
+
+        def complete(self) -> Any:
+            response = provider_post(f"{provider_server}/error", json={"model": "x"})
+            # The body was consumed by the helper, so the error still carries it.
+            response.raise_for_status()
+            return response.json()
+
+    _patch_chat_route(monkeypatch, ErrorProvider)
+    with app_module.app.test_request_context(
+        "/api/chat",
+        method="POST",
+        json={
+            "messages": [{"role": "user", "content": "fail"}],
+            "turn_id": "turn-error",
+            "lang": "en",
+        },
+    ):
+        response = index_routes.chat()
+
+    body = response.get_json()
+
+    assert response.status_code == 502
+    assert "boom" in body["error"]
