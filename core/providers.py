@@ -1621,6 +1621,14 @@ def _abort_response(response: requests.Response) -> None:
         getattr(getattr(response.raw, "_fp", None), "fp", None), "raw", None
     )
     sock = getattr(socket_io, "_sock", None)
+    if sock is None:
+        # The private handle moved (a requests/urllib3 upgrade): the turn still
+        # stops, but only when the body ends, so the provider keeps generating
+        # and billing. Logged so the upgrade is noticed before it costs tokens.
+        log_event(
+            "provider.abort_unavailable",
+            "Could not reach the provider socket to stop the request early",
+        )
     try:
         if sock is not None:
             sock.shutdown(socket.SHUT_RDWR)
