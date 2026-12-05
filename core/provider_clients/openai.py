@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import requests
-
 import json
 
 from typing import TYPE_CHECKING, Any
@@ -24,6 +22,7 @@ if TYPE_CHECKING:
         normalize_usage,
         openai_message,
         openai_reasoning,
+        provider_post,
         reasoning_token_count,
         rejects_sampling_params,
         status_message,
@@ -48,6 +47,7 @@ def configure_helpers(source):
                 "normalize_usage",
                 "openai_message",
                 "openai_reasoning",
+                "provider_post",
                 "reasoning_token_count",
                 "rejects_sampling_params",
                 "status_message",
@@ -108,12 +108,11 @@ def _call_openai_impl(
         payload["top_p"] = settings["top_p"]
     if reasoning_model and settings.get("thinking_level") in {"low", "medium", "high"}:
         payload["reasoning_effort"] = settings["thinking_level"]
-    response = requests.post(
+    response = provider_post(
         f"{base_url}/chat/completions",
         headers=headers,
         json=payload,
         timeout=90,
-        allow_redirects=False,
     )
     if 300 <= response.status_code < 400:
         raise RuntimeError(
