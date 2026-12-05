@@ -122,6 +122,26 @@ def test_a_cancelled_turn_does_not_send_the_request(provider_server) -> None:
         PROVIDER_CANCEL.reset(token)
 
 
+def test_an_abort_survives_a_response_without_the_private_socket() -> None:
+    """A changed urllib3 handle must degrade, not raise in the watchdog."""
+    from core import providers as provider_module
+
+    class Raw:
+        pass
+
+    class Response:
+        raw = Raw()
+        closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    response = Response()
+    provider_module._abort_response(response)
+
+    assert response.closed is True
+
+
 def test_a_turn_cancelled_while_waiting_for_the_provider_answers_409(
     engine, monkeypatch, provider_server
 ) -> None:
