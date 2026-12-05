@@ -1,6 +1,9 @@
-@import "./chat.css";
-@import "./settings.css";
-@import "./history.css";
+/* The version query only makes the URL distinct from the copies browsers
+   cached before nested assets revalidated; the server keeps these no-cache
+   because the value is not the file's mtime. */
+@import "./chat.css?v=1";
+@import "./settings.css?v=1";
+@import "./history.css?v=1";
 
 :root {
   color-scheme: dark;
@@ -1905,6 +1908,9 @@ body.light-theme .attach-button:hover {
     font-size: 0.82rem;
     line-height: 1.3;
   }
+  /* The longest label ("ผู้ให้บริการและโมเดล", "Providers and models") wraps
+     onto two lines inside a normal tile; that keeps the grid even instead of
+     leaving an empty half-row around a full-width button. */
   .settings-panel-head {
     margin-bottom: 12px;
   }

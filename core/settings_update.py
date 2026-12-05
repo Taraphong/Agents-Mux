@@ -30,6 +30,7 @@ from core.settings import (
     normalize_tool_timeouts,
     normalize_update_settings,
     normalize_visible_models,
+    normalize_visible_providers,
     parse_discord_ids,
     save_settings,
     stored_api_keys,
@@ -51,6 +52,7 @@ ALLOWED_SETTING_KEYS = {
     "provider",
     "model",
     "visible_models",
+    "visible_providers",
     "base_url",
     "system_prompt",
     "skills",
@@ -243,6 +245,9 @@ def apply_settings_payload(
     current["fallback_provider"] = normalize_provider(current.get("fallback_provider"))
     current["fallback_model"] = str(current.get("fallback_model") or "")[:200]
     current["visible_models"] = normalize_visible_models(current.get("visible_models"))
+    current["visible_providers"] = normalize_visible_providers(
+        current.get("visible_providers")
+    )
     current["gemini_live_model"] = str(current.get("gemini_live_model") or "").strip()[
         :120
     ]
