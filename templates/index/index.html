@@ -941,18 +941,50 @@
                       เลือกได้ว่าจะให้ตัวไหนแสดงในช่องเลือกโมเดลของหน้าคุย
                       ตัวที่ไม่เลือกจะยังใช้เป็น fallback หรือตั้งค่าอื่นได้
                     </p>
-                    <div class="models-controls">
-                      <label>
-                        <span data-i18n="settings.models.providerLabel">ค่าย</span>
-                        <select
-                          id="visible_models_provider"
-                          aria-label="เลือกค่ายที่ต้องการจัดการโมเดล"
-                          data-i18n-aria-label="settings.models.providerAria"
+                    <div class="provider-picker">
+                      <div class="provider-picker-head">
+                        <span
+                          class="provider-picker-label"
+                          data-i18n="settings.models.providerLabel"
+                          >ผู้ให้บริการ</span
                         >
-                          <option value="openai">OpenAI</option>
-                        </select>
-                      </label>
-                      <label>
+                        <span
+                          class="provider-chip"
+                          id="visible-provider-selected"
+                        ></span>
+                      </div>
+                      <input
+                        id="visible-models-provider-search"
+                        type="search"
+                        autocomplete="off"
+                        placeholder="พิมพ์ชื่อผู้ให้บริการ"
+                        aria-label="ค้นหาผู้ให้บริการ"
+                        data-i18n-placeholder="settings.models.providerSearchPlaceholder"
+                        data-i18n-aria-label="settings.models.providerSearchLabel"
+                      />
+                      <div
+                        class="provider-list"
+                        id="visible-provider-list"
+                        role="group"
+                        aria-label="เลือกผู้ให้บริการที่ต้องการจัดการโมเดล"
+                        data-i18n-aria-label="settings.models.providerAria"
+                      ></div>
+                      <p
+                        class="hint provider-empty"
+                        id="visible-provider-empty"
+                        hidden
+                        data-i18n="settings.models.providerNoMatch"
+                      >
+                        ไม่พบผู้ให้บริการที่ตรงกับคำค้น
+                      </p>
+                      <!-- The picker buttons set this select; the rest of the
+                           panel reads its value. -->
+                      <select id="visible_models_provider" hidden>
+                        <option value="openai">OpenAI</option>
+                      </select>
+                    </div>
+                    <div class="models-controls">
+                      <label class="full">
                         <span data-i18n="settings.models.searchLabel">ค้นหา</span>
                         <input
                           id="visible-models-search"

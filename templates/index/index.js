@@ -1,9 +1,12 @@
-import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js";
-import { installLanguageAwareFetch } from "./api.js";
-import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js";
-import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "./history.js";
-import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js";
-import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js";
+// The version query only makes the URL distinct from the copies browsers
+// cached before nested assets revalidated; the server keeps these no-cache
+// because the value is not the file's mtime.
+import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
+import { installLanguageAwareFetch } from "./api.js?v=1";
+import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
+import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "./history.js?v=1";
+import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
+import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 installLanguageAwareFetch();
@@ -4416,6 +4419,59 @@ function modelRowMarkup(entry, checked) {
     `</label>`
   );
 }
+// The provider picker searches the supported providers and shows the chosen
+// one; its buttons set the hidden select the model list already reads.
+function renderVisibleProviders() {
+  const list = $("visible-provider-list");
+  if (!list) return;
+  const select = $("visible_models_provider");
+  const selected = select.value;
+  list.innerHTML = Array.from(select.options)
+    .map(
+      (option) =>
+        `<button type="button" class="provider-option" data-provider="${escapeHtml(option.value)}" data-search="${escapeHtml(option.textContent.trim().toLowerCase())}" aria-pressed="${option.value === selected}">${escapeHtml(option.textContent)}</button>`,
+    )
+    .join("");
+  $("visible-provider-selected").textContent =
+    select.selectedOptions[0]?.textContent || "";
+  applyVisibleProvidersFilter();
+}
+function applyVisibleProvidersFilter() {
+  const term = $("visible-models-provider-search").value.trim().toLowerCase();
+  let shown = 0;
+  $("visible-provider-list")
+    .querySelectorAll(".provider-option")
+    .forEach((button) => {
+      const match = !term || (button.dataset.search || "").includes(term);
+      button.hidden = !match;
+      if (match) shown += 1;
+    });
+  $("visible-provider-empty").hidden = shown > 0;
+}
+$("visible-provider-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-provider]");
+  if (!button) return;
+  const select = $("visible_models_provider");
+  if (select.value === button.dataset.provider) return;
+  select.value = button.dataset.provider;
+  // Update in place so the clicked button keeps keyboard focus.
+  $("visible-provider-list")
+    .querySelectorAll(".provider-option")
+    .forEach((option) =>
+      option.setAttribute(
+        "aria-pressed",
+        String(option.dataset.provider === select.value),
+      ),
+    );
+  $("visible-provider-selected").textContent =
+    select.selectedOptions[0]?.textContent || "";
+  // The change handler clears the model search and loads this provider's list.
+  select.dispatchEvent(new Event("change"));
+});
+$("visible-models-provider-search").addEventListener(
+  "input",
+  applyVisibleProvidersFilter,
+);
 function applyVisibleModelsFilter() {
   const rows = Array.from(
     $("visible-models-list").querySelectorAll(".visible-model-row"),
@@ -4517,6 +4573,7 @@ async function loadVisibleModels() {
 // language switch must rebuild them without discarding ticks the user has not
 // saved.
 function refreshVisibleModelsLanguage() {
+  renderVisibleProviders();
   const list = $("visible-models-list");
   const boxes = Array.from(list.querySelectorAll('input[type="checkbox"]'));
   boxes.forEach((box) => {
@@ -5030,6 +5087,7 @@ async function loadSettings() {
   const modelsPanelChanged =
     $("visible_models_provider").value !== modelsPanelProvider;
   $("visible_models_provider").value = modelsPanelProvider;
+  renderVisibleProviders();
   if (modelsPanelChanged) {
     // The rendered list belongs to the previous provider, so drop it instead
     // of showing (or saving) those ids for this one.

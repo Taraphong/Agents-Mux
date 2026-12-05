@@ -84,6 +84,83 @@ body.light-theme .schedule-item strong {
 body.light-theme .schedule-item small {
   color: #52627a;
 }
+/* Settings → Providers and models: searchable provider picker above the
+   shortlist. Its buttons set the hidden select the list reads. */
+.provider-picker {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.provider-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.provider-picker-label {
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.provider-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  border-radius: 999px;
+  background: rgba(129, 140, 248, 0.16);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+body.light-theme .provider-chip {
+  background: #e9eaff;
+  border-color: #9da6ef;
+  color: #27327f;
+}
+.provider-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+.provider-picker .provider-option {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-3);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.provider-picker .provider-option:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.provider-picker .provider-option[aria-pressed="true"] {
+  background: rgba(129, 140, 248, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: var(--text);
+}
+body.light-theme .provider-picker .provider-option[aria-pressed="true"] {
+  background: #e9eaff;
+  border-color: #9da6ef;
+  color: #27327f;
+}
+.provider-empty {
+  margin: 0;
+}
 .visible-models-list {
   display: grid;
   gap: 6px;
