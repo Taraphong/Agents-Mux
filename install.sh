@@ -108,9 +108,8 @@ mkdir -p logs history
 
 # ---------- 5. Remove documentation the app never reads ----------
 # A git clone or a ZIP brings the README, the license and docs/ with it, but the
-# running app never opens them. Delete them after install so a phone keeps the
-# space, except the installation guides (docs/INSTALL.md and docs/INSTALL.th.md).
-# Set AI_WEB_KEEP_DOCS=1 to keep every documentation file.
+# running app never opens them. Delete every one of them after install so a phone
+# keeps the space. Set AI_WEB_KEEP_DOCS=1 to keep the documentation.
 if [ "${AI_WEB_KEEP_DOCS:-0}" = "1" ]; then
   info "Keeping README, LICENSE and docs/ (AI_WEB_KEEP_DOCS=1)"
 else
@@ -129,11 +128,9 @@ else
   if [ -d "$APP_DIR/docs" ] && [ ! -L "$APP_DIR/docs" ]; then
     for path in "$APP_DIR/docs"/*; do
       [ -e "$path" ] || continue
-      case "${path##*/}" in
-        INSTALL.md|INSTALL.th.md) continue ;;
-      esac
       remove_doc "$path"
     done
+    rmdir "$APP_DIR/docs" 2>/dev/null || true
   fi
   if [ -n "$REMOVED_DOCS" ]; then
     info "Removed unused documentation:$REMOVED_DOCS"
