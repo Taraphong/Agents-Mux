@@ -31,8 +31,8 @@ from core.providers import (
     same_secret,
     schedule_model_list_refresh,
 )
+from core.provider_catalog import PROVIDER_LABELS
 from core.settings import (
-    PROVIDER_LABELS,
     SETTINGS_LOCK,
     discord_access_allowed,
     get_discord_token,

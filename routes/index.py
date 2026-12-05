@@ -63,6 +63,7 @@ from core.log import APP_LOGS, APP_LOG_LOCK, log_event
 from core.messages import normalize_language, request_language, status_message
 from core.model_cache import MODEL_LIST_ERROR_LOGGED, forget_model_names
 from core.prompts import build_system_prompt
+from core.provider_catalog import PROVIDER_LABELS, PROVIDERS, provider_catalog_payload
 from core.providers import (
     CUT_FINISH_REASONS,
     GEMINI_DECISION_MODEL,
@@ -93,8 +94,6 @@ from core.schedule_store import (
     validate_cron,
 )
 from core.settings import (
-    PROVIDERS,
-    PROVIDER_LABELS,
     SETTINGS_LOCK,
     get_discord_token,
     load_settings,
@@ -734,6 +733,9 @@ def settings_get():
     discord_token = get_discord_token(settings)
     safe["discord_token"] = "••••••••" if discord_token else ""
     safe["has_discord_token"] = bool(discord_token)
+    # The page renders its provider selectors from this catalog, so the server
+    # stays the only place that knows a provider's label and endpoint.
+    safe["providers"] = provider_catalog_payload()
     safe["discord_status"] = discord_status()
     safe["available_skills"] = [
         {"name": item["name"], "description": item["description"]}

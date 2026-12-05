@@ -34,10 +34,13 @@ from core.model_cache import (
     remember_model_names,
 )
 from core.messages import status_message
-from core.settings import (
+from core.provider_catalog import (
+    BASE_URL_REQUIRED,
     PROVIDER_BASE_URLS,
     PROVIDER_ENV_KEYS,
     PROVIDER_LABELS,
+)
+from core.settings import (
     load_settings,
     normalize_provider,
     stored_api_keys,
@@ -214,8 +217,10 @@ def list_models(
     """Fetch the available models for a provider, using its API key."""
     provider = normalize_provider(provider)
     key = get_api_key(provider, settings)
-    if provider == "custom" and not get_base_url(provider, settings):
-        raise RuntimeError(status_message("en", "custom_base_url_missing"))
+    if provider in BASE_URL_REQUIRED and not get_base_url(provider, settings):
+        raise RuntimeError(
+            status_message("en", "base_url_required", label=PROVIDER_LABELS[provider])
+        )
     # A local llama-server/Ollama serves /models without a key, matching the
     # rule call_openai() and provider_readiness() use for the chat request.
     if not key and not keyless_loopback_provider(provider, settings):
@@ -355,9 +360,7 @@ def get_api_key(provider: str, settings: dict[str, Any] | None = None) -> str:
     settings = settings if settings is not None else load_settings()
     key = stored_api_keys(settings).get(provider, "")
     if not key:
-        key = str(
-            os.getenv(PROVIDER_ENV_KEYS.get(provider, "OPENAI_API_KEY"), "")
-        ).strip()
+        key = str(os.getenv(PROVIDER_ENV_KEYS.get(provider, ""), "")).strip()
     return key
 
 
@@ -387,8 +390,10 @@ def get_base_url(provider: str, settings: dict[str, Any] | None = None) -> str:
     stored_base = str(settings.get("base_url") or "").strip()
     if stored_base and normalize_provider(settings.get("provider")) == provider:
         return stored_base.rstrip("/")
-    # Return provider-specific default if no custom base URL set
-    return PROVIDER_BASE_URLS.get(provider, "https://api.openai.com/v1").rstrip("/")
+    # Return the provider's catalog endpoint when no custom Base URL is set. A
+    # provider without a default returns "", so the caller reports a missing
+    # Base URL instead of sending its key to another provider's host.
+    return PROVIDER_BASE_URLS.get(provider, "").rstrip("/")
 
 
 def key_looks_plausible(key: str, provider: str = "openai", base_url: str = "") -> bool:
@@ -469,12 +474,12 @@ def provider_key_check(
     key = get_api_key(provider, settings)
     base_url = get_base_url(provider, settings)
     model = str(settings.get("model") or "").strip()
-    # A custom provider is defined by its Base URL; without one the key would
-    # otherwise be sent to the default OpenAI host.
-    if provider == "custom" and not base_url:
+    # A provider with no catalog default is defined by its Base URL; without
+    # one the key must not be sent to a guessed host.
+    if provider in BASE_URL_REQUIRED and not base_url:
         return {
             "ready": False,
-            "reason": status_message(language, "custom_base_url_missing"),
+            "reason": status_message(language, "base_url_required", label=label),
             "status": None,
             "cached": False,
         }
@@ -492,7 +497,7 @@ def provider_key_check(
     try:
         # The key must not travel in clear text or follow a redirect here either;
         # the same guard protects the model-list fetch.
-        ensure_secure_model_endpoint(base_url or "https://api.openai.com/v1")
+        ensure_secure_model_endpoint(base_url)
         if provider == "gemini":
             response = requests.get(
                 f"{base_url}/models",
@@ -509,7 +514,7 @@ def provider_key_check(
             )
         else:
             response = requests.get(
-                f"{base_url or 'https://api.openai.com/v1'}/models",
+                f"{base_url}/models",
                 headers={"Authorization": f"Bearer {key}"},
                 timeout=20,
                 allow_redirects=False,
@@ -638,11 +643,11 @@ def provider_readiness(
     label = PROVIDER_LABELS[provider]
     key = get_api_key(provider, settings)
     base = {"provider": provider, "model": model}
-    if provider == "custom" and not get_base_url(provider, settings):
+    if provider in BASE_URL_REQUIRED and not get_base_url(provider, settings):
         return {
             **base,
             "ready": False,
-            "reason": status_message(language, "custom_base_url_missing"),
+            "reason": status_message(language, "base_url_required", label=label),
             "checked": "local",
         }
     keyless_local = keyless_loopback_provider(provider, settings)
