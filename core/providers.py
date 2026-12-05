@@ -1607,36 +1607,27 @@ def provider_cancel_requested() -> bool:
     return bool(check and check())
 
 
-def _response_socket(response: requests.Response) -> socket.socket | None:
-    """Find the live socket behind a streamed response.
-
-    ``requests``/urllib3 offer no way to abort a response that is already being
-    read, so the socket is reached through the private handles urllib3 keeps
-    (the connection in some versions, the ``http.client`` file object in
-    others). A missing handle only means the abort falls back to closing the
-    response, so this never has to be exact.
-    """
-    wrapped = getattr(getattr(response.raw, "_fp", None), "fp", None)
-    socket_io = getattr(wrapped, "raw", None)
-    candidates = (
-        getattr(getattr(response.raw, "_connection", None), "sock", None),
-        getattr(socket_io, "_sock", None),
-    )
-    return next((item for item in candidates if item is not None), None)
-
-
 def _abort_response(response: requests.Response) -> None:
-    """Interrupt a blocked body read by shutting the connection down"""
-    sock = _response_socket(response)
-    if sock is not None:
-        try:
-            sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
+    """Unblock a body read that is still waiting on the provider.
+
+    requests and urllib3 cannot cancel a response that is already being read,
+    so the socket is shut down through the ``http.client`` response urllib3
+    wraps (``raw._fp``). Those attributes are private: if a future urllib3
+    stops exposing them, only ``response.close()`` is left and the read ends
+    when the provider answers, so the change is a slower Stop, not a broken
+    page. ``tests/test_provider_cancel.py`` fails if that happens.
+    """
+    socket_io = getattr(
+        getattr(getattr(response.raw, "_fp", None), "fp", None), "raw", None
+    )
+    sock = getattr(socket_io, "_sock", None)
     try:
-        response.close()
-    except Exception:
+        if sock is not None:
+            sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
         pass
+    finally:
+        response.close()
 
 
 def provider_post(
@@ -1678,23 +1669,18 @@ def provider_post(
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     chunks: list[bytes] = []
-    interrupted = False
     try:
         for chunk in response.iter_content(chunk_size=65536):
             chunks.append(chunk)
-            if provider_cancel_requested():
-                interrupted = True
-                break
     except Exception:
         # Shutting the socket down breaks the read on purpose; only a real
         # provider or network failure is reported as one.
         if not provider_cancel_requested():
             raise
-        interrupted = True
     finally:
         finished.set()
         watcher.join(timeout=1)
-    if interrupted or provider_cancel_requested():
+    if provider_cancel_requested():
         response.close()
         raise ProviderCancelled("The provider request was cancelled")
     # Hand the body to the response so the caller parses it as before.
