@@ -858,7 +858,7 @@ def _handle_ask_user(arguments: dict[str, Any], approved: bool) -> dict[str, Any
 TOOL_REGISTRY.register(
     ToolSpec(
         name="read_file",
-        description="อ่านเนื้อหาของไฟล์ข้อความ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน (workspace)",
+        description="อ่านเนื้อหาของไฟล์ข้อความ เส้นทางสัมพัทธ์จะถูกแก้ไขภายในโฟลเดอร์ทำงาน",
         parameters={
             "type": "object",
             "properties": {
