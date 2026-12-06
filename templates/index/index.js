@@ -846,6 +846,110 @@ $("sidebar-toggle").addEventListener("click", () => {
   localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? "1" : "0");
   applySidebarCollapsed(sidebarCollapsed);
 });
+// Wide screens can also drag the sidebar edge to pick a width between the
+// minimum and the space the content pane needs. The value is remembered per
+// browser, like the collapsed state, and the handle is hidden on phones.
+const SIDEBAR_WIDTH_STORAGE_KEY = "ai-control-center-sidebar-width";
+const SIDEBAR_MIN_WIDTH = 200;
+const SIDEBAR_MAX_WIDTH = 520;
+const SIDEBAR_DEFAULT_WIDTH = 272;
+const sidebarResizer = $("sidebar-resizer");
+let sidebarWidth = SIDEBAR_DEFAULT_WIDTH;
+function sidebarMaxWidth() {
+  // Never let the sidebar eat the content pane: leave room for the chat
+  // composer even on a small laptop.
+  return Math.max(
+    SIDEBAR_MIN_WIDTH,
+    Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - 420),
+  );
+}
+function clampSidebarWidth(width) {
+  const value = Number(width);
+  if (!Number.isFinite(value)) return SIDEBAR_DEFAULT_WIDTH;
+  return Math.round(
+    Math.min(Math.max(value, SIDEBAR_MIN_WIDTH), sidebarMaxWidth()),
+  );
+}
+function applySidebarWidth(width, persist = false) {
+  sidebarWidth = clampSidebarWidth(width);
+  appRoot.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
+  if (sidebarResizer) {
+    sidebarResizer.setAttribute("aria-valuenow", String(sidebarWidth));
+    sidebarResizer.setAttribute("aria-valuemax", String(sidebarMaxWidth()));
+  }
+  if (persist) {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth));
+  }
+  return sidebarWidth;
+}
+applySidebarWidth(
+  localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY) ?? SIDEBAR_DEFAULT_WIDTH,
+);
+if (sidebarResizer) {
+  let sidebarDrag = null;
+  sidebarResizer.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    // The handle is hidden while the icon rail is active; ignore synthetic
+    // events that would otherwise resize the hidden sidebar.
+    if (appRoot.classList.contains("sidebar-collapsed")) return;
+    sidebarDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: sidebarWidth,
+    };
+    appRoot.classList.add("sidebar-resizing");
+    document.body.classList.add("sidebar-resizing");
+    try {
+      sidebarResizer.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointers and older engines cannot capture; the handle still
+      // receives the moves while the pointer stays over it.
+    }
+    event.preventDefault();
+  });
+  sidebarResizer.addEventListener("pointermove", (event) => {
+    if (!sidebarDrag || event.pointerId !== sidebarDrag.pointerId) return;
+    applySidebarWidth(
+      sidebarDrag.startWidth + (event.clientX - sidebarDrag.startX),
+    );
+  });
+  function finishSidebarDrag(event) {
+    if (!sidebarDrag || event.pointerId !== sidebarDrag.pointerId) return;
+    sidebarDrag = null;
+    appRoot.classList.remove("sidebar-resizing");
+    document.body.classList.remove("sidebar-resizing");
+    if (sidebarResizer.hasPointerCapture?.(event.pointerId)) {
+      sidebarResizer.releasePointerCapture(event.pointerId);
+    }
+    applySidebarWidth(sidebarWidth, true);
+  }
+  sidebarResizer.addEventListener("pointerup", finishSidebarDrag);
+  sidebarResizer.addEventListener("pointercancel", finishSidebarDrag);
+  sidebarResizer.addEventListener("dblclick", () => {
+    applySidebarWidth(SIDEBAR_DEFAULT_WIDTH, true);
+  });
+  sidebarResizer.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 48 : 16;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      applySidebarWidth(
+        sidebarWidth + (event.key === "ArrowRight" ? step : -step),
+        true,
+      );
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      applySidebarWidth(SIDEBAR_DEFAULT_WIDTH, true);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      applySidebarWidth(sidebarMaxWidth(), true);
+    }
+  });
+}
+window.addEventListener("resize", () => {
+  // The mobile drawer ignores the grid width; keep the stored value intact.
+  if (window.innerWidth <= 700) return;
+  applySidebarWidth(sidebarWidth);
+});
 // The collapsed sidebar only shows icons, so label the control under the
 // pointer (or keyboard focus) instead of relying on the delayed native title.
 const RAIL_ITEM_SELECTOR = ".new-chat, nav button, .history-item";
