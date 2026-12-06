@@ -271,6 +271,9 @@ function updateTemporaryIndicator() {
   button.setAttribute("aria-pressed", String(temporaryChat));
   button.title = label;
   button.setAttribute("aria-label", label);
+  // The shortcut is only an entry point: the other views never show it, and
+  // it goes away once the conversation has its first message.
+  button.hidden = activeView() !== "chat" || messages.length > 0;
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -1834,7 +1837,6 @@ document.querySelectorAll("nav button").forEach((button) =>
         document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
     // Starting a temporary chat only applies to the chat page.
-    $("temporary-chat").hidden = button.dataset.view !== "chat";
     updateTemporaryIndicator();
     document
       .querySelectorAll(".view")
@@ -8047,6 +8049,12 @@ document.querySelectorAll("[data-language-choice]").forEach((button) => {
   button.addEventListener("click", () =>
     setLanguage(button.dataset.languageChoice),
   );
+});
+// The shortcut follows the conversation, not a single code path: rendering a
+// history record or a fresh chat replaces the message list, so watch it here
+// instead of calling the update from each of those places.
+new MutationObserver(updateTemporaryIndicator).observe($("messages"), {
+  childList: true,
 });
 applyTranslations();
 loadChatMeta();
