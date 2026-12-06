@@ -69,7 +69,9 @@ from core.providers import (
     GEMINI_DECISION_MODEL,
     GEMINI_DEFAULT_AGENT,
     GEMINI_LIVE_FALLBACK_MODEL,
+    PROVIDER_CANCEL,
     PROVIDER_NETWORK_ERRORS,
+    ProviderCancelled,
     ProviderEmptyResponse,
     ProviderReply,
     STATUS_CACHE,
@@ -2772,9 +2774,17 @@ def _run_agent_turn(
             reasoning_parts: list[str] = []
 
             def ask_provider(active_settings: dict[str, Any]) -> ProviderReply:
-                reply = call_provider_reply(
-                    messages, active_settings, tools=tool_schemas
+                # Same turn id for the provider request: Stop can close a call
+                # that is still waiting for the model, not only the next round.
+                cancel_token = PROVIDER_CANCEL.set(
+                    lambda: _agent_turn_cancelled(turn_id)
                 )
+                try:
+                    reply = call_provider_reply(
+                        messages, active_settings, tools=tool_schemas
+                    )
+                finally:
+                    PROVIDER_CANCEL.reset(cancel_token)
                 if reply.reasoning:
                     reasoning_parts.append(reply.reasoning)
                 return reply
@@ -3104,6 +3114,14 @@ def _run_agent_turn(
                 ),
                 "turn_id": turn_id,
             }, status
+        except ProviderCancelled:
+            log_event(
+                "agent.cancelled",
+                "Closed the provider request on request",
+                provider=provider,
+                turn_id=turn_id,
+            )
+            return _cancelled_agent_payload(turn_id, language), 409
         except ProviderEmptyResponse as exc:
             log_event(
                 "provider.empty_response",

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import requests
-
+import json
 import time
 
 from typing import TYPE_CHECKING, Any
@@ -9,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.provider_clients.base import BaseProvider
 from core.provider_clients.registry import register_helper_consumer, register_provider
+from core.provider_clients.sse import event_stream_text, is_event_stream, iter_sse
 
 
 if TYPE_CHECKING:
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
         get_api_key,
         get_base_url,
         normalize_usage,
+        provider_post,
         reasoning_token_count,
         usage_with_finish_reason,
         with_reasoning_tokens,
@@ -42,6 +43,7 @@ def configure_helpers(source):
                 "get_api_key",
                 "get_base_url",
                 "normalize_usage",
+                "provider_post",
                 "reasoning_token_count",
                 "usage_with_finish_reason",
                 "with_reasoning_tokens",
@@ -51,6 +53,69 @@ def configure_helpers(source):
 
 
 register_helper_consumer(configure_helpers)
+
+
+def _merge_gemini_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Fold the streamed candidates back into one generateContent response."""
+    parts: list[dict[str, Any]] = []
+    text: list[str] = []
+    thought: list[str] = []
+    finish_reason = ""
+    usage: dict[str, Any] | None = None
+    for chunk in chunks:
+        if isinstance(chunk.get("usageMetadata"), dict):
+            usage = chunk["usageMetadata"]
+        candidates = chunk.get("candidates")
+        if not isinstance(candidates, list):
+            continue
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            content = candidate.get("content")
+            if isinstance(content, dict):
+                for part in content.get("parts") or []:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("functionCall"):
+                        # Keep the part as sent: Gemini 3 attaches a
+                        # thoughtSignature that a tool continuation replays.
+                        parts.append(part)
+                    elif isinstance(part.get("text"), str):
+                        (thought if part.get("thought") else text).append(part["text"])
+                    else:
+                        parts.append(part)
+            if candidate.get("finishReason"):
+                finish_reason = str(candidate["finishReason"])
+    content_parts: list[dict[str, Any]] = []
+    if thought:
+        content_parts.append({"text": "".join(thought), "thought": True})
+    if text:
+        content_parts.append({"text": "".join(text)})
+    content_parts.extend(parts)
+    merged: dict[str, Any] = {"content": {"parts": content_parts}}
+    if finish_reason:
+        merged["finishReason"] = finish_reason
+    return {"candidates": [merged], "usageMetadata": usage}
+
+
+def _gemini_payload(response: Any) -> dict[str, Any]:
+    """Return the generateContent response, assembled from SSE or JSON."""
+    if is_event_stream(response):
+        chunks: list[dict[str, Any]] = []
+        for _event, data in iter_sse(event_stream_text(response)):
+            if not data.strip():
+                continue
+            try:
+                chunk = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(chunk, dict):
+                chunks.append(chunk)
+        return _merge_gemini_chunks(chunks)
+    data = response.json()
+    # Without alt=sse the same endpoint answers with an array of the chunks.
+    chunks = data if isinstance(data, list) else [data]
+    return _merge_gemini_chunks([item for item in chunks if isinstance(item, dict)])
 
 
 def gemini_schema_parameters(parameters: Any) -> dict[str, Any]:
@@ -123,7 +188,9 @@ def _call_gemini_impl(
                 "thinkingLevel": thinking_level,
                 "includeThoughts": True,
             }
-    request_url = f"{get_base_url('gemini', settings)}/models/{model}:generateContent"
+    request_url = (
+        f"{get_base_url('gemini', settings)}/models/{model}:streamGenerateContent"
+    )
     ensure_secure_model_endpoint(request_url)
     request_payload: dict[str, Any] = {
         "contents": contents,
@@ -153,12 +220,11 @@ def _call_gemini_impl(
     if system_instruction:
         request_payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
     for attempt in range(3):
-        response = requests.post(
+        response = provider_post(
             request_url,
-            params={"key": key},
+            params={"alt": "sse", "key": key},
             json=request_payload,
             timeout=90,
-            allow_redirects=False,
         )
         if 300 <= response.status_code < 400:
             raise RuntimeError(
@@ -168,7 +234,7 @@ def _call_gemini_impl(
             break
         time.sleep(1.5 * (2**attempt))
     response.raise_for_status()
-    data = response.json()
+    data = _gemini_payload(response)
     usage = data.get("usageMetadata", {})
     candidates = data.get("candidates") or []
     candidate = candidates[0] if candidates else {}
