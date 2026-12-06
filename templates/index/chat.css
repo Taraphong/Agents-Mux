@@ -373,6 +373,7 @@ nav button,
   border-color: rgba(129, 140, 248, 0.55);
 }
 #chat-view {
+  position: relative;
   max-width: 900px;
   margin: 0 auto;
 }
@@ -1405,6 +1406,40 @@ body.light-theme .gemini-status.missing {
   background: transparent;
   border: 0;
   box-shadow: none;
+}
+/* The temporary-chat shortcut is the only control left from the old title
+   band. It floats over the empty conversation and, once the chat has its first
+   message, index.js hides it again. */
+.temp-chat {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 23;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px dashed var(--muted);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  cursor: pointer;
+}
+/* Outrank the app-wide `button:hover` accent fill, which would leave a dark
+   glyph on a dark square in the light theme. */
+.temp-chat:hover:not(:disabled),
+.temp-chat:focus-visible {
+  color: var(--text);
+  background: var(--hover-bg);
+  border-color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+.temp-chat[hidden] {
+  display: none;
 }
 /* Temporary chat: a header icon with a dashed outline. Pressed while the mode
    is on: the icon gains its slash and the button the same filled look as a

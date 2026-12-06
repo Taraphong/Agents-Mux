@@ -182,29 +182,31 @@
         aria-valuenow="272"
       ></div>
       <div class="layout">
-        <header>
-          <button
-            class="mobile-menu-toggle"
-            id="mobile-menu-toggle"
-            type="button"
-            aria-label="เปิดเมนู"
-            data-i18n-aria-label="header.openMenu"
-            aria-expanded="false"
-          >
-            ☰
-          </button>
-          <div class="header-title">
-            <h1 id="page-title" data-i18n="chat.title">แชตกับ AI</h1>
-          </div>
-          <div
-            class="header-tools"
-            aria-label="เครื่องมือแชต"
-            data-i18n-aria-label="header.toolsAria"
-          >
+        <h1 id="page-title" class="page-title" data-i18n="chat.title">
+          แชตกับ AI
+        </h1>
+        <button
+          class="mobile-menu-toggle"
+          id="mobile-menu-toggle"
+          type="button"
+          aria-label="เปิดเมนู"
+          data-i18n-aria-label="header.openMenu"
+          aria-expanded="false"
+        >
+          ☰
+        </button>
+        <div
+          id="notice"
+          class="notice"
+          role="status"
+          aria-live="polite"
+        ></div>
+        <div class="content">
+          <section id="chat-view" class="view active">
             <button
               type="button"
               id="temporary-chat"
-              class="header-icon theme-toggle"
+              class="temp-chat"
               title="เริ่มแชทชั่วคราว"
               aria-label="เริ่มแชทชั่วคราว"
               aria-pressed="false"
@@ -215,16 +217,6 @@
                   <path class="temporary-chat-slash" d="m3 3 18 18" /></svg
               ></span>
             </button>
-          </div>
-        </header>
-        <div
-          id="notice"
-          class="notice"
-          role="status"
-          aria-live="polite"
-        ></div>
-        <div class="content">
-          <section id="chat-view" class="view active">
             <div class="messages">
               <div id="messages">
                 <div class="session-divider">
