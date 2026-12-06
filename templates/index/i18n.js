@@ -344,7 +344,7 @@ export const I18N = {
       "เขียนทับเฉพาะไฟล์แอป แล้วรีสตาร์ตเซิร์ฟเวอร์ให้อัตโนมัติ",
     "settings.updateStepKeepTitle": "3. ข้อมูลเดิมยังอยู่",
     "settings.updateStepKeep":
-      "ไม่แตะ .env การตั้งค่า ประวัติ ใบรับรอง และ llm-wiki",
+      "ไม่แตะ .env การตั้งค่า ประวัติ และใบรับรอง",
     "settings.saveScopeHint": "การบันทึกมีผลกับการตั้งค่าทุกหมวด",
     "settings.agentInstructionsTitle": "คำสั่งประจำ Agent",
     "settings.agentInstructionsHint":
@@ -1225,7 +1225,7 @@ export const I18N = {
       "Replaces only the app files, then restarts the server for you",
     "settings.updateStepKeepTitle": "3. Your data stays",
     "settings.updateStepKeep":
-      "Leaves .env, settings, history, certificates and llm-wiki untouched",
+      "Leaves .env, settings, history and certificates untouched",
     "settings.saveScopeHint": "Saving applies to every section",
     "settings.agentInstructionsTitle": "Agent instructions",
     "settings.agentInstructionsHint":

@@ -276,7 +276,7 @@ def resolve_machine_path(raw_path: str, must_exist: bool = False) -> Path:
 
 
 def workspace_directory() -> Path:
-    """Return the agent working folder (the llm-wiki vault by default)."""
+    """Return the agent working folder."""
     root = Path(os.path.normpath(str(PROJECT_ROOT / WORKSPACE_ROOT)))
     root.mkdir(parents=True, exist_ok=True)
     return root
@@ -285,9 +285,9 @@ def workspace_directory() -> Path:
 def workspace_tool_path(raw_path: Any) -> Path:
     """Resolve a tool path against the agent working folder, not the app folder.
 
-    A relative path (or no path at all) belongs to the llm-wiki vault by
-    default, while an absolute path or one starting with ~ still reaches the
-    rest of the machine when machine access is on.
+    A relative path (or no path at all) belongs to the agent working folder,
+    while an absolute path or one starting with ~ still reaches the rest of
+    the machine when machine access is on.
     """
     text = "" if raw_path is None else str(raw_path).strip()
     if not text or text in {".", "./"}:
