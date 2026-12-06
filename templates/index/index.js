@@ -271,6 +271,9 @@ function updateTemporaryIndicator() {
   button.setAttribute("aria-pressed", String(temporaryChat));
   button.title = label;
   button.setAttribute("aria-label", label);
+  // The shortcut is only an entry point: the other views never show it, and
+  // it goes away once the conversation has its first message.
+  button.hidden = activeView() !== "chat" || messages.length > 0;
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -839,6 +842,14 @@ function applySidebarCollapsed(collapsed) {
   const button = $("sidebar-toggle");
   button.setAttribute("aria-expanded", String(!collapsed));
   button.textContent = collapsed ? "▤" : "◧";
+  // The label follows the action: the button collapses the bar when it is
+  // open and expands it from the rail. Keeping the data-i18n attributes in
+  // sync lets a language switch translate the current wording.
+  const labelKey = collapsed ? "sidebar.expand" : "sidebar.collapse";
+  button.dataset.i18nTitle = labelKey;
+  button.dataset.i18nAriaLabel = labelKey;
+  button.title = t(labelKey);
+  button.setAttribute("aria-label", t(labelKey));
 }
 applySidebarCollapsed(sidebarCollapsed);
 $("sidebar-toggle").addEventListener("click", () => {
@@ -952,7 +963,7 @@ window.addEventListener("resize", () => {
 });
 // The collapsed sidebar only shows icons, so label the control under the
 // pointer (or keyboard focus) instead of relying on the delayed native title.
-const RAIL_ITEM_SELECTOR = ".new-chat, nav button, .history-item";
+const RAIL_ITEM_SELECTOR = ".brand-toggle, .new-chat, nav button, .history-item";
 const railTooltip = $("rail-tooltip");
 let railTooltipSource = null;
 let railTooltipTitle = null;
@@ -1826,7 +1837,6 @@ document.querySelectorAll("nav button").forEach((button) =>
         document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
     // Starting a temporary chat only applies to the chat page.
-    $("temporary-chat").hidden = button.dataset.view !== "chat";
     updateTemporaryIndicator();
     document
       .querySelectorAll(".view")
@@ -8053,6 +8063,12 @@ document.querySelectorAll("[data-language-choice]").forEach((button) => {
   button.addEventListener("click", () =>
     setLanguage(button.dataset.languageChoice),
   );
+});
+// The shortcut follows the conversation, not a single code path: rendering a
+// history record or a fresh chat replaces the message list, so watch it here
+// instead of calling the update from each of those places.
+new MutationObserver(updateTemporaryIndicator).observe($("messages"), {
+  childList: true,
 });
 applyTranslations();
 loadChatMeta();
