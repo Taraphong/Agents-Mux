@@ -71,9 +71,6 @@ DEFAULT_SETTINGS = {
     ],
     "machine_access": True,
     "custom_api_keys": {},
-    # Agent mode lets one chat turn chain its own continuations and stream tool
-    # results. It changes no permission by itself: approvals still apply.
-    "agent_mode": False,
     # Default deadline for one tool call, with optional per-tool overrides.
     "agent_tool_timeout": AGENT_TOOL_TIMEOUT_SECONDS,
     "agent_tool_timeouts": {},
@@ -311,7 +308,9 @@ def load_settings() -> dict[str, Any]:
         # The round cap is the AGENT_MAX_ROUNDS constant, so an old key written
         # by an earlier build is dropped instead of carried into the next save.
         settings.pop("agent_max_rounds", None)
-        settings["agent_mode"] = bool(settings.get("agent_mode", False))
+        # Agent mode is chosen by the page now, so a switch stored by an earlier
+        # build is dropped instead of carried into the next save.
+        settings.pop("agent_mode", None)
         settings["agent_tool_timeout"] = normalize_tool_timeout(
             settings.get("agent_tool_timeout")
         )

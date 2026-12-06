@@ -73,7 +73,6 @@ ALLOWED_SETTING_KEYS = {
     "discord_allowed_channels",
     "machine_access",
     "tool_approval_policies",
-    "agent_mode",
     "agent_tool_timeout",
     "agent_tool_timeouts",
 }
@@ -101,7 +100,6 @@ LOCKED_ENDPOINT_KEYS = {"base_url"}
 LOCKED_PERMISSION_KEYS = {
     "machine_access",
     "command_mode",
-    "agent_mode",
     "discord_enabled",
     "discord_allowed_users",
     "discord_allowed_channels",
@@ -277,7 +275,6 @@ def apply_settings_payload(
     current["discord_allowed_users"] = allowed_users
     current["discord_allowed_channels"] = allowed_channels
     current["machine_access"] = bool(current.get("machine_access", True))
-    current["agent_mode"] = bool(current.get("agent_mode", False))
     current["agent_tool_timeout"] = normalize_tool_timeout(
         current.get("agent_tool_timeout")
     )

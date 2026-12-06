@@ -2770,7 +2770,9 @@ def _run_agent_turn(
             command_mode = normalize_command_mode(
                 body.get("command_mode", settings.get("command_mode", "manual"))
             )
-            agent_mode = bool(body.get("agent_mode", settings.get("agent_mode", False)))
+            # The page picks the mode (/ is plain chat, /agents is the agent
+            # workspace); there is no saved switch behind it.
+            agent_mode = bool(body.get("agent_mode", False))
             # Native function-calling schemas for the provider. Passed on every
             # provider call so models that support structured tool calls can use
             # them instead of the text-based <tool_call> protocol.
