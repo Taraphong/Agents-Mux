@@ -1599,6 +1599,10 @@ PROVIDER_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = (
     contextvars.ContextVar("provider_cancel", default=None)
 )
 PROVIDER_CANCEL_POLL_SECONDS = 0.1
+# An answer arrives as small events. Reading a fixed buffer would wait for it to
+# fill (or for the body to end), so Stop could not take effect until the model
+# was finished; ``read1`` returns whatever the provider has already sent.
+PROVIDER_READ_BYTES = 65536
 
 
 def provider_cancel_requested() -> bool:
@@ -1632,8 +1636,14 @@ def _abort_response(response: requests.Response) -> None:
     try:
         if sock is not None:
             sock.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass
+    except OSError as exc:
+        # A socket that refuses the shutdown is still handled: the read loop
+        # checks the turn after every chunk and stops there.
+        log_event(
+            "provider.abort_failed",
+            "Could not shut the provider socket down",
+            error=str(exc)[:200],
+        )
     finally:
         response.close()
 
@@ -1676,10 +1686,23 @@ def provider_post(
 
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
+    raw = response.raw
+    read1 = getattr(raw, "read1", None)
     chunks: list[bytes] = []
     try:
-        for chunk in response.iter_content(chunk_size=65536):
+        while True:
+            chunk = (
+                read1(PROVIDER_READ_BYTES, decode_content=True)
+                if read1 is not None
+                else raw.read(PROVIDER_READ_BYTES, decode_content=True)
+            )
+            if not chunk:
+                break
             chunks.append(chunk)
+            # Checked per chunk as well as in the watchdog: this is what ends a
+            # streamed answer as soon as the provider sends its next event.
+            if provider_cancel_requested():
+                break
     except Exception:
         # Shutting the socket down breaks the read on purpose; only a real
         # provider or network failure is reported as one.
@@ -1689,7 +1712,9 @@ def provider_post(
         finished.set()
         watcher.join(timeout=1)
     if provider_cancel_requested():
-        response.close()
+        # Best effort: let the provider see the client go away, so it stops
+        # generating instead of streaming into nothing.
+        _abort_response(response)
         raise ProviderCancelled("The provider request was cancelled")
     # Hand the body to the response so the caller parses it as before.
     response._content = b"".join(chunks)
