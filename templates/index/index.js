@@ -2866,7 +2866,7 @@ async function persistCompaction() {
     showNotice(t("chat.saveWarning"), true);
   }
 }
-async function compactContext({ automatic = false } = {}) {
+async function compactContext({ automatic = false, turnId = null, signal = null } = {}) {
   if (!messages.length) {
     if (!automatic) addCommandResult(t("context.empty"), true);
     return false;
@@ -2898,9 +2898,19 @@ async function compactContext({ automatic = false } = {}) {
         keep_recent: CONTEXT_KEEP_RECENT,
         model: $("chat-model-select")?.value || "",
         lang: currentLanguage,
+        turn_id: turnId || undefined,
       }),
+      signal: signal || undefined,
     });
     const data = await response.json();
+    if (response.status === 409 && data.cancelled) {
+      // The turn was stopped while this request was in flight: end the send the
+      // way an aborted request does, so its catch draws the divider instead of
+      // reporting that the compaction broke.
+      const stopped = new Error("cancelled");
+      stopped.name = "AbortError";
+      throw stopped;
+    }
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     if (!data.covered) {
       if (!automatic) addCommandResult(t("context.nothingToCompact"), true);
@@ -2929,6 +2939,9 @@ async function compactContext({ automatic = false } = {}) {
     }
     return true;
   } catch (error) {
+    // Stop aborted the request: the send's own catch draws the divider, and a
+    // failure notice here would say the compaction broke.
+    if (error.name === "AbortError") throw error;
     if (automatic) {
       showNotice(t("context.compactFailed", { error: error.message }), true);
     } else {
@@ -2940,10 +2953,10 @@ async function compactContext({ automatic = false } = {}) {
     return false;
   }
 }
-async function maybeAutoCompactContext() {
+async function maybeAutoCompactContext({ turnId = null, signal = null } = {}) {
   if (contextPercent() < CONTEXT_AUTO_COMPACT_PERCENT) return false;
   showNotice(t("context.autoCompacting"));
-  return compactContext({ automatic: true });
+  return compactContext({ automatic: true, turnId, signal });
 }
 function attachmentProviderUnsupported() {
   // An OpenAI-compatible payload only carries images, so a turn holding audio,
@@ -3282,11 +3295,18 @@ async function sendChatMessage(
     $("input").value = "";
     clearAttachment();
     resizeInput();
+    // The turn exists before the context work, so Stop reaches the compaction
+    // too: it summarises the whole older transcript, the largest request of a
+    // send, and a dead Stop button used to leave it running to completion.
+    const turnId = newMessageId();
+    runningTurnId = turnId;
+    const turn = { id: turnId, abort: new AbortController() };
+    activeTurn = turn;
     // Measure the turn that was just added, then compress the older part of
     // the conversation when the active context is about to overflow.
     await refreshContextReport();
     if (sessionToken !== chatSessionToken) return;
-    await maybeAutoCompactContext();
+    await maybeAutoCompactContext({ turnId, signal: turn.abort.signal });
     if (sessionToken !== chatSessionToken) return;
     const payload = {
       messages: activeContextMessages(),
@@ -3297,14 +3317,8 @@ async function sendChatMessage(
     };
     if (skills?.length) payload.skills = skills;
     const agentMode = agentModeEnabled;
-    const turnId = newMessageId();
-    runningTurnId = turnId;
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
-    // Stop applies to every turn, not only agent mode: one handle holds the id
-    // the server cancels and the request it is waiting on.
-    const turn = { id: turnId, abort: new AbortController() };
-    activeTurn = turn;
     let data;
     let responseStatus;
     if (agentMode) {

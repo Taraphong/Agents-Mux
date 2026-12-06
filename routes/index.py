@@ -2214,6 +2214,11 @@ def chat_compact():
         return limited
     body = request.get_json(silent=True) or {}
     language = normalize_language(body.get("lang"))
+    # A send runs this before its chat request, so it carries the same turn id:
+    # Stop ends the most expensive request of a send, not only the answer.
+    turn_id = str(body.get("turn_id") or "").strip()[:100]
+    if turn_id and _agent_turn_cancelled(turn_id):
+        return _json_status(_cancelled_agent_payload(turn_id, language), 409)
     try:
         messages = context_request_messages(body.get("messages"))
     except ValueError:
@@ -2247,11 +2252,21 @@ def chat_compact():
     settings["system_prompt"] = COMPACT_SYSTEM_PROMPT
     settings["thinking_level"] = "off"
     settings["max_tokens"] = COMPACT_SUMMARY_MAX_TOKENS
-    settings["stream"] = False
     provider = normalize_provider(settings.get("provider"))
     request_secrets = secret_values()
+    cancel_token = (
+        PROVIDER_CANCEL.set(lambda: _agent_turn_cancelled(turn_id)) if turn_id else None
+    )
     try:
         reply = call_provider_reply([{"role": "user", "content": transcript}], settings)
+    except ProviderCancelled:
+        log_event(
+            "chat.compact_cancelled",
+            "Stopped the compaction request with its turn",
+            provider=provider,
+            turn_id=turn_id,
+        )
+        return _json_status(_cancelled_agent_payload(turn_id, language), 409)
     except ProviderEmptyResponse:
         log_event(
             "chat.compact_failed", "The provider returned no summary", provider=provider
@@ -2304,6 +2319,9 @@ def chat_compact():
             event="chat.compact_failed",
             message="Could not compress the conversation context",
         )
+    finally:
+        if cancel_token is not None:
+            PROVIDER_CANCEL.reset(cancel_token)
     summary = redact_command_output(reply.text.strip(), request_secrets)[
         :COMPACT_SUMMARY_MAX_CHARS
     ]

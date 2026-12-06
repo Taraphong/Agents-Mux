@@ -159,6 +159,105 @@ def test_compaction_summarises_all_but_the_newest_messages(monkeypatch):
     assert seen["settings"]["max_tokens"] == index_routes.COMPACT_SUMMARY_MAX_TOKENS
 
 
+def _compact_request(turn_id: str | None = None) -> dict:
+    body: dict = {
+        "messages": [
+            {"role": "user", "content": f"message {index}"} for index in range(8)
+        ],
+        "keep_recent": 2,
+    }
+    if turn_id:
+        body["turn_id"] = turn_id
+    return body
+
+
+def test_compaction_of_a_stopped_turn_answers_409_without_calling_the_provider(
+    monkeypatch,
+):
+    calls = {"count": 0}
+
+    def fake_reply(*_args, **_kwargs):
+        calls["count"] += 1
+        raise AssertionError("a stopped turn must not start a compaction request")
+
+    monkeypatch.setattr(
+        index_routes,
+        "load_settings",
+        lambda: {"provider": "openai", "model": "gpt-4o-mini", "max_tokens": 2048},
+    )
+    monkeypatch.setattr(index_routes, "call_provider_reply", fake_reply)
+    index_routes._cancel_agent_turn("turn-stopped")
+    try:
+        response = make_client().post(
+            "/api/chat/compact", json=_compact_request("turn-stopped")
+        )
+    finally:
+        index_routes.ACTIVE_AGENT_TURNS.pop("turn-stopped", None)
+
+    body = response.get_json()
+    assert response.status_code == 409
+    assert body["cancelled"] is True
+    assert calls["count"] == 0
+
+
+def test_compaction_follows_the_turn_cancel(monkeypatch):
+    import core.providers as provider_module
+
+    bound = {}
+
+    def fake_reply(*_args, **_kwargs):
+        index_routes._cancel_agent_turn("turn-live")
+        bound["cancel_check"] = provider_module.provider_cancel_requested()
+        raise index_routes.ProviderCancelled("stopped")
+
+    monkeypatch.setattr(
+        index_routes,
+        "load_settings",
+        lambda: {"provider": "openai", "model": "gpt-4o-mini", "max_tokens": 2048},
+    )
+    monkeypatch.setattr(index_routes, "call_provider_reply", fake_reply)
+    try:
+        response = make_client().post(
+            "/api/chat/compact", json=_compact_request("turn-live")
+        )
+    finally:
+        index_routes.ACTIVE_AGENT_TURNS.pop("turn-live", None)
+
+    assert response.status_code == 409
+    # The provider call saw the turn's cancel check, so a Stop reaches it.
+    assert bound["cancel_check"] is True
+    # The binding is released for the next request on this worker.
+    assert provider_module.PROVIDER_CANCEL.get() is None
+
+
+def test_a_manual_compaction_carries_no_turn_cancel(monkeypatch):
+    """`/compact` on its own must not inherit another turn's cancel check."""
+    import core.providers as provider_module
+
+    seen = {}
+
+    class Reply:
+        text = "briefing"
+        usage = {}
+        reasoning = ""
+
+    def fake_reply(*_args, **_kwargs):
+        seen["bound"] = provider_module.provider_cancel_requested()
+        return Reply()
+
+    monkeypatch.setattr(
+        index_routes,
+        "load_settings",
+        lambda: {"provider": "openai", "model": "gpt-4o-mini", "max_tokens": 2048},
+    )
+    monkeypatch.setattr(index_routes, "call_provider_reply", fake_reply)
+    monkeypatch.setattr(index_routes, "secret_values", lambda: [])
+    response = make_client().post("/api/chat/compact", json=_compact_request())
+
+    assert response.status_code == 200
+    assert seen["bound"] is False
+
+
 def test_compaction_does_nothing_when_there_is_nothing_to_cover(monkeypatch):
     monkeypatch.setattr(
         index_routes,
