@@ -9,7 +9,10 @@
     <title>AI Control Center</title>
     <link rel="stylesheet" href="{{ asset_url('index', 'index.css') }}" />
   </head>
-  <body data-approval-placeholder="{{ approval_placeholder }}">
+  <body
+    data-approval-placeholder="{{ approval_placeholder }}"
+    data-page-mode="{{ page_mode }}"
+  >
     <div class="app">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside>
@@ -49,7 +52,7 @@
         </button>
         <nav>
           <button
-            class="active"
+            class="{% if page_mode == 'chat' %}active{% endif %}"
             data-view="chat"
             title="แชต"
             aria-label="แชต"
@@ -63,6 +66,23 @@
                 /></svg
             ></span>
             <span class="nav-label" data-i18n="nav.chat">แชต</span>
+          </button>
+          <button
+            class="{% if page_mode == 'agent' %}active{% endif %}"
+            data-view="agent"
+            title="Agents"
+            aria-label="Agents"
+            data-i18n-title="nav.agents"
+            data-i18n-aria-label="nav.agents"
+          >
+            <span class="nav-icon" aria-hidden="true"
+              ><svg viewBox="0 0 24 24">
+                <rect x="4" y="7" width="16" height="12" rx="2" />
+                <path d="M12 3v4" />
+                <path d="M8 13h.01" />
+                <path d="M16 13h.01" /></svg
+            ></span>
+            <span class="nav-label" data-i18n="nav.agents">Agents</span>
           </button>
           <button
             data-view="usage"
@@ -1229,10 +1249,6 @@
                       ใช้กฎของโหมดที่เลือก
                     </p>
                     <div class="grid approval-settings">
-                      <label class="toggle approval-toggle">
-                        <input type="checkbox" id="agent_mode" />
-                        <span data-i18n="settings.agentMode">โหมด Agent</span>
-                      </label>
                       <label>
                         <span data-i18n="settings.agentToolTimeout"
                           >เวลาจำกัดของเครื่องมือ (วินาที)</span
@@ -1245,11 +1261,6 @@
                           step="5"
                         />
                       </label>
-                      <small
-                        class="hint full"
-                        data-i18n="settings.agentModeHint"
-                        >ให้ Agent ทำงานหลายรอบต่อเนื่องและแสดงผลเครื่องมือแบบสด</small
-                      >
                       <small
                         class="hint full"
                         data-i18n="settings.agentToolTimeoutHint"

@@ -8,6 +8,12 @@ import { createHistoryTitleActions, historyMessagePayload, normalizeConversation
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
+// Plain chat and the agent workspace are separate pages that share this script.
+// The server renders the same UI with a page mode, and the mode decides whether
+// a turn runs the agent loop and which history kind the sidebar lists.
+const PAGE_MODE = document.body.dataset.pageMode === "agent" ? "agent" : "chat";
+const IS_AGENT_PAGE = PAGE_MODE === "agent";
+
 const $ = (id) => document.getElementById(id);
 installLanguageAwareFetch();
 // Monochrome line icons, drawn with currentColor so they follow the theme
@@ -251,14 +257,17 @@ function setModelStatus(key, vars = {}, title = "") {
 }
 function activeView() {
   return (
-    document.querySelector("nav button.active")?.dataset.view || "chat"
+    document.querySelector("nav button.active")?.dataset.view || PAGE_MODE
   );
 }
 function updatePageTitle() {
   const view = activeView();
+  // The agent workspace is the chat surface under another page mode, so both
+  // views name the conversation; only their fallback title differs.
+  const chatTitle = t(IS_AGENT_PAGE ? "chat.titleAgent" : "chat.title");
   $("page-title").textContent =
-    view === "chat"
-      ? conversationTitle || t("chat.title")
+    view === "chat" || view === "agent"
+      ? conversationTitle || chatTitle
       : t(`page.${view}`);
 }
 function setConversationTitle(title) {
@@ -273,7 +282,8 @@ function updateTemporaryIndicator() {
   button.setAttribute("aria-label", label);
   // The shortcut is only an entry point: the other views never show it, and
   // it goes away once the conversation has its first message.
-  button.hidden = activeView() !== "chat" || messages.length > 0;
+  const view = activeView();
+  button.hidden = (view !== "chat" && view !== "agent") || messages.length > 0;
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -800,6 +810,13 @@ function invalidateChatSession() {
   removeTypingIndicator();
   updateSendState();
 }
+function openChatSurface() {
+  // Both pages render the chat surface under the chat view id, so the clicked
+  // nav button is this page's own: the agent workspace never navigates to the
+  // plain chat page just to show a conversation it already loaded.
+  const view = IS_AGENT_PAGE ? "agent" : "chat";
+  document.querySelector(`[data-view="${view}"]`)?.click();
+}
 function startNewChat(mode = "new", temporary = false) {
   invalidateChatSession();
   conversationId = null;
@@ -817,7 +834,7 @@ function startNewChat(mode = "new", temporary = false) {
   renderMessages();
   refreshContextReport();
   updatePageTitle();
-  document.querySelector('[data-view="chat"]').click();
+  openChatSurface();
   closeSidebar();
   $("input").focus();
 }
@@ -1834,14 +1851,27 @@ async function answerQuestion(meta, card, answer) {
 }
 document.querySelectorAll("nav button").forEach((button) =>
   button.addEventListener("click", () => {
-        document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+    const view = button.dataset.view;
+    // Plain chat and the agent workspace are two pages, so switching between
+    // them loads the other page; each keeps its own transcript and history.
+    if (view === "chat" && IS_AGENT_PAGE) {
+      window.location.href = "/";
+      return;
+    }
+    if (view === "agent" && !IS_AGENT_PAGE) {
+      window.location.href = "/agents";
+      return;
+    }
+    // Both pages render the chat surface under the chat view id.
+    const surface = view === "agent" ? "chat" : view;
+    document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
-    // Starting a temporary chat only applies to the chat page.
+    // Starting a temporary chat only applies to the chat surface.
     updateTemporaryIndicator();
     document
       .querySelectorAll(".view")
       .forEach((v) => v.classList.remove("active"));
-    $(`${button.dataset.view}-view`).classList.add("active");
+    $(`${surface}-view`).classList.add("active");
     updatePageTitle();
     if (button.dataset.view === "settings") {
       loadSettings();
@@ -2723,6 +2753,9 @@ async function saveConversation(sessionToken = null, { skipTitle = false } = {})
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
+          // A conversation belongs to the page that created it, so the two
+          // sidebars never list each other's conversations.
+          kind: PAGE_MODE,
           messages: snapshot.map(historyMessagePayload),
           generation: conversationGeneration,
         }),
@@ -3085,26 +3118,6 @@ function attachmentProviderUnsupported() {
 // The running turn: the id the server cancels and the request to drop, so Stop
 // takes effect at once instead of waiting for the server's next checkpoint.
 let activeTurn = null;
-// The Settings form loads only when that view opens, so the chat keeps its own
-// copy of the saved agent-mode flag and refreshes it once at startup.
-let agentModeEnabled = false;
-
-async function refreshAgentMode() {
-  try {
-    const response = await fetch("/api/settings");
-    if (!response.ok) return;
-    const data = await response.json();
-    agentModeEnabled = data.agent_mode === true;
-    if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
-  } catch (error) {
-    // Keep the previous value; the send still works without agent mode.
-  }
-}
-
-$("agent_mode")?.addEventListener("change", () => {
-  agentModeEnabled = $("agent_mode").checked;
-});
-refreshAgentMode();
 
 function createAgentProgressCard() {
   // Tool results arrive while the turn runs; this card is the live record the
@@ -3430,7 +3443,9 @@ async function sendChatMessage(
       lang: currentLanguage,
     };
     if (skills?.length) payload.skills = skills;
-    const agentMode = agentModeEnabled;
+    // The page decides the mode: plain chat never runs the agent loop, and the
+    // agent workspace always does.
+    const agentMode = IS_AGENT_PAGE;
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
     let data;
@@ -5316,8 +5331,6 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
-  agentModeEnabled = s.agent_mode === true;
-  if ($("agent_mode")) $("agent_mode").checked = agentModeEnabled;
   if ($("agent_tool_timeout"))
     $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
   // The rows come from the registry-backed endpoint, so a newly registered tool
@@ -6009,7 +6022,6 @@ function collectSettingsBody() {
     discord_allowed_users: $("discord_allowed_users").value,
     machine_access: $("machine_access").checked,
     tool_approval_policies: collectToolApprovalPolicies(),
-    agent_mode: $("agent_mode").checked,
     // The per-tool deadlines are not editable from the page any more, so the
     // key is left out of the payload: saving settings keeps whatever the server
     // already has instead of overwriting it with an empty map.
@@ -6728,7 +6740,7 @@ function renderHistoryList(items) {
 }
 async function loadHistoryList() {
   try {
-    const response = await fetch("/api/history");
+    const response = await fetch(`/api/history?kind=${PAGE_MODE}`);
     if (!response.ok) throw new Error(`${response.status}`);
     renderHistoryList((await response.json()).items || []);
     if (pendingHistoryAppends.size) flushPendingAppends();
@@ -6792,9 +6804,9 @@ async function openConversation(id) {
   renderMessages();
   refreshContextReport();
   renderHistoryList(
-    (await (await fetch("/api/history")).json()).items || [],
+    (await (await fetch(`/api/history?kind=${PAGE_MODE}`)).json()).items || [],
   );
-  document.querySelector('[data-view="chat"]').click();
+  openChatSurface();
 }
 async function updateHistory(id, body) {
   const response = await fetch(`/api/history/${id}`, {
@@ -7340,6 +7352,15 @@ function applyStaticTranslations() {
         t(element.dataset.i18nAriaLabel),
       );
     });
+  // Both pages share this markup, so their own wording is applied here: a
+  // conditional data-i18n value would look like a missing key to the i18n check.
+  const historyTitle = document.querySelector(".history-title");
+  if (historyTitle) {
+    historyTitle.textContent = t(
+      IS_AGENT_PAGE ? "sidebar.agentHistory" : "sidebar.history",
+    );
+  }
+  updatePageTitle();
   syncLanguageChoices();
 }
 function syncLanguageChoices() {
