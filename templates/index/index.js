@@ -792,7 +792,7 @@ function invalidateChatSession() {
   chatBusyOwner = 0;
   // The turn belonged to the conversation that is being left: a late result
   // must not be able to cancel it or draw its stop divider in the new one.
-  activeAgentTurnId = null;
+  activeTurn = null;
   userStopTurnId = null;
   removeTypingIndicator();
   updateSendState();
@@ -2955,7 +2955,9 @@ function attachmentProviderUnsupported() {
     ? null
     : pendingAttachment;
 }
-let activeAgentTurnId = null;
+// The running turn: the id the server cancels and the request to drop, so Stop
+// takes effect at once instead of waiting for the server's next checkpoint.
+let activeTurn = null;
 // The Settings form loads only when that view opens, so the chat keeps its own
 // copy of the saved agent-mode flag and refreshes it once at startup.
 let agentModeEnabled = false;
@@ -3012,10 +3014,14 @@ function appendAgentToolResult(progress, event) {
 // turn ends the answer carries the result, so the card fades out and is gone.
 function finishAgentProgress(progress, status) {
   if (!progress || progress.done) return;
-  const ok = status >= 200 && status < 300;
   progress.done = true;
-  progress.title.textContent = t(ok ? "agent.finished" : "agent.stopped");
-  progress.card.classList.toggle("failed", !ok);
+  // A stopped turn leaves no card at all: the stop divider already says what
+  // happened, and a card left behind read like the agent was still working.
+  if (!(status >= 200 && status < 300)) {
+    progress.card.remove();
+    return;
+  }
+  progress.title.textContent = t("agent.finished");
   progress.card.classList.add("finished", "leaving");
   setTimeout(() => progress.card.remove(), 200);
 }
@@ -3066,11 +3072,12 @@ async function readAgentEventStream(response, onEvent) {
   return final;
 }
 
-async function requestAgentTurn(url, payload, onEvent) {
+async function requestAgentTurn(url, payload, onEvent, signal) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...payload, stream: true }),
+    signal,
   });
   const contentType = response.headers.get("content-type") || "";
   if (response.body && contentType.includes("text/event-stream")) {
@@ -3082,7 +3089,7 @@ async function requestAgentTurn(url, payload, onEvent) {
   return { status: response.status, data };
 }
 
-async function runAgentChain(payload, progress) {
+async function runAgentChain(payload, progress, signal) {
   // An agent turn can hand back a continuation instead of a final answer; the
   // page owns the transcript, so it posts the returned messages straight back.
   let current = payload;
@@ -3094,6 +3101,7 @@ async function runAgentChain(payload, progress) {
       (name, event) => {
         if (name === "tool_result") appendAgentToolResult(progress, event);
       },
+      signal,
     );
     last = result;
     if (
@@ -3114,21 +3122,26 @@ async function runAgentChain(payload, progress) {
   return last;
 }
 
-async function cancelActiveAgentTurn() {
-  if (!activeAgentTurnId) return;
-  // Remember which turn the user stopped so its 409 becomes a chat divider
-  // instead of a generic error bubble.
-  userStopTurnId = activeAgentTurnId;
-  showNotice(t("agent.cancelling"));
-  try {
-    await fetch("/api/agent/cancel", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ turn_id: activeAgentTurnId, lang: currentLanguage }),
-    });
-  } catch (error) {
-    // The turn keeps running; the server simply never sees the cancel.
-  }
+function cancelActiveTurn() {
+  if (!activeTurn) return;
+  const turn = activeTurn;
+  // Remember which turn the user stopped so it becomes a chat divider instead
+  // of a generic error bubble.
+  userStopTurnId = turn.id;
+  // Tell the server first: that flag kills a running command, stops the next
+  // tool round and closes a provider request still waiting for the model. It
+  // is not awaited, so the stop is instant on screen.
+  fetch("/api/agent/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turn_id: turn.id, lang: currentLanguage }),
+  }).catch(() => {
+    // The abort below ends the request, which cancels the turn as well.
+  });
+  // Drop the request instead of waiting for the reply: the page stops showing
+  // work (and frees the composer) the moment the user asks. This covers a
+  // normal chat turn as well as an agent one.
+  turn.abort.abort();
 }
 
 // A divider in the transcript records a user-initiated stop. It is stored with
@@ -3157,7 +3170,7 @@ let userStopTurnId = null;
 $("send").addEventListener("click", (event) => {
   if (!chatBusy) return;
   event.preventDefault();
-  cancelActiveAgentTurn();
+  cancelActiveTurn();
 });
 
 async function sendChatMessage(
@@ -3288,12 +3301,15 @@ async function sendChatMessage(
     runningTurnId = turnId;
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
-    if (agentMode) activeAgentTurnId = turnId;
+    // Stop applies to every turn, not only agent mode: one handle holds the id
+    // the server cancels and the request it is waiting on.
+    const turn = { id: turnId, abort: new AbortController() };
+    activeTurn = turn;
     let data;
     let responseStatus;
     if (agentMode) {
       agentProgress = createAgentProgressCard();
-      const result = await runAgentChain(payload, agentProgress);
+      const result = await runAgentChain(payload, agentProgress, turn.abort.signal);
       responseStatus = result.status;
       data = result.data;
       finishAgentProgress(agentProgress, responseStatus);
@@ -3302,6 +3318,7 @@ async function sendChatMessage(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: turn.abort.signal,
       });
       responseStatus = r.status;
       data = await r.json();
@@ -3419,7 +3436,7 @@ async function sendChatMessage(
       // Only the turn that owns the composer may release it, whichever session
       // it ran in; a newer send keeps its own busy state.
       removeTypingIndicator();
-      activeAgentTurnId = null;
+      activeTurn = null;
       chatBusy = false;
       chatBusyOwner = 0;
       pendingSkill = null;

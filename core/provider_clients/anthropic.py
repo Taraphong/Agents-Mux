@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import requests
-
+import json
 import re
 
 from typing import TYPE_CHECKING, Any
@@ -9,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.provider_clients.base import BaseProvider
 from core.provider_clients.registry import register_helper_consumer, register_provider
+from core.provider_clients.sse import event_stream_text, is_event_stream, iter_sse
 
 
 if TYPE_CHECKING:
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         get_api_key,
         get_base_url,
         normalize_usage,
+        provider_post,
         usage_with_finish_reason,
     )  # noqa: F401
 
@@ -38,6 +39,7 @@ def configure_helpers(source):
                 "get_api_key",
                 "get_base_url",
                 "normalize_usage",
+                "provider_post",
                 "usage_with_finish_reason",
             ]
         }
@@ -45,6 +47,87 @@ def configure_helpers(source):
 
 
 register_helper_consumer(configure_helpers)
+
+
+def _data_from_events(body: str) -> dict[str, Any]:
+    """Rebuild a messages response from the events of a streamed answer."""
+    blocks: dict[int, dict[str, Any]] = {}
+    partial_json: dict[int, list[str]] = {}
+    usage: dict[str, Any] = {}
+    stop_reason = ""
+    for event, data in iter_sse(body):
+        try:
+            payload = json.loads(data)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        kind = payload.get("type") or event
+        index = payload.get("index")
+        if kind == "message_start":
+            message = payload.get("message")
+            # Input tokens are only reported here; output tokens follow later.
+            if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+                usage.update(message["usage"])
+        elif kind == "content_block_start" and isinstance(index, int):
+            block = payload.get("content_block")
+            if isinstance(block, dict):
+                blocks[index] = dict(block)
+                if block.get("type") == "tool_use":
+                    partial_json[index] = []
+        elif kind == "content_block_delta" and isinstance(index, int):
+            block = blocks.get(index)
+            delta = payload.get("delta")
+            if block is None or not isinstance(delta, dict):
+                continue
+            delta_type = delta.get("type")
+            if delta_type == "text_delta" and isinstance(delta.get("text"), str):
+                block["text"] = str(block.get("text") or "") + delta["text"]
+            elif delta_type == "thinking_delta" and isinstance(
+                delta.get("thinking"), str
+            ):
+                block["thinking"] = str(block.get("thinking") or "") + delta["thinking"]
+            elif delta_type == "signature_delta" and isinstance(
+                delta.get("signature"), str
+            ):
+                # The signature is required to replay the thinking block on a
+                # tool continuation, so it rides along with the text.
+                block["signature"] = delta["signature"]
+            elif delta_type == "input_json_delta" and isinstance(
+                delta.get("partial_json"), str
+            ):
+                partial_json.setdefault(index, []).append(delta["partial_json"])
+        elif kind == "content_block_stop" and isinstance(index, int):
+            block = blocks.get(index)
+            if block is not None and block.get("type") == "tool_use":
+                raw = "".join(partial_json.get(index, [])).strip()
+                try:
+                    parsed = json.loads(raw) if raw else {}
+                except json.JSONDecodeError:
+                    parsed = {}
+                block["input"] = parsed if isinstance(parsed, dict) else {}
+        elif kind == "message_delta":
+            delta = payload.get("delta")
+            if isinstance(delta, dict) and delta.get("stop_reason"):
+                stop_reason = str(delta["stop_reason"])
+            if isinstance(payload.get("usage"), dict):
+                usage.update(payload["usage"])
+        elif kind == "error":
+            error = payload.get("error")
+            detail = error.get("message") if isinstance(error, dict) else None
+            raise RuntimeError(f"Anthropic stream error: {detail or 'unknown'}")
+    return {
+        "content": [blocks[index] for index in sorted(blocks)],
+        "usage": usage,
+        "stop_reason": stop_reason,
+    }
+
+
+def _anthropic_payload(response: Any) -> dict[str, Any]:
+    """Return the messages response, assembled from SSE or as plain JSON."""
+    if not is_event_stream(response):
+        return response.json()
+    return _data_from_events(event_stream_text(response))
 
 
 def anthropic_model_version(model: str) -> tuple[int, int] | None:
@@ -124,19 +207,21 @@ def _call_anthropic_impl(
             payload.pop("temperature", None)
     anthropic_url = f"{get_base_url('anthropic', settings)}/messages"
     ensure_secure_model_endpoint(anthropic_url)
-    response = requests.post(
+    # Stream the answer so a stopped turn closes the connection while the model
+    # is still generating, instead of paying for the whole reply.
+    payload["stream"] = True
+    response = provider_post(
         anthropic_url,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
         json=payload,
         timeout=90,
-        allow_redirects=False,
     )
     if 300 <= response.status_code < 400:
         raise RuntimeError(
             "The endpoint answered with a redirect; the API key is not forwarded across it"
         )
     response.raise_for_status()
-    data = response.json()
+    data = _anthropic_payload(response)
     usage = data.get("usage", {})
     # With thinking enabled the first content block is a thinking block, so
     # keep every text block (not content[0]) and join them: one answer can be

@@ -7,13 +7,16 @@ siblings. It logs through core.log directly; prompt assembly lives in
 """
 
 import base64
+import contextvars
 import ipaddress
 import json
 import os
 import re
 import secrets
+import socket
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -1585,6 +1588,140 @@ def anthropic_reasoning(blocks: list[Any]) -> str:
     )
 
 
+class ProviderCancelled(RuntimeError):
+    """The turn was stopped while its provider request was in flight."""
+
+
+# Cooperative cancellation for the provider request. A chat turn sets this to
+# its cancel check, so Stop can close a request that is still waiting for the
+# model instead of leaving it to finish an answer nobody will read.
+PROVIDER_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = (
+    contextvars.ContextVar("provider_cancel", default=None)
+)
+PROVIDER_CANCEL_POLL_SECONDS = 0.1
+# An answer arrives as small events. Reading a fixed buffer would wait for it to
+# fill (or for the body to end), so Stop could not take effect until the model
+# was finished; ``read1`` returns whatever the provider has already sent.
+PROVIDER_READ_BYTES = 65536
+
+
+def provider_cancel_requested() -> bool:
+    """Whether the turn owning this request asked it to stop."""
+    check = PROVIDER_CANCEL.get()
+    return bool(check and check())
+
+
+def _abort_response(response: requests.Response) -> None:
+    """Unblock a body read that is still waiting on the provider.
+
+    requests and urllib3 cannot cancel a response that is already being read,
+    so the socket is shut down through the ``http.client`` response urllib3
+    wraps (``raw._fp``). Those attributes are private: if a future urllib3
+    stops exposing them, only ``response.close()`` is left and the read ends
+    when the provider answers, so the change is a slower Stop, not a broken
+    page. ``tests/test_provider_cancel.py`` fails if that happens.
+    """
+    socket_io = getattr(
+        getattr(getattr(response.raw, "_fp", None), "fp", None), "raw", None
+    )
+    sock = getattr(socket_io, "_sock", None)
+    if sock is None:
+        # The private handle moved (a requests/urllib3 upgrade): the turn still
+        # stops, but only when the body ends, so the provider keeps generating
+        # and billing. Logged so the upgrade is noticed before it costs tokens.
+        log_event(
+            "provider.abort_unavailable",
+            "Could not reach the provider socket to stop the request early",
+        )
+    try:
+        if sock is not None:
+            sock.shutdown(socket.SHUT_RDWR)
+    except OSError as exc:
+        # A socket that refuses the shutdown is still handled: the read loop
+        # checks the turn after every chunk and stops there.
+        log_event(
+            "provider.abort_failed",
+            "Could not shut the provider socket down",
+            error=str(exc)[:200],
+        )
+    finally:
+        response.close()
+
+
+def provider_post(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    json: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+    timeout: float = 90,
+) -> requests.Response:
+    """POST to a provider, keeping the body interruptible while the turn runs.
+
+    The body is consumed in chunks while a watchdog honours the turn's cancel
+    check. A cancelled turn shuts the connection down, so the provider sees the
+    client go away instead of answering into nothing, and the body is cached on
+    the response so ``raise_for_status()``, ``.text`` and ``.json()`` keep
+    working exactly as they did with a blocking ``requests.post``.
+    """
+    if provider_cancel_requested():
+        raise ProviderCancelled("The provider request was cancelled before sending")
+    response = requests.post(
+        url,
+        headers=headers,
+        json=json,
+        params=params,
+        timeout=timeout,
+        allow_redirects=False,
+        stream=True,
+    )
+    cancel_check = PROVIDER_CANCEL.get()
+    finished = threading.Event()
+
+    def watch() -> None:
+        while not finished.wait(PROVIDER_CANCEL_POLL_SECONDS):
+            if cancel_check and cancel_check():
+                _abort_response(response)
+                return
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    raw = response.raw
+    read1 = getattr(raw, "read1", None)
+    chunks: list[bytes] = []
+    try:
+        while True:
+            chunk = (
+                read1(PROVIDER_READ_BYTES, decode_content=True)
+                if read1 is not None
+                else raw.read(PROVIDER_READ_BYTES, decode_content=True)
+            )
+            if not chunk:
+                break
+            chunks.append(chunk)
+            # Checked per chunk as well as in the watchdog: this is what ends a
+            # streamed answer as soon as the provider sends its next event.
+            if provider_cancel_requested():
+                break
+    except Exception:
+        # Shutting the socket down breaks the read on purpose; only a real
+        # provider or network failure is reported as one.
+        if not provider_cancel_requested():
+            raise
+    finally:
+        finished.set()
+        watcher.join(timeout=1)
+    if provider_cancel_requested():
+        # Best effort: let the provider see the client go away, so it stops
+        # generating instead of streaming into nothing.
+        _abort_response(response)
+        raise ProviderCancelled("The provider request was cancelled")
+    # Hand the body to the response so the caller parses it as before.
+    response._content = b"".join(chunks)
+    response.close()
+    return response
+
+
 # A timeout or a dropped connection means the provider or the network failed,
 # not the app: retry once and let the caller report it as such.
 from core.provider_clients.anthropic import (  # noqa: E402
@@ -1646,6 +1783,16 @@ def call_provider_reply(
         try:
             provider_type = get_provider_class(provider)
             reply = provider_type(messages, settings, tools).complete()
+        except ProviderCancelled:
+            log_event(
+                "provider.cancelled",
+                "The turn was stopped during the provider request",
+                provider=provider,
+                model=settings.get("model", ""),
+            )
+            # A stopped turn is not a failure, and retrying would spend the
+            # tokens the user just cancelled.
+            raise
         except PROVIDER_NETWORK_ERRORS as exc:
             log_event(
                 "provider.request",

@@ -108,7 +108,7 @@ python app.py
 
 - **Provider, model, and thinking level** are chosen in Settings and can be overridden for the next message from the toolbar above the chat box.
 - **Command execution mode** sits next to them: `Manual` (default) asks before an approval-required tool call, while `Auto` runs tools within the turn without that prompt. Per-tool policies in Settings can always ask or never ask. **Machine access** still decides which paths and commands the tools may reach.
-- **Agent mode** (Settings → Agent) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn and kills a running command. See [docs/AGENT.md](docs/AGENT.md).
+- **Agent mode** (Settings → Agent) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn, kills a running command and closes a provider request that is still waiting for the model. See [docs/AGENT.md](docs/AGENT.md).
 - **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text, trimmed to the first 20,000 characters with a notice; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
 - Markdown rendering can be turned off in Settings. Messages can be copied; Enter sends and Shift+Enter adds a newline.
 
