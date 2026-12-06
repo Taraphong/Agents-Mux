@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -140,6 +141,89 @@ def test_an_abort_survives_a_response_without_the_private_socket() -> None:
     provider_module._abort_response(response)
 
     assert response.closed is True
+
+
+class _FakeSocket:
+    """Enough of a socket for the abort helper to shut down."""
+
+    def __init__(self) -> None:
+        self.shut = False
+
+    def shutdown(self, _how: int) -> None:
+        self.shut = True
+
+
+class _FakeRaw:
+    """A provider body that hands over what it has, like urllib3's read1."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self.chunks = list(chunks)
+        self.calls: list[int] = []
+        self.sock = _FakeSocket()
+        self._fp = SimpleNamespace(
+            fp=SimpleNamespace(raw=SimpleNamespace(_sock=self.sock))
+        )
+
+    def read1(self, amt: int, decode_content: bool = True) -> bytes:
+        self.calls.append(amt)
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+class _FakeResponse:
+    def __init__(self, raw: _FakeRaw) -> None:
+        self.raw = raw
+        self.headers = {"Content-Type": "text/event-stream"}
+        self._content = b""
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_events_arrive_without_waiting_for_a_full_buffer(monkeypatch) -> None:
+    """An event is readable as soon as it arrives, not once 64 KB has."""
+    from core import providers as provider_module
+
+    raw = _FakeRaw([b'data: {"delta": "Hel"}\n\n', b'data: {"delta": "lo"}\n\n'])
+    response = _FakeResponse(raw)
+    monkeypatch.setattr(
+        provider_module.requests, "post", lambda *_args, **_kwargs: response
+    )
+    token = PROVIDER_CANCEL.set(lambda: False)
+    try:
+        result = provider_post("https://provider.test/v1/chat/completions")
+    finally:
+        PROVIDER_CANCEL.reset(token)
+
+    assert result._content == b'data: {"delta": "Hel"}\n\ndata: {"delta": "lo"}\n\n'
+    assert raw.calls == [provider_module.PROVIDER_READ_BYTES] * 3
+    assert raw.sock.shut is False
+
+
+def test_a_cancel_ends_the_read_at_the_next_event(monkeypatch) -> None:
+    from core import providers as provider_module
+
+    raw = _FakeRaw([b"data: 1\n\n", b"data: 2\n\n"])
+    response = _FakeResponse(raw)
+    monkeypatch.setattr(
+        provider_module.requests, "post", lambda *_args, **_kwargs: response
+    )
+    seen = {"checks": 0}
+
+    def cancel() -> bool:
+        seen["checks"] += 1
+        return seen["checks"] > 1
+
+    token = PROVIDER_CANCEL.set(cancel)
+    try:
+        with pytest.raises(ProviderCancelled):
+            provider_post("https://provider.test/v1/chat/completions")
+    finally:
+        PROVIDER_CANCEL.reset(token)
+
+    # One event was read, then the turn's cancel check ended the loop.
+    assert raw.calls == [provider_module.PROVIDER_READ_BYTES]
+    assert raw.sock.shut is True
 
 
 def test_a_turn_cancelled_while_waiting_for_the_provider_answers_409(
