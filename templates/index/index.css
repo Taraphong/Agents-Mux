@@ -30,12 +30,16 @@ body {
   color: #e5e7eb;
 }
 .app {
+  /* The expanded sidebar width is adjustable on wide screens; the CSS and
+     index.js both fall back to this value when nothing is stored. */
+  --sidebar-width: 272px;
+  position: relative;
   min-height: 100vh;
   /* Matches .layout, which is 100dvh; 100vh is the largest viewport and left
      a strip of body background under the app on tablets and wide phones. */
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: var(--sidebar-width) 1fr;
 }
 aside {
   border-right: 1px solid #24304a;
@@ -948,7 +952,7 @@ body {
   font-family: Geist, system-ui, sans-serif;
 }
 .app {
-  grid-template-columns: 272px 1fr;
+  grid-template-columns: var(--sidebar-width) 1fr;
   background: var(--surface);
 }
 aside {
@@ -3150,6 +3154,68 @@ nav button[hidden] {
   .app.sidebar-collapsed .layout {
     grid-column: 2;
   }
+}
+/* Drag handle on the sidebar's right edge. It is only available on wide
+   screens; phones keep the drawer and the icon rail keeps the collapse
+   button, so the two ways of shrinking the sidebar never fight each other. */
+.sidebar-resizer {
+  display: none;
+}
+@media (min-width: 701px) {
+  .sidebar-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--sidebar-width) - 3px);
+    z-index: 45;
+    display: block;
+    width: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .sidebar-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.15s ease;
+  }
+  .sidebar-resizer:hover::after,
+  .sidebar-resizer:focus-visible::after,
+  .app.sidebar-resizing .sidebar-resizer::after {
+    background: rgba(129, 140, 248, 0.75);
+  }
+  .sidebar-resizer:focus-visible::after {
+    box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.35);
+  }
+  body.light-theme .sidebar-resizer:hover::after,
+  body.light-theme .sidebar-resizer:focus-visible::after,
+  body.light-theme .app.sidebar-resizing .sidebar-resizer::after {
+    background: rgba(79, 70, 229, 0.7);
+  }
+  /* The rail has its own width; hide the handle so it cannot be confused with
+     the collapse button. */
+  .app.sidebar-collapsed .sidebar-resizer {
+    display: none;
+  }
+  /* No easing while dragging: the width must follow the pointer exactly. */
+  .app.sidebar-resizing {
+    transition: none;
+  }
+}
+body.sidebar-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+body.sidebar-resizing * {
+  cursor: col-resize !important;
 }
 #server-status-text {
   margin-top: 10px;
