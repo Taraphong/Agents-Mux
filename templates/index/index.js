@@ -2903,6 +2903,14 @@ async function compactContext({ automatic = false, turnId = null, signal = null 
       signal: signal || undefined,
     });
     const data = await response.json();
+    if (response.status === 409 && data.cancelled) {
+      // The turn was stopped while this request was in flight: end the send the
+      // way an aborted request does, so its catch draws the divider instead of
+      // reporting that the compaction broke.
+      const stopped = new Error("cancelled");
+      stopped.name = "AbortError";
+      throw stopped;
+    }
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     if (!data.covered) {
       if (!automatic) addCommandResult(t("context.nothingToCompact"), true);
@@ -3309,8 +3317,6 @@ async function sendChatMessage(
     };
     if (skills?.length) payload.skills = skills;
     const agentMode = agentModeEnabled;
-    // Stop applies to every turn, not only agent mode: one handle holds the id
-    // the server cancels and the request it is waiting on.
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
     let data;
