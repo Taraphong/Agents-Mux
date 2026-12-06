@@ -839,6 +839,14 @@ function applySidebarCollapsed(collapsed) {
   const button = $("sidebar-toggle");
   button.setAttribute("aria-expanded", String(!collapsed));
   button.textContent = collapsed ? "▤" : "◧";
+  // The label follows the action: the button collapses the bar when it is
+  // open and expands it from the rail. Keeping the data-i18n attributes in
+  // sync lets a language switch translate the current wording.
+  const labelKey = collapsed ? "sidebar.expand" : "sidebar.collapse";
+  button.dataset.i18nTitle = labelKey;
+  button.dataset.i18nAriaLabel = labelKey;
+  button.title = t(labelKey);
+  button.setAttribute("aria-label", t(labelKey));
 }
 applySidebarCollapsed(sidebarCollapsed);
 $("sidebar-toggle").addEventListener("click", () => {
@@ -952,7 +960,7 @@ window.addEventListener("resize", () => {
 });
 // The collapsed sidebar only shows icons, so label the control under the
 // pointer (or keyboard focus) instead of relying on the delayed native title.
-const RAIL_ITEM_SELECTOR = ".new-chat, nav button, .history-item";
+const RAIL_ITEM_SELECTOR = ".brand-toggle, .new-chat, nav button, .history-item";
 const railTooltip = $("rail-tooltip");
 let railTooltipSource = null;
 let railTooltipTitle = null;
