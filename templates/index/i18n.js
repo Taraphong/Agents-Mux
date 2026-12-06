@@ -591,9 +591,6 @@ export const I18N = {
     "agent.finished": "Agent ทำงานเสร็จแล้ว",
     "agent.toolDone": "ใช้ {name} สำเร็จ ({seconds} วินาที)",
     "agent.toolFailed": "ใช้ {name} ไม่สำเร็จ ({seconds} วินาที)",
-    "settings.agentMode": "โหมด Agent",
-    "settings.agentModeHint":
-      "ให้ Agent เรียกเครื่องมือต่อเนื่องหลายรอบ แสดงผลเครื่องมือแบบสด และทำงานต่ออัตโนมัติเมื่อครบรอบ — การอนุมัติยังเป็นไปตามโหมดและนโยบายรายเครื่องมือ",
     "settings.agentToolTimeout": "เวลาจำกัดของเครื่องมือ (วินาที)",
     "settings.agentToolTimeoutHint": "ใช้กับ run_command ซึ่งหยุดได้จริงด้วยการ kill process group",
     "tool.approvalPlaceholder": "AI ขอใช้เครื่องมือที่ต้องอนุมัติก่อน",
@@ -1474,9 +1471,6 @@ export const I18N = {
     "agent.finished": "Agent finished",
     "agent.toolDone": "Used {name} ({seconds}s)",
     "agent.toolFailed": "{name} failed ({seconds}s)",
-    "settings.agentMode": "Agent mode",
-    "settings.agentModeHint":
-      "Let the agent chain tool rounds, stream tool results live, and continue automatically when a round budget runs out. Approvals still follow the mode and per-tool policies.",
     "settings.agentToolTimeout": "Tool timeout (seconds)",
     "settings.agentToolTimeoutHint": "Applies to run_command, which can really be stopped by killing its process group.",
     "tool.approvalPlaceholder": "The AI requested a tool that needs approval first",
