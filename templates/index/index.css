@@ -3210,6 +3210,9 @@ nav button[hidden] {
   .app.sidebar-collapsed .history-title {
     display: none;
   }
+  .app.sidebar-collapsed .history-filter {
+    display: none;
+  }
   .app.sidebar-collapsed #history-list {
     width: 100%;
     margin-top: 8px;

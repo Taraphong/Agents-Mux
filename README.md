@@ -108,7 +108,7 @@ python app.py
 
 - **Provider, model, and thinking level** are chosen in Settings and can be overridden for the next message from the toolbar above the chat box.
 - **Command execution mode** sits next to them: `Manual` (default) asks before an approval-required tool call, while `Auto` runs tools within the turn without that prompt. Per-tool policies in Settings can always ask or never ask. **Machine access** still decides which paths and commands the tools may reach.
-- **Agent mode** (the **Agents** page) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn, kills a running command and closes a provider request that is still waiting for the model. See [docs/AGENT.md](docs/AGENT.md).
+- **Work mode** (the work side of the chat mode switch) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn, kills a running command and closes a provider request that is still waiting for the model. See [docs/AGENT.md](docs/AGENT.md).
 - **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text, trimmed to the first 20,000 characters with a notice; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
 - Markdown rendering can be turned off in Settings. Messages can be copied; Enter sends and Shift+Enter adds a newline.
 
@@ -145,7 +145,7 @@ The Settings view is grouped into cards:
 
 - **Connection** — provider, API key, Base URL, model list, a connection test, custom API keys that skills or schedules can reference, and the Gemini card.
 - **Gemini** — capability report for the stored key (multimodal, Live, Decisions, agents), Decisions runner, managed-agent runner, and a Live API start button that mints a short-lived token in the browser.
-- **Agent** — agent name, role, system prompt, the skills selected for every conversation, the command deadline, and the per-tool approval policy. Agent mode itself runs on its own **Agents** page, which keeps a separate conversation list from the plain chat page.
+- **Agent** — agent name, role, system prompt, the skills selected for every conversation, the command deadline, and the per-tool approval policy. Work mode is picked with the switch on a fresh conversation and keeps its own conversation list, separate from chat mode.
 - **Response** — response language (`auto`, Thai, English), response style, markdown, clarifying questions, temperature, top-p, max tokens, streaming, thinking level, and the fallback model.
 - **Integrations** — machine access and the Discord bot (token, prefix, allowlists).
 - **Security** — Pairing Keys and connected devices, with per-device revoke and sign-out.

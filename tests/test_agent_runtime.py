@@ -91,19 +91,22 @@ def test_agent_mode_hands_back_a_continuation(engine, monkeypatch):
     assert "messages" not in body
 
 
-def test_without_agent_mode_the_budget_still_fails(engine, monkeypatch):
+def test_plain_chat_ignores_model_tool_calls(engine, monkeypatch):
     import app as app_module
 
+    offered_tools = []
+
     def provider(_messages, _settings, tools=None):
+        offered_tools.append(tools)
         return ProviderReply(
-            text="",
+            text="just talking",
             usage={},
             tool_calls=[
                 {"id": "", "name": "read_file", "arguments": {"path": "notes.md"}}
             ],
         )
 
-    patch_chat(monkeypatch, provider)
+    _settings, calls = patch_chat(monkeypatch, provider)
     from routes import index as index_routes
 
     with app_module.app.test_request_context(
@@ -117,8 +120,11 @@ def test_without_agent_mode_the_budget_still_fails(engine, monkeypatch):
     ):
         response = index_routes.chat()
 
-    assert response.status_code == 502
-    assert "error" in response.get_json()
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["answer"] == "just talking"
+    # Chat mode never offers or executes a tool, even when the model asks.
+    assert offered_tools and not offered_tools[0]
+    assert calls == []
 
 
 def test_continue_runs_the_pending_calls_and_finishes(engine, monkeypatch):

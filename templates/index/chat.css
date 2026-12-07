@@ -304,7 +304,8 @@ form.chat-form {
 /* The Gemini tools entry points are only shown for the Gemini provider; the
    id selectors outrank the .attach-button display rule. */
 #gemini-tools-button[hidden],
-#gemini-open-tools[hidden] {
+#gemini-open-tools[hidden],
+#chat-command-mode[hidden] {
   display: none;
 }
 .attachment-chip {
@@ -1467,6 +1468,72 @@ body.light-theme .gemini-status.missing {
 body.light-theme #temporary-chat[aria-pressed="true"] {
   color: #172033;
   background: #e9edf5;
+}
+/* Chat / work mode switch: a small segmented pill above the empty
+   conversation. It is only offered before the first turn, and index.js hides
+   it again once the conversation has started. */
+.chat-mode-switch {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 23;
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.chat-mode-switch[hidden] {
+  display: none;
+}
+/* Keep the first divider clear of the floating switch: while the switch is
+   offered, the message list starts below it instead of underneath. */
+#chat-view:has(.chat-mode-switch:not([hidden])) #messages {
+  padding-top: 62px;
+}
+.chat-mode-option {
+  min-width: 78px;
+  height: 30px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+/* Outrank the app-wide `button:hover` accent fill: the selected side keeps its
+   white thumb, and the other side only brightens its label. */
+.chat-mode-option:hover:not([aria-pressed="true"]):not(:disabled) {
+  background: transparent;
+  color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+.chat-mode-option[aria-pressed="true"],
+.chat-mode-option[aria-pressed="true"]:hover:not(:disabled) {
+  background: #f5f5f5;
+  color: #111;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  filter: none;
+  transform: none;
+}
+body.light-theme .chat-mode-switch {
+  border-color: rgba(0, 0, 0, 0.08);
+  background: #e9e9e9;
+}
+body.light-theme .chat-mode-option[aria-pressed="true"],
+body.light-theme .chat-mode-option[aria-pressed="true"]:hover:not(:disabled) {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.2);
 }
 /* Context-window meter in the composer and the compaction marker in the chat */
 /* The composer is a dense toolbar, so the meter names its theme colours

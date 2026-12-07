@@ -9,10 +9,7 @@
     <title>AI Control Center</title>
     <link rel="stylesheet" href="{{ asset_url('index', 'index.css') }}" />
   </head>
-  <body
-    data-approval-placeholder="{{ approval_placeholder }}"
-    data-page-mode="{{ page_mode }}"
-  >
+  <body data-approval-placeholder="{{ approval_placeholder }}">
     <div class="app">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside>
@@ -52,7 +49,7 @@
         </button>
         <nav>
           <button
-            class="{% if page_mode == 'chat' %}active{% endif %}"
+            class="active"
             data-view="chat"
             title="แชต"
             aria-label="แชต"
@@ -66,23 +63,6 @@
                 /></svg
             ></span>
             <span class="nav-label" data-i18n="nav.chat">แชต</span>
-          </button>
-          <button
-            class="{% if page_mode == 'agent' %}active{% endif %}"
-            data-view="agent"
-            title="Agents"
-            aria-label="Agents"
-            data-i18n-title="nav.agents"
-            data-i18n-aria-label="nav.agents"
-          >
-            <span class="nav-icon" aria-hidden="true"
-              ><svg viewBox="0 0 24 24">
-                <rect x="4" y="7" width="16" height="12" rx="2" />
-                <path d="M12 3v4" />
-                <path d="M8 13h.01" />
-                <path d="M16 13h.01" /></svg
-            ></span>
-            <span class="nav-label" data-i18n="nav.agents">Agents</span>
           </button>
           <button
             data-view="usage"
@@ -185,6 +165,29 @@
         <div class="history-title" data-i18n="sidebar.history">
           ประวัติการพูดคุย
         </div>
+        <div
+          class="history-filter"
+          role="group"
+          aria-label="โหมดของประวัติ"
+          data-i18n-aria-label="sidebar.historyFilterAria"
+        >
+          <button
+            type="button"
+            class="history-filter-option"
+            data-history-kind="chat"
+            aria-pressed="true"
+          >
+            <span data-i18n="chat.modeChat">แชท</span>
+          </button>
+          <button
+            type="button"
+            class="history-filter-option"
+            data-history-kind="agent"
+            aria-pressed="false"
+          >
+            <span data-i18n="chat.modeWork">งาน</span>
+          </button>
+        </div>
         <div id="history-list"></div>
       </aside>
       <div
@@ -223,6 +226,30 @@
         ></div>
         <div class="content">
           <section id="chat-view" class="view active">
+            <div
+              id="chat-mode-switch"
+              class="chat-mode-switch"
+              role="group"
+              aria-label="โหมดการสนทนา"
+              data-i18n-aria-label="chat.modeGroup"
+            >
+              <button
+                type="button"
+                class="chat-mode-option"
+                data-chat-mode="chat"
+                aria-pressed="true"
+              >
+                <span data-i18n="chat.modeChat">แชท</span>
+              </button>
+              <button
+                type="button"
+                class="chat-mode-option"
+                data-chat-mode="agent"
+                aria-pressed="false"
+              >
+                <span data-i18n="chat.modeWork">งาน</span>
+              </button>
+            </div>
             <button
               type="button"
               id="temporary-chat"
