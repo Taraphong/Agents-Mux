@@ -316,23 +316,20 @@ function updateModeSwitch() {
   $("chat-command-mode").hidden = !isWorkMode();
   updateGeminiToolsVisibility();
 }
-function applyPageMode(mode, { reloadHistory, syncHistory = true } = {}) {
+function applyPageMode(mode, { reloadHistory } = {}) {
   const next = mode === "agent" ? "agent" : "chat";
-  const previousHistoryKind = historyViewKind;
-  const modeChanged = next !== pageMode;
+  const changed = next !== pageMode;
   pageMode = next;
-  // Choosing a mode also moves the sidebar to that mode's conversations, and
-  // opening a history record shows the list it came from.
-  if (syncHistory) historyViewKind = pageMode;
+  // The sidebar follows the mode unless the user browses the other list on
+  // purpose; a new or opened conversation starts from its own mode's list.
+  historyViewKind = pageMode;
   updateModeSwitch();
   updatePageTitle();
   updateHistoryFilter();
   applyHistoryHeading();
-  // Reload when either the mode or the browsed list changed; callers that
-  // re-render the list themselves pass false.
-  if (reloadHistory ?? (modeChanged || historyViewKind !== previousHistoryKind)) {
-    loadHistoryList();
-  }
+  // The sidebar lists one mode's conversations, so a mode change reloads it;
+  // callers that re-render the list themselves pass false.
+  if (reloadHistory ?? changed) loadHistoryList();
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
