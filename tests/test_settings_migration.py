@@ -55,6 +55,19 @@ def test_load_does_not_rewrite_an_already_migrated_file(settings_file):
     assert settings_file.read_text(encoding="utf-8") == before
 
 
+def test_a_stored_agent_mode_switch_is_dropped_on_load(settings_file):
+    # Agent mode is chosen by the page now. An older file still loads, and its
+    # retired switch must not survive into the next save.
+    settings_file.write_text(
+        json.dumps({"agent_mode": True, "agent_name": "Mux"}), encoding="utf-8"
+    )
+
+    loaded = settings_module.load_settings()
+
+    assert "agent_mode" not in loaded
+    assert loaded["agent_name"] == "Mux"
+
+
 def test_save_settings_is_reentrant_under_the_lock(settings_file):
     # /api/settings already holds SETTINGS_LOCK when it saves, so save_settings
     # must take the same (re-entrant) lock without deadlocking the caller.

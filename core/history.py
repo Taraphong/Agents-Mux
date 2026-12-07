@@ -214,9 +214,19 @@ def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:
         if isinstance(raw_title, str) and raw_title.strip()
         else existing_title.strip()[:100] or "New conversation"
     )
+    # A conversation belongs to one page: plain chat or the agent workspace.
+    # Records written before the split have no kind and stay in plain chat, and
+    # a caller that does not name a kind (a Discord turn, a scheduled job) keeps
+    # the kind already stored instead of moving the conversation.
+    stored_kind = payload.get("kind")
+    if stored_kind not in {"chat", "agent"}:
+        stored_kind = existing_record.get("kind")
+    if stored_kind not in {"chat", "agent"}:
+        stored_kind = "chat"
     record = {
         "id": conversation_id,
         "title": title,
+        "kind": stored_kind,
         "created_at": created_at,
         "updated_at": now.isoformat(timespec="seconds"),
         "locked": bool(existing_record.get("locked", False)),

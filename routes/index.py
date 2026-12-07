@@ -697,11 +697,29 @@ def page_asset(page: str, filename: str):
 
 @index_bp.get("/")
 def index():
-    """Render the single-page web application."""
+    """Render the plain chat page."""
     # The approval marker is stored verbatim so the server can recognise it, and
     # the page needs the exact text to show a translated line instead.
     return render_template(
-        "index/index.html", approval_placeholder=APPROVAL_PLACEHOLDER
+        "index/index.html",
+        approval_placeholder=APPROVAL_PLACEHOLDER,
+        page_mode="chat",
+    )
+
+
+@index_bp.get("/agents")
+def agents():
+    """Render the agent workspace: the same chat UI, driven in agent mode.
+
+    Plain chat and the agent workspace are separate pages so each keeps its own
+    transcript and sidebar list. They share one template because the whole chat
+    surface is one script; ``page_mode`` decides which mode the page runs and
+    which history kind it lists, and the two never mix.
+    """
+    return render_template(
+        "index/index.html",
+        approval_placeholder=APPROVAL_PLACEHOLDER,
+        page_mode="agent",
     )
 
 
@@ -892,6 +910,12 @@ def status_get():
 def history_list():
     """Return history summaries sorted by most recently updated."""
     records = []
+    # Each page lists only its own conversations: plain chat and the agent
+    # workspace share the history folder but not the sidebar. Records written
+    # before the split carry no kind and belong to plain chat.
+    requested_kind = str(request.args.get("kind") or "").strip().lower()
+    if requested_kind not in {"chat", "agent"}:
+        requested_kind = ""
     # The same conversation can exist more than once when an older build wrote a
     # relative path under history/history. Keep only the newest copy per id so
     # the sidebar never lists one conversation twice.
@@ -905,6 +929,8 @@ def history_list():
             if not isinstance(record, dict):
                 # A stray list/scalar JSON file must not break the whole list.
                 continue
+            if requested_kind and str(record.get("kind") or "chat") != requested_kind:
+                continue
             item = {
                 key: record.get(key)
                 for key in (
@@ -914,6 +940,7 @@ def history_list():
                     "updated_at",
                     "locked",
                     "pinned",
+                    "kind",
                 )
             }
             identity = item.get("id")
@@ -2743,7 +2770,9 @@ def _run_agent_turn(
             command_mode = normalize_command_mode(
                 body.get("command_mode", settings.get("command_mode", "manual"))
             )
-            agent_mode = bool(body.get("agent_mode", settings.get("agent_mode", False)))
+            # The page picks the mode (/ is plain chat, /agents is the agent
+            # workspace); there is no saved switch behind it.
+            agent_mode = bool(body.get("agent_mode", False))
             # Native function-calling schemas for the provider. Passed on every
             # provider call so models that support structured tool calls can use
             # them instead of the text-based <tool_call> protocol.

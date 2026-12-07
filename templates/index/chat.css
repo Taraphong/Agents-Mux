@@ -1699,18 +1699,6 @@ body.light-theme .chat-form #send.stop-round,
 .chat-form #send.stop-round:hover:not(:disabled) {
   filter: brightness(0.9);
 }
-.approval-toggle {
-  align-self: end;
-  min-height: 40px;
-  margin: 0;
-  padding: 0 12px;
-  border: 1px solid var(--line-soft, #1e1e1e);
-  border-radius: 9px;
-  background: var(--glass-bg-soft, transparent);
-}
-.approval-toggle span {
-  margin-bottom: 0;
-}
 .approval-list-head {
   display: flex;
   flex-wrap: wrap;
