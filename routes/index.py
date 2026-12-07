@@ -698,13 +698,12 @@ def page_asset(page: str, filename: str):
 
 @index_bp.get("/")
 def index():
-    """Render the plain chat page."""
+    """Render the chat page, whose switch picks chat or work mode."""
     # The approval marker is stored verbatim so the server can recognise it, and
     # the page needs the exact text to show a translated line instead.
     return render_template(
         "index/index.html",
         approval_placeholder=APPROVAL_PLACEHOLDER,
-        page_mode="chat",
     )
 
 
@@ -905,9 +904,9 @@ def status_get():
 def history_list():
     """Return history summaries sorted by most recently updated."""
     records = []
-    # Each page lists only its own conversations: plain chat and the agent
-    # workspace share the history folder but not the sidebar. Records written
-    # before the split carry no kind and belong to plain chat.
+    # Each sidebar lists only its own mode's conversations: chat and work share
+    # the history folder but not the list. Records written before the split
+    # carry no kind and belong to plain chat.
     requested_kind = str(request.args.get("kind") or "").strip().lower()
     if requested_kind not in {"chat", "agent"}:
         requested_kind = ""

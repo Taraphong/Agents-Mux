@@ -9,10 +9,7 @@
     <title>AI Control Center</title>
     <link rel="stylesheet" href="{{ asset_url('index', 'index.css') }}" />
   </head>
-  <body
-    data-approval-placeholder="{{ approval_placeholder }}"
-    data-page-mode="{{ page_mode }}"
-  >
+  <body data-approval-placeholder="{{ approval_placeholder }}">
     <div class="app">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside>
@@ -52,7 +49,7 @@
         </button>
         <nav>
           <button
-            class="{% if page_mode == 'chat' %}active{% endif %}"
+            class="active"
             data-view="chat"
             title="แชต"
             aria-label="แชต"

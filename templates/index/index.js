@@ -9,10 +9,10 @@ import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, r
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
-// files, while work (the old Agents page) runs the full agent loop with tool
-// progress and approvals. A fresh conversation chooses its mode; once the
-// conversation starts, the mode is locked for that history record.
-let pageMode = document.body.dataset.pageMode === "agent" ? "agent" : "chat";
+// files, while work runs the full agent loop with tool progress and approvals.
+// A fresh conversation chooses its mode; once the conversation starts, the
+// mode is locked for that history record.
+let pageMode = "chat";
 const isWorkMode = () => pageMode === "agent";
 function historyKind() {
   return isWorkMode() ? "agent" : "chat";
@@ -270,7 +270,7 @@ function updatePageTitle() {
   // only their fallback title differs.
   const chatTitle = t(isWorkMode() ? "chat.titleAgent" : "chat.title");
   $("page-title").textContent =
-    view === "chat" || view === "agent"
+    view === "chat"
       ? conversationTitle || chatTitle
       : t(`page.${view}`);
 }
@@ -293,7 +293,7 @@ function updateModeSwitch() {
   // The mode belongs to a conversation: the switch is offered on a fresh chat
   // and goes away once the conversation starts, so a turn cannot change modes
   // halfway through.
-  switcher.hidden = (view !== "chat" && view !== "agent") || messages.length > 0;
+  switcher.hidden = view !== "chat" || messages.length > 0;
   document.querySelectorAll("[data-chat-mode]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
@@ -317,7 +317,7 @@ function updateTemporaryIndicator() {
   // The shortcut is only an entry point: the other views never show it, and
   // it goes away once the conversation has its first message.
   const view = activeView();
-  button.hidden = (view !== "chat" && view !== "agent") || messages.length > 0;
+  button.hidden = view !== "chat" || messages.length > 0;
   updateModeSwitch();
 }
 function addCommandResult(text, error = false) {

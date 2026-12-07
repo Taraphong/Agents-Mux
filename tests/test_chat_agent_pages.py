@@ -1,7 +1,7 @@
 """The chat page and its conversation modes.
 
 One page renders the chat surface; the conversation switch picks plain chat or
-the full work mode. These tests pin the page mode and the history kind that
+the full work mode. These tests pin the chat nav and the history kind that
 keeps the two modes' sidebars apart: a conversation saved in one mode must
 never appear in the other mode's list.
 """
@@ -43,14 +43,6 @@ def page_client(tmp_path, monkeypatch):
     return app.test_client()
 
 
-def page_mode(response) -> str:
-    """Return the page mode the rendered page declared on its body tag."""
-    body = response.data.decode("utf-8")
-    marker = 'data-page-mode="'
-    start = body.index(marker) + len(marker)
-    return body[start : body.index('"', start)]
-
-
 def save_conversation(page_client, title: str, kind: str, content: str = "hello"):
     """Store one conversation the way a page does when its first turn is saved."""
     return page_client.post(
@@ -70,11 +62,15 @@ def listed_titles(page_client, kind: str) -> list[str]:
     return [item["title"] for item in response.get_json()["items"]]
 
 
-def test_the_chat_page_runs_in_plain_chat_mode(page_client):
+def test_the_chat_page_renders_only_the_chat_nav(page_client):
     response = page_client.get("/")
+    body = response.data.decode("utf-8")
 
     assert response.status_code == 200
-    assert page_mode(response) == "chat"
+    assert 'data-view="chat"' in body
+    assert 'data-view="agent"' not in body
+    # The retired page mode is gone from the markup as well as the URL.
+    assert "data-page-mode" not in body
 
 
 def test_the_retired_agents_url_redirects_to_the_chat_page(page_client):
