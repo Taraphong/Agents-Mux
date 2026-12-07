@@ -91,7 +91,7 @@ AI Web บน Termux เป็นแอป **self-hosted สำหรับเ�
 - ห้าม commit `.env`, `.app-settings.json`, `.app-auth.json`, `certs/` (โดยเฉพาะ `key.pem`), `history/`, `logs/`, `scheduled-jobs.json`, `.venv/` หรือ `__pycache__/`
 - ห้ามวาง API key จริง, Pairing Key หรือ session token ลงใน issue, pull request, commit message, ไฟล์ทดสอบ หรือภาพหน้าจอ
 - หากข้อมูลลับถูก commit ให้ถือว่าถูก compromised: ยกเลิก/เปลี่ยนที่ผู้ให้บริการ, รัน `python app.py --revoke-sessions`, ลบข้อมูลลับออกจาก Git history และรีสตาร์ตเซิร์ฟเวอร์
-- หากเพิ่มไฟล์ข้อมูลเฉพาะเครื่องใหม่ ให้เพิ่มใน `.gitignore`, `PROTECTED_PARTS` / `PROTECTED_NAMES` ใน `app.py` และในรายการ exclude ของ rsync ใน `AGENTS.md`
+- หากเพิ่มไฟล์ข้อมูลเฉพาะเครื่องใหม่ ให้เพิ่มใน `.gitignore`, `PROTECTED_PARTS` / `PROTECTED_NAMES` ใน `core/config.py` และในรายการ exclude ของ rsync ใน `AGENTS.md`
 
 ## ข้อจำกัดที่ทราบ
 

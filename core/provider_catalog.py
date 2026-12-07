@@ -10,9 +10,9 @@ The client speaks the OpenAI chat-completions shape for every provider except
 Anthropic and Gemini, which have their own request builders.
 
 An empty ``base_url`` marks an endpoint that is account-, region- or
-deployment-specific (Azure, Vertex AI, Cloudflare, Databricks, a RunPod
-endpoint, a seeded wiki...). The page then asks for the Base URL instead of
-sending the key to a guessed host.
+deployment-specific (Azure, Vertex AI, Cloudflare, Databricks, or a RunPod
+endpoint). The page then asks for the Base URL instead of sending the key to a
+guessed host.
 """
 
 from dataclasses import dataclass

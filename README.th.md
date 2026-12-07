@@ -4,7 +4,6 @@
 
 - คู่มือติดตั้ง: **[docs/INSTALL.th.md](docs/INSTALL.th.md)** · [docs/INSTALL.md](docs/INSTALL.md)
 - นโยบายความปลอดภัย: **[docs/SECURITY.th.md](docs/SECURITY.th.md)** · [docs/SECURITY.md](docs/SECURITY.md)
-- Agent mode, streaming และ agent API: **[docs/AGENT.th.md](docs/AGENT.th.md)** · [docs/AGENT.md](docs/AGENT.md)
 
 ## ฟีเจอร์
 
@@ -60,16 +59,16 @@ python app.py
 
 ### ผู้ให้บริการ
 
-| `AI_PROVIDER` | ผู้ให้บริการ | API key | ตัวแปร model เริ่มต้น |
+| `AI_PROVIDER` | ผู้ให้บริการ | API key | model เริ่มต้น |
 | --- | --- | --- | --- |
 | `openai` | OpenAI หรือ API ที่เข้ากันได้ | `OPENAI_API_KEY` | `OPENAI_MODEL` |
-| `gemini` | Google Gemini | `GEMINI_API_KEY` | `GEMINI_MODEL` |
+| `gemini` | Google Gemini | `GEMINI_API_KEY` | เลือก model ของ Gemini ใน Settings |
 | `anthropic` | Anthropic (Claude) | `ANTHROPIC_API_KEY` | เลือก model ของ Claude ใน Settings |
-| `hf` | Hugging Face | `HF_API_KEY` | `HF_MODEL` |
-| `or` | OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` |
-| `groq` | Groq | `GROQ_API_KEY` | `GROQ_MODEL` |
+| `hf` | Hugging Face | `HF_API_KEY` | เลือก model ใน Settings |
+| `or` | OpenRouter | `OPENROUTER_API_KEY` | เลือก model ใน Settings |
+| `groq` | Groq | `GROQ_API_KEY` | เลือก model ใน Settings |
 
-- **Anthropic:** model ตอนเริ่มระบบมาจาก `OPENAI_MODEL` ดังนั้นหลังตั้ง `AI_PROVIDER=anthropic` และ `ANTHROPIC_API_KEY` แล้ว ให้เปิด **Settings** และเลือก model ของ Claude รายการ model จะถูกดึงจาก API เมื่อมี key แล้ว
+- **Model ตอนเริ่มระบบ:** `OPENAI_MODEL` กำหนด model ที่บันทึกไว้ตอนเริ่มครั้งแรกของทุกผู้ให้บริการ เลือก model ใน **Settings** เมื่อมี key แล้ว
 - **Base URL:** ตั้ง endpoint เองได้ใน `.env` (`AI_BASE_URL`) หรือใน Settings ระบบจะส่ง API key ผ่าน HTTPS เท่านั้น และปฏิเสธ HTTP ปกติยกเว้น loopback (เซิร์ฟเวอร์ OpenAI-compatible ในเครื่อง) เว้นแต่ตั้ง `AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP=1`
 - **ระดับการคิด:** `off`, `low`, `medium`, `high` เลือกใน Settings หรือต่อข้อความจากแถบเครื่องมือในหน้าแชต
 - **Fallback:** เปิด fallback provider และ model ใน Settings คำขอแรกที่ล้มเหลวจะถูกลองใหม่หนึ่งครั้งด้วยค่านั้น `/fallback` ใช้ดูหรือเปลี่ยนค่า
@@ -107,7 +106,7 @@ python app.py
 
 - **Provider, model และระดับการคิด** เลือกได้ใน Settings และเปลี่ยนเฉพาะข้อความถัดไปได้จากแถบเครื่องมือเหนือช่องแชต
 - **โหมดการรันคำสั่ง** อยู่ข้างกัน: `แมนนวล` (ค่าเริ่มต้น) จะหยุดขออนุมัติก่อนเรียกเครื่องมือที่ต้องอนุมัติ ส่วน `อัตโนมัติ` ให้โมเดลใช้เครื่องมือในเทิร์นนั้นได้โดยไม่ถาม — นโยบายรายเครื่องมือใน Settings ตั้งให้ถามเสมอหรือไม่ถามเลยได้ และ **สิทธิ์เข้าถึงเครื่อง** ยังเป็นตัวกำหนดว่าเครื่องมือเข้าถึง path และคำสั่งใดได้
-- **โหมดงาน** (ฝั่งงานของตัวสลับโหมดบนหน้าแชต) stream ผลเครื่องมือระหว่างเทิร์นทำงาน และเมื่อครบรอบแล้วยังมีเครื่องมือค้าง จะส่งเทิร์นกลับให้หน้าเว็บทำงานต่ออัตโนมัติผ่าน `/api/agent/continue` ปุ่มหยุดยกเลิกเทิร์นและ kill คำสั่งที่กำลังรัน ดู [docs/AGENT.th.md](docs/AGENT.th.md)
+- **โหมดงาน** (ฝั่งงานของตัวสลับโหมดบนหน้าแชต) stream ผลเครื่องมือระหว่างเทิร์นทำงาน และเมื่อครบรอบแล้วยังมีเครื่องมือค้าง จะส่งเทิร์นกลับให้หน้าเว็บทำงานต่ออัตโนมัติผ่าน `/api/agent/continue` ปุ่มหยุดยกเลิกเทิร์นและ kill คำสั่งที่กำลังรัน
 - **ไฟล์แนบ:** แนบได้ทุกชนิดไม่เกิน 10 MB ไฟล์ข้อความอ่านในเบราว์เซอร์และส่งเป็นข้อความ โดยตัดเหลือ 20,000 ตัวอักษรแรกพร้อมแจ้งเตือน รูปภาพ/เสียง/วิดีโอ/PDF ส่งแบบ inline ส่วนไฟล์ไบนารีอื่นแนบได้เฉพาะชื่อ ชนิด และขนาด เพราะผู้ให้บริการไม่มีตัวรับข้อมูลไบนารีใด ๆ
 - ปิดการแสดง Markdown ได้ใน Settings คัดลอกข้อความได้ และ Enter เพื่อส่ง / Shift+Enter เพื่อขึ้นบรรทัดใหม่
 

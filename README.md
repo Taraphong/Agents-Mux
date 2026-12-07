@@ -5,7 +5,6 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 - Thai: **[README.th.md](README.th.md)**
 - Install guide: **[docs/INSTALL.md](docs/INSTALL.md)** · [docs/INSTALL.th.md](docs/INSTALL.th.md)
 - Security policy: **[docs/SECURITY.md](docs/SECURITY.md)** · [docs/SECURITY.th.md](docs/SECURITY.th.md)
-- Agent mode, streaming and the agent API: **[docs/AGENT.md](docs/AGENT.md)** · [docs/AGENT.th.md](docs/AGENT.th.md)
 
 ## Features
 
@@ -61,16 +60,16 @@ python app.py
 
 ### Providers
 
-| `AI_PROVIDER` | Provider | API key | Default model variable |
+| `AI_PROVIDER` | Provider | API key | Startup model |
 | --- | --- | --- | --- |
 | `openai` | OpenAI or an OpenAI-compatible API | `OPENAI_API_KEY` | `OPENAI_MODEL` |
-| `gemini` | Google Gemini | `GEMINI_API_KEY` | `GEMINI_MODEL` |
+| `gemini` | Google Gemini | `GEMINI_API_KEY` | select a Gemini model in Settings |
 | `anthropic` | Anthropic (Claude) | `ANTHROPIC_API_KEY` | select a Claude model in Settings |
-| `hf` | Hugging Face | `HF_API_KEY` | `HF_MODEL` |
-| `or` | OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` |
-| `groq` | Groq | `GROQ_API_KEY` | `GROQ_MODEL` |
+| `hf` | Hugging Face | `HF_API_KEY` | select a model in Settings |
+| `or` | OpenRouter | `OPENROUTER_API_KEY` | select a model in Settings |
+| `groq` | Groq | `GROQ_API_KEY` | select a model in Settings |
 
-- **Anthropic:** the startup model comes from `OPENAI_MODEL`, so after setting `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` open **Settings** and pick a Claude model. The model list is fetched from the API once a key is present.
+- **Startup model:** `OPENAI_MODEL` sets the model saved at first start for every provider; pick a provider model in **Settings** once its key is set.
 - **Base URL:** set a custom endpoint in `.env` (`AI_BASE_URL`) or in Settings. A key is only sent over HTTPS; plain HTTP is refused except for loopback addresses (a local OpenAI-compatible server), unless you set `AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP=1`.
 - **Reasoning:** `off`, `low`, `medium`, `high`, chosen in Settings or per message from the chat toolbar.
 - **Fallback:** enable a fallback provider and model in Settings; a failed first request is retried once with it. `/fallback` shows or changes it.
@@ -108,7 +107,7 @@ python app.py
 
 - **Provider, model, and thinking level** are chosen in Settings and can be overridden for the next message from the toolbar above the chat box.
 - **Command execution mode** sits next to them: `Manual` (default) asks before an approval-required tool call, while `Auto` runs tools within the turn without that prompt. Per-tool policies in Settings can always ask or never ask. **Machine access** still decides which paths and commands the tools may reach.
-- **Work mode** (the work side of the chat mode switch) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn, kills a running command and closes a provider request that is still waiting for the model. See [docs/AGENT.md](docs/AGENT.md).
+- **Work mode** (the work side of the chat mode switch) streams tool results while the turn runs and, when the round budget ends with tools still pending, hands the turn back to the page, which resumes it automatically through `/api/agent/continue`. The Stop button cancels the turn, kills a running command and closes a provider request that is still waiting for the model.
 - **Attachments:** every file type is accepted up to 10 MB. Text-like files are read in the browser and sent as text, trimmed to the first 20,000 characters with a notice; images, audio, video and PDFs are sent inline; other binaries are attached by name, type and size only, because no provider accepts arbitrary binary data.
 - Markdown rendering can be turned off in Settings. Messages can be copied; Enter sends and Shift+Enter adds a newline.
 

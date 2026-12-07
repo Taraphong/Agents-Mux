@@ -93,7 +93,7 @@ This is a volunteer-maintained personal project, so response is **best effort** 
 - Never commit `.env`, `.app-settings.json`, `.app-auth.json`, `certs/` (especially `key.pem`), `history/`, `logs/`, `scheduled-jobs.json`, `.venv/`, or `__pycache__/`.
 - Never paste a real API key, Pairing Key, or session token into an issue, pull request, commit message, test fixture, or screenshot.
 - If a secret is committed, treat it as compromised: revoke/rotate it at the provider, run `python app.py --revoke-sessions`, remove the secret from Git history, and restart the server.
-- If you add a new machine-specific data file, add it to `.gitignore`, to `PROTECTED_PARTS` / `PROTECTED_NAMES` in `app.py`, and to the rsync exclude list in `AGENTS.md`.
+- If you add a new machine-specific data file, add it to `.gitignore`, to `PROTECTED_PARTS` / `PROTECTED_NAMES` in `core/config.py`, and to the rsync exclude list in `AGENTS.md`.
 
 ## Known limitations
 
