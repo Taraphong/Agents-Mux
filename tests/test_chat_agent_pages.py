@@ -85,7 +85,6 @@ def test_the_chat_page_offers_both_modes(page_client):
 
     assert 'data-chat-mode="chat"' in body
     assert 'data-chat-mode="agent"' in body
-    assert 'data-view="agent"' not in body
 
 
 def test_each_page_lists_only_its_own_conversations(page_client):

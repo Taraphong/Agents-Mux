@@ -69,17 +69,21 @@ def agent_profile_prompt(settings: dict[str, Any]) -> str:
 def build_system_prompt(
     settings: dict[str, Any],
     messages: list[dict[str, Any]],
+    *,
+    tools_enabled: bool = True,
 ) -> str:
     """Assemble the system prompt with the memory block before tool rules.
 
     The block sits before the skill and tool instructions: a stored note must
     never occupy the position the model treats as the strongest instruction.
+    Plain chat runs with ``tools_enabled=False`` so the model is not invited to
+    call a tool the turn will ignore.
     """
     parts = (
         settings.get("system_prompt", ""),
         agent_profile_prompt(settings),
         memory_context_block(messages, settings),
         skills_prompt(settings),
-        TOOL_INSTRUCTIONS,
+        TOOL_INSTRUCTIONS if tools_enabled else "",
     )
     return "\n\n".join(part for part in parts if part)

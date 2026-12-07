@@ -2771,7 +2771,9 @@ def _run_agent_turn(
             # mode gets them: plain chat can talk and attach files, but it may
             # never invoke a tool or change data.
             tool_schemas = tool_definitions() if agent_mode else []
-            settings["system_prompt"] = build_system_prompt(settings, messages)
+            settings["system_prompt"] = build_system_prompt(
+                settings, messages, tools_enabled=agent_mode
+            )
             provider = str(settings.get("provider", "openai")).lower()
             if not continuation:
                 # Must run before clean_messages(), which keeps only role and

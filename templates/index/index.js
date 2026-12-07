@@ -301,12 +301,16 @@ function updateModeSwitch() {
     );
   });
 }
-function applyPageMode(mode, { reloadHistory = true } = {}) {
-  pageMode = mode === "agent" ? "agent" : "chat";
+function applyPageMode(mode, { reloadHistory } = {}) {
+  const next = mode === "agent" ? "agent" : "chat";
+  const changed = next !== pageMode;
+  pageMode = next;
   updateModeSwitch();
   updatePageTitle();
   applyHistoryHeading();
-  if (reloadHistory) loadHistoryList();
+  // The sidebar lists one mode's conversations, so a mode change reloads it;
+  // callers that re-render the list themselves pass false.
+  if (reloadHistory ?? changed) loadHistoryList();
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
@@ -869,7 +873,6 @@ function startNewChat(mode = "new", temporary = false) {
   updateTemporaryIndicator();
   renderMessages();
   refreshContextReport();
-  updatePageTitle();
   openChatSurface();
   closeSidebar();
   $("input").focus();
@@ -6764,11 +6767,17 @@ function renderHistoryList(items) {
     pinnedHtml + daysHtml ||
     `<div class="history-day">${escapeHtml(t("history.empty"))}</div>`;
 }
+let historyListRequest = 0;
 async function loadHistoryList() {
+  // A mode switch and a new conversation can ask concurrently; only the newest
+  // answer may replace the sidebar.
+  const request = ++historyListRequest;
   try {
     const response = await fetch(`/api/history?kind=${historyKind()}`);
     if (!response.ok) throw new Error(`${response.status}`);
-    renderHistoryList((await response.json()).items || []);
+    const items = (await response.json()).items || [];
+    if (request !== historyListRequest) return;
+    renderHistoryList(items);
     if (pendingHistoryAppends.size) flushPendingAppends();
   } catch (error) {
     showNotice(t("history.loadFailed", { error: error.message }), true);
@@ -6833,10 +6842,8 @@ async function openConversation(id) {
   });
   renderMessages();
   refreshContextReport();
-  renderHistoryList(
-    (await (await fetch(`/api/history?kind=${historyKind()}`)).json()).items ||
-      [],
-  );
+  // Re-render the list so the opened conversation is marked active.
+  await loadHistoryList();
   openChatSurface();
 }
 async function updateHistory(id, body) {

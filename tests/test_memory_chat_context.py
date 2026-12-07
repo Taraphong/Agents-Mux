@@ -81,6 +81,17 @@ def test_the_block_sits_before_the_tool_instructions(engine):
     assert prompt.startswith("You are a helpful assistant.")
 
 
+def test_chat_mode_leaves_out_the_tool_instructions(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "where is the deploy key"}],
+        tools_enabled=False,
+    )
+
+    assert TOOL_INSTRUCTIONS not in prompt
+    assert "You are a helpful assistant." in prompt
+
+
 def test_retrieval_off_leaves_the_prompt_clean(engine):
     remember("the deploy key lives in the safe")
     prompt = build_system_prompt(

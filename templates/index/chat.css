@@ -1509,7 +1509,6 @@ body.light-theme #temporary-chat[aria-pressed="true"] {
 }
 /* Outrank the app-wide `button:hover` accent fill: the selected side keeps its
    white thumb, and the other side only brightens its label. */
-.chat-mode-option:hover:not([aria-pressed="true"]),
 .chat-mode-option:hover:not([aria-pressed="true"]):not(:disabled) {
   background: transparent;
   color: var(--text);
