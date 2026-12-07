@@ -8,11 +8,15 @@ import { createHistoryTitleActions, historyMessagePayload, normalizeConversation
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
-// Plain chat and the agent workspace are separate pages that share this script.
-// The server renders the same UI with a page mode, and the mode decides whether
-// a turn runs the agent loop and which history kind the sidebar lists.
-const PAGE_MODE = document.body.dataset.pageMode === "agent" ? "agent" : "chat";
-const IS_AGENT_PAGE = PAGE_MODE === "agent";
+// The chat surface runs in one of two modes: chat only talks and attaches
+// files, while work (the old Agents page) runs the full agent loop with tool
+// progress and approvals. A fresh conversation chooses its mode; once the
+// conversation starts, the mode is locked for that history record.
+let pageMode = document.body.dataset.pageMode === "agent" ? "agent" : "chat";
+const isWorkMode = () => pageMode === "agent";
+function historyKind() {
+  return isWorkMode() ? "agent" : "chat";
+}
 
 const $ = (id) => document.getElementById(id);
 installLanguageAwareFetch();
@@ -257,14 +261,14 @@ function setModelStatus(key, vars = {}, title = "") {
 }
 function activeView() {
   return (
-    document.querySelector("nav button.active")?.dataset.view || PAGE_MODE
+    document.querySelector("nav button.active")?.dataset.view || "chat"
   );
 }
 function updatePageTitle() {
   const view = activeView();
-  // The agent workspace is the chat surface under another page mode, so both
-  // views name the conversation; only their fallback title differs.
-  const chatTitle = t(IS_AGENT_PAGE ? "chat.titleAgent" : "chat.title");
+  // The chat and work modes share the chat view, so both name the conversation;
+  // only their fallback title differs.
+  const chatTitle = t(isWorkMode() ? "chat.titleAgent" : "chat.title");
   $("page-title").textContent =
     view === "chat" || view === "agent"
       ? conversationTitle || chatTitle
@@ -273,6 +277,36 @@ function updatePageTitle() {
 function setConversationTitle(title) {
   conversationTitle = normalizeConversationTitle(title);
   updatePageTitle();
+}
+function applyHistoryHeading() {
+  const historyTitle = document.querySelector(".history-title");
+  if (historyTitle) {
+    historyTitle.textContent = t(
+      isWorkMode() ? "sidebar.agentHistory" : "sidebar.history",
+    );
+  }
+}
+function updateModeSwitch() {
+  const switcher = $("chat-mode-switch");
+  if (!switcher) return;
+  const view = activeView();
+  // The mode belongs to a conversation: the switch is offered on a fresh chat
+  // and goes away once the conversation starts, so a turn cannot change modes
+  // halfway through.
+  switcher.hidden = (view !== "chat" && view !== "agent") || messages.length > 0;
+  document.querySelectorAll("[data-chat-mode]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.chatMode === pageMode),
+    );
+  });
+}
+function applyPageMode(mode, { reloadHistory = true } = {}) {
+  pageMode = mode === "agent" ? "agent" : "chat";
+  updateModeSwitch();
+  updatePageTitle();
+  applyHistoryHeading();
+  if (reloadHistory) loadHistoryList();
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
@@ -284,6 +318,7 @@ function updateTemporaryIndicator() {
   // it goes away once the conversation has its first message.
   const view = activeView();
   button.hidden = (view !== "chat" && view !== "agent") || messages.length > 0;
+  updateModeSwitch();
 }
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
@@ -811,11 +846,9 @@ function invalidateChatSession() {
   updateSendState();
 }
 function openChatSurface() {
-  // Both pages render the chat surface under the chat view id, so the clicked
-  // nav button is this page's own: the agent workspace never navigates to the
-  // plain chat page just to show a conversation it already loaded.
-  const view = IS_AGENT_PAGE ? "agent" : "chat";
-  document.querySelector(`[data-view="${view}"]`)?.click();
+  // The chat surface lives under the chat nav button; both modes render into
+  // that one view, so a loaded conversation never needs a page navigation.
+  document.querySelector('[data-view="chat"]')?.click();
 }
 function startNewChat(mode = "new", temporary = false) {
   invalidateChatSession();
@@ -829,6 +862,9 @@ function startNewChat(mode = "new", temporary = false) {
   compactionCount = 0;
   messages.splice(0, messages.length);
   emptyConversationMode = mode;
+  // Every fresh chat starts safe in plain chat mode and offers the switch
+  // again; the mode is only locked once the conversation has its first turn.
+  applyPageMode("chat");
   clearPendingSkill();
   updateTemporaryIndicator();
   renderMessages();
@@ -1852,18 +1888,9 @@ async function answerQuestion(meta, card, answer) {
 document.querySelectorAll("nav button").forEach((button) =>
   button.addEventListener("click", () => {
     const view = button.dataset.view;
-    // Plain chat and the agent workspace are two pages, so switching between
-    // them loads the other page; each keeps its own transcript and history.
-    if (view === "chat" && IS_AGENT_PAGE) {
-      window.location.href = "/";
-      return;
-    }
-    if (view === "agent" && !IS_AGENT_PAGE) {
-      window.location.href = "/agents";
-      return;
-    }
-    // Both pages render the chat surface under the chat view id.
-    const surface = view === "agent" ? "chat" : view;
+    // The chat surface is the only conversation view; both modes render into
+    // it under the chat view id.
+    const surface = view;
     document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
     // Starting a temporary chat only applies to the chat surface.
@@ -2753,9 +2780,9 @@ async function saveConversation(sessionToken = null, { skipTitle = false } = {})
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
-          // A conversation belongs to the page that created it, so the two
-          // sidebars never list each other's conversations.
-          kind: PAGE_MODE,
+          // A conversation keeps the mode it was created in, so the sidebar
+          // lists chat and work conversations separately.
+          kind: historyKind(),
           messages: snapshot.map(historyMessagePayload),
           generation: conversationGeneration,
         }),
@@ -3443,9 +3470,8 @@ async function sendChatMessage(
       lang: currentLanguage,
     };
     if (skills?.length) payload.skills = skills;
-    // The page decides the mode: plain chat never runs the agent loop, and the
-    // agent workspace always does.
-    const agentMode = IS_AGENT_PAGE;
+    // The chosen mode decides whether this turn runs the agent loop.
+    const agentMode = isWorkMode();
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
     let data;
@@ -6740,7 +6766,7 @@ function renderHistoryList(items) {
 }
 async function loadHistoryList() {
   try {
-    const response = await fetch(`/api/history?kind=${PAGE_MODE}`);
+    const response = await fetch(`/api/history?kind=${historyKind()}`);
     if (!response.ok) throw new Error(`${response.status}`);
     renderHistoryList((await response.json()).items || []);
     if (pendingHistoryAppends.size) flushPendingAppends();
@@ -6801,10 +6827,15 @@ async function openConversation(id) {
     }
   }
   emptyConversationMode = "new";
+  // A stored conversation carries the mode it was created in.
+  applyPageMode(record.kind === "agent" ? "agent" : "chat", {
+    reloadHistory: false,
+  });
   renderMessages();
   refreshContextReport();
   renderHistoryList(
-    (await (await fetch(`/api/history?kind=${PAGE_MODE}`)).json()).items || [],
+    (await (await fetch(`/api/history?kind=${historyKind()}`)).json()).items ||
+      [],
   );
   openChatSurface();
 }
@@ -6957,6 +6988,15 @@ $("history-list").addEventListener("click", async (event) => {
   if (item) openConversation(item.dataset.historyId);
 });
 $("new-chat").addEventListener("click", () => startNewChat("new"));
+document.querySelectorAll("[data-chat-mode]").forEach((button) =>
+  button.addEventListener("click", () => {
+    // The switch only exists on a fresh chat; a started conversation keeps the
+    // mode it was created with.
+    if (messages.length) return;
+    applyPageMode(button.dataset.chatMode);
+    $("input").focus();
+  }),
+);
 $("temporary-chat").addEventListener("click", () =>
   // Clicking the active icon leaves the mode and starts a saved chat.
   startNewChat("new", !temporaryChat),
@@ -7352,14 +7392,10 @@ function applyStaticTranslations() {
         t(element.dataset.i18nAriaLabel),
       );
     });
-  // Both pages share this markup, so their own wording is applied here: a
-  // conditional data-i18n value would look like a missing key to the i18n check.
-  const historyTitle = document.querySelector(".history-title");
-  if (historyTitle) {
-    historyTitle.textContent = t(
-      IS_AGENT_PAGE ? "sidebar.agentHistory" : "sidebar.history",
-    );
-  }
+  // The mode changes the sidebar heading, so a conditional data-i18n value is
+  // set here instead (a missing key would fail the i18n check).
+  applyHistoryHeading();
+  updateModeSwitch();
   updatePageTitle();
   syncLanguageChoices();
 }

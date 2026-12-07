@@ -206,6 +206,7 @@ def test_a_chat_approval_lets_the_ai_change_its_name(stored, monkeypatch):
             "messages": [{"role": "user", "content": "rename yourself"}],
             "lang": "en",
             "command_mode": "manual",
+            "agent_mode": True,
         },
     ).get_json()
     assert body["tool_request"]["name"] == "update_settings"

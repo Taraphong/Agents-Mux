@@ -51,7 +51,12 @@ def run_chat(monkeypatch, command_mode=None):
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)
 
-    payload = {"messages": [{"role": "user", "content": "help me"}], "lang": "en"}
+    payload = {
+        "messages": [{"role": "user", "content": "help me"}],
+        "lang": "en",
+        # Tools only run in work mode; this route-level test exercises them.
+        "agent_mode": True,
+    }
     if command_mode is not None:
         payload["command_mode"] = command_mode
     with app_module.app.test_request_context("/api/chat", method="POST", json=payload):

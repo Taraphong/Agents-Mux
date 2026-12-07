@@ -49,7 +49,12 @@ def run_chat(monkeypatch, command_mode=None):
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)
 
-    payload = {"messages": [{"role": "user", "content": "pwd"}], "lang": "en"}
+    payload = {
+        "messages": [{"role": "user", "content": "pwd"}],
+        "lang": "en",
+        # Tools only run in work mode; this route-level test exercises them.
+        "agent_mode": True,
+    }
     if command_mode is not None:
         payload["command_mode"] = command_mode
     with app_module.app.test_request_context("/api/chat", method="POST", json=payload):
@@ -123,7 +128,11 @@ def test_a_saved_fast_mode_never_asks(engine, monkeypatch):
     with app_module.app.test_request_context(
         "/api/chat",
         method="POST",
-        json={"messages": [{"role": "user", "content": "pwd"}], "lang": "en"},
+        json={
+            "messages": [{"role": "user", "content": "pwd"}],
+            "lang": "en",
+            "agent_mode": True,
+        },
     ):
         response = index_routes.chat()
 

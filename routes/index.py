@@ -12,6 +12,7 @@ from flask import (
     copy_current_request_context,
     jsonify,
     render_template,
+    redirect,
     request,
     send_from_directory,
     stream_with_context,
@@ -709,18 +710,12 @@ def index():
 
 @index_bp.get("/agents")
 def agents():
-    """Render the agent workspace: the same chat UI, driven in agent mode.
+    """Send the retired agent URL to the chat page.
 
-    Plain chat and the agent workspace are separate pages so each keeps its own
-    transcript and sidebar list. They share one template because the whole chat
-    surface is one script; ``page_mode`` decides which mode the page runs and
-    which history kind it lists, and the two never mix.
+    The chat page now owns both modes behind its conversation switch. History
+    records keep their kind, so old agent conversations still open there.
     """
-    return render_template(
-        "index/index.html",
-        approval_placeholder=APPROVAL_PLACEHOLDER,
-        page_mode="agent",
-    )
+    return redirect("/", code=302)
 
 
 @index_bp.get("/api/settings")
@@ -2770,13 +2765,13 @@ def _run_agent_turn(
             command_mode = normalize_command_mode(
                 body.get("command_mode", settings.get("command_mode", "manual"))
             )
-            # The page picks the mode (/ is plain chat, /agents is the agent
-            # workspace); there is no saved switch behind it.
+            # The chat page sends true only in work mode; there is no saved
+            # switch behind it.
             agent_mode = bool(body.get("agent_mode", False))
-            # Native function-calling schemas for the provider. Passed on every
-            # provider call so models that support structured tool calls can use
-            # them instead of the text-based <tool_call> protocol.
-            tool_schemas = tool_definitions()
+            # Native function-calling schemas for the provider. Only the work
+            # mode gets them: plain chat can talk and attach files, but it may
+            # never invoke a tool or change data.
+            tool_schemas = tool_definitions() if agent_mode else []
             settings["system_prompt"] = build_system_prompt(settings, messages)
             provider = str(settings.get("provider", "openai")).lower()
             if not continuation:
@@ -2860,7 +2855,7 @@ def _run_agent_turn(
 
             # A continuation starts with the previous reply's pending calls: run
             # them before asking the model for the next step.
-            if continuation:
+            if continuation and agent_mode:
                 pending = _pending_tool_calls(messages)
                 if pending:
                     outcome, value = _execute_tool_batch(
@@ -2923,6 +2918,10 @@ def _run_agent_turn(
                 # calls, tool_calls is None and we fall through to the text-based
                 # <tool_call> parsing below for backward compatibility.
                 tool_requests = reply.tool_calls or []
+                if not agent_mode:
+                    # Plain chat keeps the answer and ignores any tool request:
+                    # no parsing, no approval, no execution.
+                    break
                 if not tool_requests and has_tool_marker(answer):
                     # Text-based protocol fallback: a model that doesn't support
                     # native function calling may still emit <tool_call> blocks.
@@ -3027,7 +3026,9 @@ def _run_agent_turn(
                 usage = reply.usage
 
             # The round cap ended the turn while the model still wanted tools.
-            if reply.tool_calls:
+            # Plain chat ignores any tool call the model still emits, so only a
+            # work-mode turn can run out of tool-call turns.
+            if agent_mode and reply.tool_calls:
                 log_event(
                     "tool.budget_exhausted",
                     "Tool-call budget exhausted with calls still pending",
@@ -3035,34 +3036,29 @@ def _run_agent_turn(
                     turn_id=turn_id,
                     agent_mode=agent_mode,
                 )
-                if agent_mode:
-                    # Hand the pending turn back to the page, which resumes
-                    # it through /api/agent/continue. All applied tool effects
-                    # are already in the transcript, so nothing is replayed.
-                    messages = list(messages) + [
-                        _assistant_tool_message(answer, reply.tool_calls, reply)
-                    ]
-                    return {
-                        "answer": redact_command_output(answer, request_secrets),
-                        "continue_needed": True,
-                        "turn_id": turn_id,
-                        # Only this turn's new turns: the page appends them to
-                        # its own transcript, so attachment bytes are never
-                        # echoed back and the payload stays small.
-                        "new_messages": messages[turn_start:],
-                        "provider": provider,
-                        "model": settings["model"],
-                        "usage": usage,
-                        "reasoning": redact_command_output(
-                            "\n\n".join(reasoning_parts), request_secrets
-                        ),
-                        "duration_ms": round((time.perf_counter() - started_at) * 1000),
-                        "fallback_used": fallback_used,
-                    }, 202
+                # Hand the pending turn back to the page, which resumes it
+                # through /api/agent/continue. All applied tool effects are
+                # already in the transcript, so nothing is replayed.
+                messages = list(messages) + [
+                    _assistant_tool_message(answer, reply.tool_calls, reply)
+                ]
                 return {
-                    "error": status_message(language, "tool_budget_exhausted"),
+                    "answer": redact_command_output(answer, request_secrets),
+                    "continue_needed": True,
                     "turn_id": turn_id,
-                }, 502
+                    # Only this turn's new turns: the page appends them to
+                    # its own transcript, so attachment bytes are never
+                    # echoed back and the payload stays small.
+                    "new_messages": messages[turn_start:],
+                    "provider": provider,
+                    "model": settings["model"],
+                    "usage": usage,
+                    "reasoning": redact_command_output(
+                        "\n\n".join(reasoning_parts), request_secrets
+                    ),
+                    "duration_ms": round((time.perf_counter() - started_at) * 1000),
+                    "fallback_used": fallback_used,
+                }, 202
             if has_tool_marker(answer):
                 # Nothing usable came out of the tool protocol in this turn:
                 # never show the raw block (it carries a command and can carry a

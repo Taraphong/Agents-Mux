@@ -1,8 +1,9 @@
-"""The plain chat page and the agent workspace.
+"""The chat page and its conversation modes.
 
-Both pages render the same chat surface with a page mode, so these tests pin the
-two routes and the history kind that keeps their sidebars apart: a conversation
-saved by one page must never appear in the other page's list.
+One page renders the chat surface; the conversation switch picks plain chat or
+the full work mode. These tests pin the page mode and the history kind that
+keeps the two modes' sidebars apart: a conversation saved in one mode must
+never appear in the other mode's list.
 """
 
 import os
@@ -76,11 +77,19 @@ def test_the_chat_page_runs_in_plain_chat_mode(page_client):
     assert page_mode(response) == "chat"
 
 
-def test_the_agents_page_runs_in_agent_mode(page_client):
+def test_the_retired_agents_url_redirects_to_the_chat_page(page_client):
     response = page_client.get("/agents")
 
-    assert response.status_code == 200
-    assert page_mode(response) == "agent"
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/"
+
+
+def test_the_chat_page_offers_both_modes(page_client):
+    body = page_client.get("/").data.decode("utf-8")
+
+    assert 'data-chat-mode="chat"' in body
+    assert 'data-chat-mode="agent"' in body
+    assert 'data-view="agent"' not in body
 
 
 def test_each_page_lists_only_its_own_conversations(page_client):
