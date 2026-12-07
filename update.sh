@@ -60,7 +60,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,23p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+  sed -n '2,27p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
 }
 
 while [ "$#" -gt 0 ]; do
