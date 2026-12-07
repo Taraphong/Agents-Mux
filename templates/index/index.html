@@ -165,6 +165,29 @@
         <div class="history-title" data-i18n="sidebar.history">
           ประวัติการพูดคุย
         </div>
+        <div
+          class="history-filter"
+          role="group"
+          aria-label="โหมดของประวัติ"
+          data-i18n-aria-label="sidebar.historyFilterAria"
+        >
+          <button
+            type="button"
+            class="history-filter-option"
+            data-history-kind="chat"
+            aria-pressed="true"
+          >
+            <span data-i18n="chat.modeChat">แชท</span>
+          </button>
+          <button
+            type="button"
+            class="history-filter-option"
+            data-history-kind="agent"
+            aria-pressed="false"
+          >
+            <span data-i18n="chat.modeWork">งาน</span>
+          </button>
+        </div>
         <div id="history-list"></div>
       </aside>
       <div

@@ -13,6 +13,9 @@ import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./
 // A fresh conversation chooses its mode; once the conversation starts, the
 // mode is locked for that history record.
 let pageMode = "chat";
+// The sidebar can browse the other mode's conversations without touching the
+// open conversation; the mode stays locked to what is on screen.
+let historyViewKind = pageMode;
 const isWorkMode = () => pageMode === "agent";
 function historyKind() {
   return isWorkMode() ? "agent" : "chat";
@@ -282,9 +285,17 @@ function applyHistoryHeading() {
   const historyTitle = document.querySelector(".history-title");
   if (historyTitle) {
     historyTitle.textContent = t(
-      isWorkMode() ? "sidebar.agentHistory" : "sidebar.history",
+      historyViewKind === "agent" ? "sidebar.agentHistory" : "sidebar.history",
     );
   }
+}
+function updateHistoryFilter() {
+  document.querySelectorAll("[data-history-kind]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.historyKind === historyViewKind),
+    );
+  });
 }
 function updateModeSwitch() {
   const switcher = $("chat-mode-switch");
@@ -305,16 +316,23 @@ function updateModeSwitch() {
   $("chat-command-mode").hidden = !isWorkMode();
   updateGeminiToolsVisibility();
 }
-function applyPageMode(mode, { reloadHistory } = {}) {
+function applyPageMode(mode, { reloadHistory, syncHistory = true } = {}) {
   const next = mode === "agent" ? "agent" : "chat";
-  const changed = next !== pageMode;
+  const previousHistoryKind = historyViewKind;
+  const modeChanged = next !== pageMode;
   pageMode = next;
+  // Choosing a mode also moves the sidebar to that mode's conversations, and
+  // opening a history record shows the list it came from.
+  if (syncHistory) historyViewKind = pageMode;
   updateModeSwitch();
   updatePageTitle();
+  updateHistoryFilter();
   applyHistoryHeading();
-  // The sidebar lists one mode's conversations, so a mode change reloads it;
-  // callers that re-render the list themselves pass false.
-  if (reloadHistory ?? changed) loadHistoryList();
+  // Reload when either the mode or the browsed list changed; callers that
+  // re-render the list themselves pass false.
+  if (reloadHistory ?? (modeChanged || historyViewKind !== previousHistoryKind)) {
+    loadHistoryList();
+  }
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
@@ -6778,7 +6796,7 @@ async function loadHistoryList() {
   // answer may replace the sidebar.
   const request = ++historyListRequest;
   try {
-    const response = await fetch(`/api/history?kind=${historyKind()}`);
+    const response = await fetch(`/api/history?kind=${historyViewKind}`);
     if (!response.ok) throw new Error(`${response.status}`);
     const items = (await response.json()).items || [];
     if (request !== historyListRequest) return;
@@ -7000,6 +7018,18 @@ $("history-list").addEventListener("click", async (event) => {
   if (item) openConversation(item.dataset.historyId);
 });
 $("new-chat").addEventListener("click", () => startNewChat("new"));
+// The history filter only changes which conversations the sidebar lists; the
+// open conversation and its locked mode stay untouched.
+document.querySelectorAll("[data-history-kind]").forEach((button) =>
+  button.addEventListener("click", () => {
+    const kind = button.dataset.historyKind === "agent" ? "agent" : "chat";
+    if (kind === historyViewKind) return;
+    historyViewKind = kind;
+    updateHistoryFilter();
+    applyHistoryHeading();
+    loadHistoryList();
+  }),
+);
 document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
     // The switch only exists on a fresh chat; a started conversation keeps the
@@ -7407,6 +7437,7 @@ function applyStaticTranslations() {
   // The mode changes the sidebar heading, so a conditional data-i18n value is
   // set here instead (a missing key would fail the i18n check).
   applyHistoryHeading();
+  updateHistoryFilter();
   updateModeSwitch();
   updatePageTitle();
   syncLanguageChoices();
