@@ -1,0 +1,25 @@
+# Store text as LF and check it out as LF on every platform.
+#
+# A Windows clone with core.autocrlf=true writes CRLF into the working tree, and
+# a CRLF shell script then fails on Termux with
+# "set: pipefail\r: invalid option name". These rules take precedence over
+# core.autocrlf, so .sh files stay runnable after a copy to the phone.
+
+* text=auto eol=lf
+
+# Keep LF for the file types the app ships; editors and tools rewrite these.
+*.sh    text eol=lf
+*.py    text eol=lf
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.toml  text eol=lf
+*.ini   text eol=lf
+*.yml   text eol=lf
+
+# Native libraries copied into vendor/ must never be line-ending converted.
+*.so binary
