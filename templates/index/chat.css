@@ -1487,6 +1487,11 @@ body.light-theme #temporary-chat[aria-pressed="true"] {
 .chat-mode-switch[hidden] {
   display: none;
 }
+/* Keep the first divider clear of the floating switch: while the switch is
+   offered, the message list starts below it instead of underneath. */
+#chat-view:has(.chat-mode-switch:not([hidden])) #messages {
+  padding-top: 62px;
+}
 .chat-mode-option {
   min-width: 78px;
   height: 30px;
