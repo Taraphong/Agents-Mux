@@ -304,7 +304,8 @@ form.chat-form {
 /* The Gemini tools entry points are only shown for the Gemini provider; the
    id selectors outrank the .attach-button display rule. */
 #gemini-tools-button[hidden],
-#gemini-open-tools[hidden] {
+#gemini-open-tools[hidden],
+#chat-command-mode[hidden] {
   display: none;
 }
 .attachment-chip {

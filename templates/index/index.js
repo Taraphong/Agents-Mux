@@ -300,6 +300,10 @@ function updateModeSwitch() {
       String(button.dataset.chatMode === pageMode),
     );
   });
+  // Tool-only controls would look usable here, but the server ignores tools in
+  // chat mode, so only the work side shows them.
+  $("chat-command-mode").hidden = !isWorkMode();
+  updateGeminiToolsVisibility();
 }
 function applyPageMode(mode, { reloadHistory } = {}) {
   const next = mode === "agent" ? "agent" : "chat";
@@ -4964,8 +4968,9 @@ function updateSendState() {
 }
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
-  // provider, so their entry points follow the active provider.
-  const composerShow = connectionState.provider === "gemini";
+  // provider, and they are tools, so their entry points need the work mode too.
+  const composerShow =
+    connectionState.provider === "gemini" && isWorkMode();
   const composerButton = $("gemini-tools-button");
   if (composerButton) composerButton.hidden = !composerShow;
   // The Settings button reflects the currently selected (possibly unsaved)
