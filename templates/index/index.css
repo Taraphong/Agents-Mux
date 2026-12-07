@@ -191,6 +191,13 @@ header h1 {
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
+/* The conversation is a full-pane surface, not a card: with the chat view
+   active it trims the page gutter so the messages and composer use the whole
+   pane instead of sitting inside a border of empty space. The card views
+   (Settings, Dashboard, ...) keep the roomier padding. */
+.content:has(> #chat-view.active) {
+  padding: 12px;
+}
 .view {
   display: none;
 }
