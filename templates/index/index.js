@@ -390,7 +390,10 @@ async function performChatHandoff() {
   refreshContextReport();
   await loadHistoryList();
   showNotice(t("chat.handoffDone"));
-  $("input").focus();
+  // Accepting the offer promises to continue the work, not only to move the
+  // transcript, so the carried request starts its agent turn right away
+  // instead of leaving the user in an empty work-mode composer.
+  await sendChatMessage(t("chat.handoffContinue"));
 }
 // The page asks whether to carry the chat into work mode, under the answer
 // that suggested it. No answer within the window leaves the chat as it is.
