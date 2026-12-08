@@ -360,6 +360,12 @@ async function moveChatToWorkMode() {
   // The page can change while the dialog is open (a new chat, another record);
   // only the same pending chat may move.
   if (!confirmed || !chatWorkCanMove() || chatBusy) return;
+  await performChatHandoff();
+}
+// The move itself, without the dialog: the pill confirms first, while the
+// offer card under a reply already asked the same question.
+async function performChatHandoff() {
+  if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
   if (conversationId && pendingHistoryAppends.has(conversationId)) {
     // The carried transcript must include every turn already written.
     await flushPendingAppends(conversationId);
@@ -407,6 +413,64 @@ async function moveChatToWorkMode() {
   await loadHistoryList();
   showNotice(t("chat.handoffDone"));
   $("input").focus();
+}
+// The page asks the same question the pill's dialog asks, under the answer that
+// suggested work mode. No answer within the window leaves the chat as it is.
+const WORK_OFFER_SECONDS = 30;
+function renderWorkOfferCard(meta) {
+  const until = Number(meta.work_offer_until || 0);
+  const remaining = Math.ceil((until - Date.now()) / 1000);
+  // A re-render must not bring the question back after its answer or timeout.
+  if (meta.work_offer_closed || remaining <= 0) return null;
+  const card = document.createElement("div");
+  card.className = "work-offer";
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", t("chat.workOfferQuestion"));
+  const question = document.createElement("p");
+  question.className = "work-offer-question";
+  question.textContent = t("chat.workOfferQuestion");
+  const note = document.createElement("small");
+  note.className = "work-offer-timeout";
+  note.textContent = t("chat.workOfferTimeout", { seconds: remaining });
+  const actions = document.createElement("div");
+  actions.className = "work-offer-actions";
+  const accept = document.createElement("button");
+  accept.type = "button";
+  accept.className = "work-offer-accept";
+  accept.textContent = t("chat.workOfferYes");
+  const decline = document.createElement("button");
+  decline.type = "button";
+  decline.className = "work-offer-decline";
+  decline.textContent = t("chat.workOfferNo");
+  actions.append(accept, decline);
+  card.append(question, note, actions);
+  let timer = null;
+  const close = () => {
+    meta.work_offer_closed = true;
+    if (timer) clearInterval(timer);
+    card.remove();
+  };
+  accept.addEventListener("click", () => {
+    close();
+    performChatHandoff();
+  });
+  decline.addEventListener("click", () => {
+    close();
+    $("input").focus();
+  });
+  timer = setInterval(() => {
+    if (!card.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left <= 0) {
+      close();
+      return;
+    }
+    note.textContent = t("chat.workOfferTimeout", { seconds: left });
+  }, 1000);
+  return card;
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
@@ -1597,6 +1661,10 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   if (role === "assistant" && meta?.question_request) {
     el.appendChild(renderQuestionCard(meta));
+  }
+  if (role === "assistant" && meta?.work_offer) {
+    const offer = renderWorkOfferCard(meta);
+    if (offer) el.appendChild(offer);
   }
   const approvalRunning = Boolean(meta?.approval_running);
   if (
@@ -3603,6 +3671,10 @@ async function sendChatMessage(
       usage: data.usage,
       reasoning: data.reasoning,
       model: data.model,
+      work_offer: Boolean(data.work_offer),
+      work_offer_until: data.work_offer
+        ? Date.now() + WORK_OFFER_SECONDS * 1000
+        : 0,
       tool_request: data.tool_request,
       question_request: data.question_request,
       approval_id: data.approval_id,

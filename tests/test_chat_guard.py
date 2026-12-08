@@ -33,7 +33,7 @@ def chat_settings():
     }
 
 
-def call_chat(monkeypatch, replies, payload):
+def post_chat(monkeypatch, replies, payload):
     """Call /api/chat with a provider that returns the given answers in order."""
     calls = []
     queue = list(replies)
@@ -51,7 +51,13 @@ def call_chat(monkeypatch, replies, payload):
         response = index_routes.chat()
 
     assert response.status_code == 200
-    return response.get_json()["answer"], calls
+    return response.get_json(), calls
+
+
+def call_chat(monkeypatch, replies, payload):
+    """Post one chat turn and return its answer text and the provider calls."""
+    body, calls = post_chat(monkeypatch, replies, payload)
+    return body["answer"], calls
 
 
 def test_a_claim_of_finished_work_is_detected():
@@ -161,6 +167,40 @@ def test_a_temporary_chat_falls_back_to_its_own_control(monkeypatch):
 
     assert answer == safe_chat_answer("th", temporary=True)
     assert "แชตใหม่" in answer
+
+
+def test_a_chat_answer_that_offers_work_mode_carries_the_offer(monkeypatch):
+    body, _calls = post_chat(
+        monkeypatch,
+        ['I would create hello.py. Press "Continue in work mode".'],
+        {"messages": [{"role": "user", "content": "create hello.py"}]},
+    )
+
+    assert body["work_offer"] is True
+
+
+def test_a_temporary_chat_never_carries_the_offer(monkeypatch):
+    body, _calls = post_chat(
+        monkeypatch,
+        ['I would create hello.py. Press the "New chat" button and choose "Work".'],
+        {
+            "messages": [{"role": "user", "content": "create hello.py"}],
+            "temporary": True,
+        },
+    )
+
+    assert body["work_offer"] is False
+
+
+def test_the_offer_follows_the_answer_not_the_mode(monkeypatch):
+    # A plain explanation that never points at the handoff asks nothing.
+    body, _calls = post_chat(
+        monkeypatch,
+        ["Python is a programming language."],
+        {"messages": [{"role": "user", "content": "what is Python"}]},
+    )
+
+    assert body["work_offer"] is False
 
 
 def test_work_mode_answers_are_not_rewritten(monkeypatch):

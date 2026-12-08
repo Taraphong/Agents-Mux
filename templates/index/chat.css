@@ -1550,6 +1550,64 @@ body.light-theme .chat-handoff:hover:not(:disabled) {
   background: #f5f5f5;
   color: #172033;
 }
+/* Work offer: the question under a reply that suggested work mode. It expires
+   on its own, so declining or ignoring it simply leaves the chat as it is. */
+.work-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.work-offer-question {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.work-offer-timeout {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.work-offer-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.work-offer-accept,
+.work-offer-decline {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.work-offer-accept {
+  border-color: transparent;
+  background: var(--accent);
+  color: #0b1020;
+  font-weight: 600;
+}
+.work-offer-decline:hover,
+.work-offer-accept:hover {
+  filter: brightness(1.08);
+}
+body.light-theme .work-offer {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: #fff;
+}
+body.light-theme .work-offer-decline {
+  border-color: rgba(0, 0, 0, 0.16);
+  color: #172033;
+}
 .chat-mode-option {
   min-width: 78px;
   height: 30px;

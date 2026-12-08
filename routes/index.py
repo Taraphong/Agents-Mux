@@ -3138,6 +3138,12 @@ def _run_agent_turn(
                     reason=finish_reason,
                 )
                 answer = f"{answer}\n\n{status_message(language, 'chat_reply_cut', reason=finish_reason)}"
+            # The page asks whether to continue in work mode when the answer
+            # points at the handoff. Only plain chat offers it: a temporary chat
+            # hides the pill, and work mode is already there.
+            work_offer = bool(
+                not agent_mode and not temporary and names_control(answer)
+            )
             duration_ms = round((time.perf_counter() - started_at) * 1000)
             log_event(
                 "chat.success",
@@ -3160,6 +3166,7 @@ def _run_agent_turn(
                 "fallback_used": fallback_used,
                 "duration_ms": duration_ms,
                 "usage": usage,
+                "work_offer": work_offer,
                 "turn_id": turn_id,
             }, 200
         except requests.HTTPError as exc:
