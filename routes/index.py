@@ -24,7 +24,8 @@ from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
     mentions_work_mode,
-    names_temporary_controls,
+    has_next_step,
+    requests_work,
     safe_chat_answer,
 )
 from core.config import (
@@ -2705,6 +2706,21 @@ def _pending_tool_calls(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return requests
 
 
+def _latest_user_text(messages: list[dict[str, Any]]) -> str:
+    """Return the newest user message text of a transcript, or an empty string."""
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                str(part.get("text", "")) for part in content if isinstance(part, dict)
+            )
+    return ""
+
+
 def _run_agent_turn(
     body: dict[str, Any],
     emit: Any = None,
@@ -2922,6 +2938,9 @@ def _run_agent_turn(
                 usage = reply.usage
                 fallback_used = fallback_model
 
+            # Only a turn that asks for work must say where the work continues.
+            # A plain question keeps its explanation, and so keeps no question.
+            work_requested = requests_work(_latest_user_text(messages))
             repaired = False
             for round_index in range(1, AGENT_MAX_ROUNDS + 1):
                 cancelled = stop_for_cancel()
@@ -2938,6 +2957,14 @@ def _run_agent_turn(
                     # checked: a model without tools can claim it saved a file
                     # or name a shortcut the page does not have.
                     issues = answer_issues(answer, temporary=temporary)
+                    if (
+                        not issues
+                        and work_requested
+                        and not has_next_step(answer, temporary=temporary)
+                    ):
+                        # The answer accepted the task and never said where it
+                        # continues, so no question would appear under it.
+                        issues = ["missing_next_step"]
                     if issues:
                         log_event(
                             "chat.guard_repair_requested",
@@ -2960,18 +2987,12 @@ def _run_agent_turn(
                         answer = reply.text
                         usage = reply.usage
                         issues = answer_issues(answer, temporary=temporary)
-                        if not issues:
-                            # The rewrite answered nothing ("สร้างไฟล์") or dropped
-                            # the next step entirely. A saved chat points at the
-                            # question under the answer; a temporary chat names
-                            # the controls it shows.
-                            ready = (
-                                names_temporary_controls(answer)
-                                if temporary
-                                else mentions_work_mode(answer)
-                            )
-                            if not ready:
-                                issues = ["missing_next_step"]
+                        if not issues and not has_next_step(
+                            answer, temporary=temporary
+                        ):
+                            # The rewrite answered nothing ("สร้างไฟล์") or
+                            # dropped the next step entirely.
+                            issues = ["missing_next_step"]
                     if issues:
                         log_event(
                             "chat.guard_fallback",

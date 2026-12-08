@@ -100,6 +100,45 @@ def mentions_work_mode(text: str) -> bool:
     return bool(_WORK_MODE_MENTION.search(text or ""))
 
 
+# A turn that asks for work has to end with the next step, but a question about
+# a topic does not: "วิธีสร้าง list ใน Python" is an explanation, and forcing a
+# work plan on it would hide the answer behind the question. The verbs below are
+# the ones a request uses; the how-question forms are excluded first.
+_WORK_VERBS = re.compile(
+    r"\b(?:create|make|build|write|edit|change|add|remove|delete|rename|move|"
+    r"fix|refactor|install|run|execute|update|deploy|generate|implement|"
+    r"convert|extract|organize|sort)\b"
+    r"|สร้าง|เขียน|แก้|เพิ่ม|ลบ|ย้าย|เปลี่ยนชื่อ|ติดตั้ง|รัน|เรียกใช้|อัปเดต|ปรับปรุง"
+    r"|ทำให้|ดำเนินการ",
+    re.IGNORECASE,
+)
+_HOW_QUESTION = re.compile(
+    r"ยังไง|อย่างไร|ยังงัย|คืออะไร|หมายถึง|อธิบาย|ทำไม|สอน|ตัวอย่าง"
+    r"|\bhow (?:do|does|to|can|should|would)\b|\bwhat (?:is|are|does)\b"
+    r"|\bwhy\b|\bexplain\b|\bexamples?\b",
+    re.IGNORECASE,
+)
+
+
+def requests_work(text: str) -> bool:
+    """Return whether a user message asks for work rather than an explanation."""
+    text = text or ""
+    if not text.strip() or _HOW_QUESTION.search(text):
+        return False
+    return bool(_WORK_VERBS.search(text))
+
+
+def has_next_step(text: str, *, temporary: bool = False) -> bool:
+    """Return whether an answer says where the work can continue.
+
+    A saved chat points at the question under the answer; a temporary chat
+    names the controls it still shows.
+    """
+    if temporary:
+        return names_temporary_controls(text)
+    return mentions_work_mode(text)
+
+
 def answer_issues(text: str, *, temporary: bool = False) -> list[str]:
     """Return the chat-mode rules a finished answer breaks, in a stable order."""
     issues = []

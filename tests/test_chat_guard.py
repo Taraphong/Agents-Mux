@@ -10,8 +10,10 @@ import app as app_module
 from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
+    has_next_step,
     mentions_work_mode,
     names_temporary_controls,
+    requests_work,
     safe_chat_answer,
 )
 from core.providers import ProviderReply
@@ -250,6 +252,78 @@ def test_the_offer_follows_the_answer_not_the_mode(monkeypatch):
     )
 
     assert body["work_offer"] is False
+
+
+def test_a_work_request_is_told_apart_from_a_question():
+    for text in (
+        "create hello.py that prints hi",
+        "ช่วยสร้างไฟล์ hello.py พิมพ์ hi",
+        "แก้บั๊กใน settings.py ให้หน่อย",
+        "install requests and run the tests",
+    ):
+        assert requests_work(text), text
+    # A how-question asks for an explanation, so it must keep it.
+    for text in (
+        "what is Python",
+        "Python คืออะไร",
+        "วิธีสร้าง list ใน Python ทำยังไง",
+        "อธิบายการทำงานของ guard ให้หน่อย",
+        "why does this test fail",
+    ):
+        assert not requests_work(text), text
+
+
+def test_an_answer_that_names_no_next_step_is_rewritten(monkeypatch):
+    # The first answer accepts the task but sends the user off to do it alone,
+    # so the page would show no question under it.
+    rewritten = "ฉันจะสร้างไฟล์ hello.py. งานนี้ต้องทำต่อในโหมดงาน"
+    body, calls = post_chat(
+        monkeypatch,
+        [
+            "ฉันจะสร้างไฟล์ hello.py ที่มี print('hi')   คุณต้องบันทึกไฟล์นี้ในเครื่องของคุณ",
+            rewritten,
+        ],
+        {
+            "messages": [{"role": "user", "content": "สร้างไฟล์ hello.py ให้หน่อย"}],
+            "lang": "th",
+        },
+    )
+
+    assert body["answer"] == rewritten
+    assert body["work_offer"] is True
+    assert len(calls) == 2
+
+
+def test_a_topic_question_keeps_its_explanation(monkeypatch):
+    explanation = "Python is a programming language."
+    body, calls = post_chat(
+        monkeypatch,
+        [explanation],
+        {"messages": [{"role": "user", "content": "what is Python"}]},
+    )
+
+    assert body["answer"] == explanation
+    assert body["work_offer"] is False
+    # No repair request: a topic question is not a work turn.
+    assert len(calls) == 1
+
+
+def test_a_temporary_work_request_names_its_controls(monkeypatch):
+    rewritten = 'ฉันจะสร้างไฟล์ hello.py. กดปุ่ม "New chat" แล้วเลือก "Work"'
+    answer, calls = call_chat(
+        monkeypatch,
+        ["ฉันจะสร้างไฟล์ hello.py", rewritten],
+        {
+            "messages": [{"role": "user", "content": "สร้างไฟล์ hello.py"}],
+            "lang": "th",
+            "temporary": True,
+        },
+    )
+
+    assert answer == rewritten
+    assert names_temporary_controls(answer)
+    assert has_next_step(answer, temporary=True)
+    assert len(calls) == 2
 
 
 def test_work_mode_answers_are_not_rewritten(monkeypatch):
