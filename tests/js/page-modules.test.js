@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { installLanguageAwareFetch } from "../../templates/index/api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
-import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "../../templates/index/history.js";
+import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
@@ -38,6 +38,23 @@ test("history title and payload helpers preserve only durable fields", () => {
   assert.equal(normalizeConversationTitle("  hello\n world  "), "hello world");
   assert.equal(normalizeConversationTitle(" "), null);
   assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12 }), { role: "user", attachment: { name: "x.png" } });
+});
+
+test("a chat handoff becomes an agent record with a durable copy of the context", () => {
+  const messages = [
+    { role: "user", content: "plan this", attachment: { name: "x.png", data: "bytes" } },
+    { role: "assistant", content: "here is a plan", approval_deadline: 12 },
+  ];
+  const payload = workHandoffPayload({ title: "  Plan\n the work  ", messages });
+  assert.equal(payload.kind, "agent");
+  assert.equal(payload.title, "Plan the work");
+  assert.deepEqual(payload.messages, [
+    { role: "user", content: "plan this", attachment: { name: "x.png" } },
+    { role: "assistant", content: "here is a plan" },
+  ]);
+  // The open chat keeps its own messages untouched.
+  assert.equal(messages[0].attachment.data, "bytes");
+  assert.deepEqual(workHandoffPayload(), { kind: "agent", title: null, messages: [] });
 });
 
 test("history title actions keep user changes and fall back to the prompt", async () => {

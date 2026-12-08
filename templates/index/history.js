@@ -15,6 +15,22 @@ export function historyMessagePayload(message = {}) {
   return rest;
 }
 
+/**
+ * Build the record that carries a chat transcript into work mode.
+ * The payload is a new agent conversation, so the original chat record keeps
+ * its own kind and history; the messages are copied through the same durable
+ * payload filter a normal save uses.
+ * @param {{title?: string|null, messages?: Record<string, any>[]}} [conversation]
+ * @returns {{kind: "agent", title: string|null, messages: Record<string, any>[]}}
+ */
+export function workHandoffPayload({ title = null, messages = [] } = {}) {
+  return {
+    kind: "agent",
+    title: normalizeConversationTitle(title),
+    messages: (Array.isArray(messages) ? messages : []).map(historyMessagePayload),
+  };
+}
+
 /** Build title operations with page state supplied by the entry module. */
 /**
  * @param {{fetcher: (url: string, options: RequestInit) => Promise<Response>,

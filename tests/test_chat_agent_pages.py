@@ -87,6 +87,15 @@ def test_the_chat_page_offers_both_modes(page_client):
     assert 'data-chat-mode="agent"' in body
 
 
+def test_the_chat_page_offers_a_work_handoff(page_client):
+    body = page_client.get("/").data.decode("utf-8")
+
+    # The handoff lives on the chat surface and starts hidden; index.js reveals
+    # it only while a chat holds work that can be carried into work mode.
+    assert 'id="chat-handoff"' in body
+    assert 'data-i18n="chat.handoffButton"' in body
+
+
 def test_each_page_lists_only_its_own_conversations(page_client):
     assert save_conversation(page_client, "Plain turn", "chat").status_code == 200
     assert save_conversation(page_client, "Agent turn", "agent").status_code == 200
