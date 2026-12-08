@@ -3573,6 +3573,8 @@ async function sendChatMessage(
     const agentMode = isWorkMode();
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
+    // A temporary chat hides the handoff, so the server must not offer it.
+    payload.temporary = !agentMode && temporaryChat;
     let data;
     let responseStatus;
     if (agentMode) {

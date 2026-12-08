@@ -165,6 +165,15 @@ This conversation is in chat mode: you can talk, explain and plan, but you have 
 When the user asks you to build, create or change something, do not claim it is done and do not paste the code or the file contents: say in a sentence or two what you would do, then tell the user to press the "Continue in work mode" button (ส่งไปทำต่อในโหมดงาน) below the message box, which copies this conversation into work mode where the work can be done.
 Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
+# A temporary chat never writes a history record, so the page hides the handoff
+# button there. Its rules must not send the user to a button that is not on
+# screen: they name the controls the page still shows.
+CHAT_MODE_TEMPORARY_INSTRUCTIONS = """
+This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit or run anything on this machine.
+This is also a temporary chat: it is never saved and it cannot be moved into work mode, and the page hides the handoff button here, so never tell the user to press one.
+When the user asks you to build, create or change something, do not claim it is done and do not paste the code or the file contents: say in a sentence or two what you would do, then tell the user to start a new chat (แชตใหม่) and choose the Work (งาน) mode there, where the work can be done.
+Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
+""".strip()
 TOOL_ALIASES = {"execute_command": "run_command"}
 # The assistant turn that only asks for a tool approval is a placeholder for the
 # page, not a model answer. It is never replayed to the provider: a small model

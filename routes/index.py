@@ -2767,12 +2767,18 @@ def _run_agent_turn(
             # The chat page sends true only in work mode; there is no saved
             # switch behind it.
             agent_mode = bool(body.get("agent_mode", False))
+            # A temporary chat never writes a record, so the page hides the
+            # handoff button there and the prompt must not point at it.
+            temporary = bool(body.get("temporary", False))
             # Native function-calling schemas for the provider. Only the work
             # mode gets them: plain chat can talk and attach files, but it may
             # never invoke a tool or change data.
             tool_schemas = tool_definitions() if agent_mode else []
             settings["system_prompt"] = build_system_prompt(
-                settings, messages, tools_enabled=agent_mode
+                settings,
+                messages,
+                tools_enabled=agent_mode,
+                temporary=temporary,
             )
             provider = str(settings.get("provider", "openai")).lower()
             if not continuation:

@@ -8,7 +8,11 @@ the tool rules, and a broken memory store never breaks the prompt.
 import uuid
 
 from core.providers import ProviderReply
-from core.config import CHAT_MODE_INSTRUCTIONS, TOOL_INSTRUCTIONS
+from core.config import (
+    CHAT_MODE_INSTRUCTIONS,
+    CHAT_MODE_TEMPORARY_INSTRUCTIONS,
+    TOOL_INSTRUCTIONS,
+)
 from core.prompts import build_system_prompt, memory_context_block
 from core.memory import deep as memory_deep
 from core.memory import text as memory_text
@@ -95,6 +99,31 @@ def test_chat_mode_replaces_the_tool_rules_with_the_handoff(engine):
     assert "You are a helpful assistant." in prompt
 
 
+def test_a_temporary_chat_never_points_at_the_hidden_handoff(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py that prints hi"}],
+        tools_enabled=False,
+        temporary=True,
+    )
+
+    assert CHAT_MODE_TEMPORARY_INSTRUCTIONS in prompt
+    assert CHAT_MODE_INSTRUCTIONS not in prompt
+    # The page hides the handoff in a temporary chat, so the label is not offered.
+    assert "Continue in work mode" not in prompt
+
+
+def test_a_temporary_flag_changes_nothing_in_work_mode(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py"}],
+        temporary=True,
+    )
+
+    assert TOOL_INSTRUCTIONS in prompt
+    assert CHAT_MODE_TEMPORARY_INSTRUCTIONS not in prompt
+
+
 def test_work_mode_does_not_carry_the_chat_mode_rules(engine):
     prompt = build_system_prompt(
         chat_settings(), [{"role": "user", "content": "create hello.py"}]
@@ -116,11 +145,11 @@ def test_retrieval_off_leaves_the_prompt_clean(engine):
     assert "You are a helpful assistant." in prompt
 
 
-def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
+def chat_route_system_prompt(monkeypatch, payload):
+    """Call the real /api/chat route and return the system prompt it sent."""
     import app as app_module
     from routes import index as index_routes
 
-    remember("the deploy key lives in the safe")
     sent = {}
 
     def fake_provider(messages, settings, tools=None):
@@ -136,19 +165,38 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
     monkeypatch.setattr(index_routes, "call_provider_reply", fake_provider)
     monkeypatch.setattr(index_routes, "log_event", lambda *_args, **_kwargs: None)
 
-    with app_module.app.test_request_context(
-        "/api/chat",
-        method="POST",
-        json={"messages": [{"role": "user", "content": "where is the deploy key"}]},
-    ):
+    with app_module.app.test_request_context("/api/chat", method="POST", json=payload):
         response = index_routes.chat()
 
     assert response.status_code == 200
     system = sent["messages"][0]
     assert system["role"] == "system"
-    assert "the deploy key lives in the safe" in system["content"]
+    return system["content"]
+
+
+def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
+    remember("the deploy key lives in the safe")
+    system = chat_route_system_prompt(
+        monkeypatch,
+        {"messages": [{"role": "user", "content": "where is the deploy key"}]},
+    )
+
+    assert "the deploy key lives in the safe" in system
     # The page's plain chat route has no tools, so its prompt offers the handoff.
-    assert CHAT_MODE_INSTRUCTIONS in system["content"]
+    assert CHAT_MODE_INSTRUCTIONS in system
+
+
+def test_the_chat_route_drops_the_handoff_for_a_temporary_chat(engine, monkeypatch):
+    system = chat_route_system_prompt(
+        monkeypatch,
+        {
+            "messages": [{"role": "user", "content": "create hello.py"}],
+            "temporary": True,
+        },
+    )
+
+    assert CHAT_MODE_TEMPORARY_INSTRUCTIONS in system
+    assert CHAT_MODE_INSTRUCTIONS not in system
 
 
 def test_a_broken_memory_store_still_builds_a_prompt(engine, monkeypatch):
