@@ -158,13 +158,12 @@ create_skill takes name, description (what the skill does and the trigger condit
 When the user explicitly asks to create or change a scheduled job/Cron, use create_schedule or update_schedule; create_schedule takes the arguments name, schedule (5-field Cron), prompt, model (optional), enabled (optional) and discord_channel_id (optional, a Discord Channel ID), while update_schedule takes job_id and the fields to change, using the server timezone. Job ids are UUIDs: call list_schedules first to read the real id (with the current prompt, schedule, model, discord_channel_id and enabled flag) instead of guessing one.
 To change your own settings (name, role, system prompt, response style, language, provider, model, temperature, top_p, max_tokens, thinking level, fallbacks, memory options, skills), call get_settings to read the current values, then update_settings with only the keys you want to change: <tool_call>{"name":"update_settings","arguments":{"settings":{"agent_name":"Nova","response_style":"Direct and technical"}}}</tool_call>. Such a change pauses for the user's approval first, and one approval covers one request. You may not change the stored secrets (API keys, Discord token), the Base URLs (base_url, and memory.base_url), the Discord switches and allowlists (discord_enabled, discord_allowed_users, discord_allowed_channels) or the permission switches (machine_access, command_mode): say so and let the user change those on the Settings page.
 """.strip()
-# Plain chat has no tools at all, so the model must not act as if it did the
-# work or dump the whole result as a code block: it names the work and points at
-# the handoff button, which moves the conversation into work mode.
+# Plain chat has no tools, so the model must not act as if it did the work or
+# dump the result as a code block: it names the work and points at the handoff.
 CHAT_MODE_INSTRUCTIONS = """
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit or run anything on this machine.
-When the user asks you to build, create or change something, do not claim it is done and do not hand the finished work over as a code block. Say in a sentence or two what you would do, then tell the user to press the "Continue in work mode" button (ส่งไปทำต่อในโหมดงาน) below the message box: it copies this conversation into work mode, where you have the tools and can do the work.
-An explanation, a plan or a short snippet is fine; a complete file that is only waiting to be saved is not, unless the user asked for a code sample rather than for the work itself.
+When the user asks you to build, create or change something, do not claim it is done and do not paste the code or the file contents: say in a sentence or two what you would do, then tell the user to press the "Continue in work mode" button (ส่งไปทำต่อในโหมดงาน) below the message box, which copies this conversation into work mode where the work can be done.
+Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 TOOL_ALIASES = {"execute_command": "run_command"}
 # The assistant turn that only asks for a tool approval is a placeholder for the

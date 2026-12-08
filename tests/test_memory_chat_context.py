@@ -81,27 +81,18 @@ def test_the_block_sits_before_the_tool_instructions(engine):
     assert prompt.startswith("You are a helpful assistant.")
 
 
-def test_chat_mode_leaves_out_the_tool_instructions(engine):
-    prompt = build_system_prompt(
-        chat_settings(),
-        [{"role": "user", "content": "where is the deploy key"}],
-        tools_enabled=False,
-    )
-
-    assert TOOL_INSTRUCTIONS not in prompt
-    assert CHAT_MODE_INSTRUCTIONS in prompt
-    assert "You are a helpful assistant." in prompt
-
-
-def test_chat_mode_asks_for_the_handoff_instead_of_pasting_the_file(engine):
+def test_chat_mode_replaces_the_tool_rules_with_the_handoff(engine):
     prompt = build_system_prompt(
         chat_settings(),
         [{"role": "user", "content": "create hello.py that prints hi"}],
         tools_enabled=False,
     )
 
+    assert TOOL_INSTRUCTIONS not in prompt
+    assert CHAT_MODE_INSTRUCTIONS in prompt
+    # The label has to match the button the page shows under the reply.
     assert "Continue in work mode" in prompt
-    assert "do not hand the finished work over as a code block" in prompt
+    assert "You are a helpful assistant." in prompt
 
 
 def test_work_mode_does_not_carry_the_chat_mode_rules(engine):
