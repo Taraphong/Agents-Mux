@@ -20,6 +20,12 @@ from flask import (
 
 from core import memory
 from core.auth import no_store
+from core.chat_guard import (
+    CHAT_ANSWER_REPAIR_INSTRUCTION,
+    answer_issues,
+    names_control,
+    safe_chat_answer,
+)
 from core.config import (
     AGENT_CONTINUE_MAX_CHARS,
     AGENT_CONTINUE_MAX_MESSAGES,
@@ -2927,7 +2933,44 @@ def _run_agent_turn(
                 tool_requests = reply.tool_calls or []
                 if not agent_mode:
                     # Plain chat keeps the answer and ignores any tool request:
-                    # no parsing, no approval, no execution.
+                    # no parsing, no approval, no execution. The text is still
+                    # checked: a model without tools can claim it saved a file
+                    # or name a shortcut the page does not have.
+                    issues = answer_issues(answer)
+                    if issues:
+                        log_event(
+                            "chat.guard_repair_requested",
+                            "Asked the model to rewrite a chat answer",
+                            issues=",".join(issues),
+                            turn_id=turn_id,
+                        )
+                        messages.extend(
+                            [
+                                {"role": "assistant", "content": answer},
+                                {
+                                    "role": "user",
+                                    "content": CHAT_ANSWER_REPAIR_INSTRUCTION,
+                                },
+                            ]
+                        )
+                        reply = ask_provider(settings)
+                        answer = reply.text
+                        usage = reply.usage
+                        issues = answer_issues(answer)
+                        if not issues and not names_control(
+                            answer, temporary=temporary
+                        ):
+                            # The rewrite answered nothing ("สร้างไฟล์") or dropped
+                            # the next step entirely.
+                            issues = ["missing_control"]
+                    if issues:
+                        log_event(
+                            "chat.guard_fallback",
+                            "Replaced a chat answer that still broke the chat rules",
+                            issues=",".join(issues),
+                            turn_id=turn_id,
+                        )
+                        answer = safe_chat_answer(language, temporary=temporary)
                     break
                 if not tool_requests and has_tool_marker(answer):
                     # Text-based protocol fallback: a model that doesn't support
