@@ -141,6 +141,28 @@ def test_every_chat_mode_forbids_claiming_the_work_is_done(engine):
         assert "past tense" in prompt
 
 
+def test_chat_mode_names_only_the_controls_on_screen(engine):
+    saved = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py"}],
+        tools_enabled=False,
+    )
+    temporary = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py"}],
+        tools_enabled=False,
+        temporary=True,
+    )
+
+    # No invented shortcut, button or screen: only the labels the page shows.
+    assert "never invent a keyboard shortcut" in saved
+    assert '"Continue in work mode"' in saved
+    assert '"New chat"' in temporary
+    assert '"Work"' in temporary
+    # A temporary chat hides the handoff, so its rules never name that pill.
+    assert "Continue in work mode" not in temporary
+
+
 def test_work_mode_does_not_carry_the_chat_mode_rules(engine):
     prompt = build_system_prompt(
         chat_settings(), [{"role": "user", "content": "create hello.py"}]

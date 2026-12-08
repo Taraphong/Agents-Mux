@@ -167,6 +167,7 @@ To change your own settings (name, role, system prompt, response style, language
 CHAT_MODE_NO_WORK_CLAIMS = """
 You have no tools here, so nothing is created, edited, run or saved in this conversation: never describe the work as finished by saying it is done, created, saved, updated or written.
 For a request to build or change something, answer in two short sentences and nothing else: the first starts with "I would" (Thai: "ฉันจะ") and says what you would do; the second names the control the user uses next. Write about the work only that way, never in the past tense.
+Name only the controls the rules below name, with the labels the page shows, and never invent a keyboard shortcut, a button, a menu item or a screen: if you do not know how the user gets there, name only the control.
 """.strip()
 CHAT_MODE_INSTRUCTIONS = f"""
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
@@ -181,7 +182,7 @@ CHAT_MODE_TEMPORARY_INSTRUCTIONS = f"""
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
 This is also a temporary chat: it is never saved and it cannot be moved into work mode, and the page hides the handoff button here, so never tell the user to press one.
 {CHAT_MODE_NO_WORK_CLAIMS}
-When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then tell the user to start a new chat (แชตใหม่) and choose the Work (งาน) mode there, where the work can be done.
+When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then tell the user to press the "New chat" button (แชตใหม่) in the sidebar and choose the "Work" (งาน) option in the mode switch on that new chat, where the work can be done.
 Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 TOOL_ALIASES = {"execute_command": "run_command"}
