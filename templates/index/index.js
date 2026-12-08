@@ -336,9 +336,10 @@ function applyPageMode(mode, { reloadHistory } = {}) {
   if (reloadHistory ?? changed) loadHistoryList();
 }
 // A chat that already has turns holds work the work mode could continue, so
-// the handoff is offered from then on.
+// the handoff is offered from then on. A temporary chat promises never to write
+// a record, so it stays out of the handoff even though it has turns.
 function chatWorkCanMove() {
-  return pageMode === "chat" && messages.length > 0;
+  return pageMode === "chat" && messages.length > 0 && !temporaryChat;
 }
 function updateHandoffButton() {
   const button = $("chat-handoff");
@@ -7109,16 +7110,9 @@ document.querySelectorAll("[data-history-kind]").forEach((button) =>
 document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
     // The switch only exists on a fresh chat; a started conversation keeps the
-    // mode it was created with.
-    const nextMode = button.dataset.chatMode === "agent" ? "agent" : "chat";
-    if (nextMode === pageMode) return;
-    // A started conversation keeps its mode, but moving it to work must confirm
-    // and carry the context instead of dropping it.
-    if (messages.length) {
-      if (nextMode === "agent") moveChatToWorkMode();
-      return;
-    }
-    applyPageMode(nextMode);
+    // mode it was created with and reaches work mode through the handoff pill.
+    if (messages.length) return;
+    applyPageMode(button.dataset.chatMode);
     $("input").focus();
   }),
 );

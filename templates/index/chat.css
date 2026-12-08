@@ -1488,9 +1488,10 @@ body.light-theme #temporary-chat[aria-pressed="true"] {
 .chat-mode-switch[hidden] {
   display: none;
 }
-/* Keep the first divider clear of the floating switch: while the switch is
-   offered, the message list starts below it instead of underneath. */
-#chat-view:has(.chat-mode-switch:not([hidden])) #messages {
+/* Keep the first divider clear of the floating switch or handoff pill: while
+   either is offered, the message list starts below it instead of underneath. */
+#chat-view:has(.chat-mode-switch:not([hidden])) #messages,
+#chat-view:has(.chat-handoff:not([hidden])) #messages {
   padding-top: 62px;
 }
 /* Handoff pill: it takes the switch's floating slot once the chat holds work
@@ -1548,9 +1549,6 @@ body.light-theme .chat-handoff:hover:not(:disabled) {
   border-color: rgba(0, 0, 0, 0.22);
   background: #f5f5f5;
   color: #172033;
-}
-#chat-view:has(.chat-handoff:not([hidden])) #messages {
-  padding-top: 62px;
 }
 .chat-mode-option {
   min-width: 78px;
