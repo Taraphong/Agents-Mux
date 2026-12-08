@@ -8,8 +8,9 @@ the prompt cannot pass a false claim to the page.
 import app as app_module
 
 from core.chat_guard import (
-    CHAT_ANSWER_REPAIR_INSTRUCTION,
     answer_issues,
+    chat_answer_repair_instruction,
+    mentions_work_mode,
     names_control,
     safe_chat_answer,
 )
@@ -78,12 +79,26 @@ def test_a_denial_is_not_a_claim():
 
 
 def test_a_plain_plan_passes():
-    assert (
-        answer_issues(
-            'I would create hello.py that prints hi. Press "Continue in work mode".'
-        )
-        == []
-    )
+    assert answer_issues("I would create hello.py that prints hi.") == []
+
+
+def test_a_saved_chat_points_at_the_question_not_a_button():
+    # The page shows the question under the answer, so the answer names no
+    # control: one decision only.
+    answer = "I would create hello.py. This work belongs in work mode."
+
+    assert mentions_work_mode(answer)
+    assert not names_control(answer)
+    assert answer_issues(answer) == []
+
+
+def test_an_answer_that_sends_the_user_to_the_pill_is_a_second_order():
+    answer = 'I would create hello.py. Press "Continue in work mode".'
+
+    assert answer_issues(answer) == ["pointed_at_control"]
+    # A temporary chat has no pill and no question, so its answer still names
+    # the controls the page shows there.
+    assert answer_issues(answer, temporary=True) == []
 
 
 def test_the_fallback_answer_follows_the_rules():
@@ -95,23 +110,21 @@ def test_the_fallback_answer_follows_the_rules():
 
 
 def test_a_claiming_answer_is_rewritten_before_the_page_sees_it(monkeypatch):
+    rewritten = "I would create hello.py. This work belongs in work mode."
     answer, calls = call_chat(
         monkeypatch,
-        [
-            "สร้างไฟล์ hello.py แล้วบันทึกไว้",
-            'I would create hello.py that prints hi. Press "Continue in work mode".',
-        ],
+        ["สร้างไฟล์ hello.py แล้วบันทึกไว้", rewritten],
         {"messages": [{"role": "user", "content": "create hello.py"}]},
     )
 
-    assert answer == (
-        'I would create hello.py that prints hi. Press "Continue in work mode".'
-    )
+    assert answer == rewritten
     assert len(calls) == 2
     # The rewrite keeps the breaking answer in front of the model, like the
     # tool-call repair does.
     assert calls[1][-2]["role"] == "assistant"
-    assert calls[1][-1]["content"] == CHAT_ANSWER_REPAIR_INSTRUCTION
+    assert calls[1][-1]["content"] == chat_answer_repair_instruction()
+    # A saved-chat rewrite must not name a control the page never shows here.
+    assert "button" not in calls[1][-1]["content"].lower()
 
 
 def test_control_labels_follow_the_chat_mode():
@@ -121,19 +134,15 @@ def test_control_labels_follow_the_chat_mode():
     assert names_control("กดปุ่ม “แชตใหม่”", temporary=True)
 
 
-def test_a_rewrite_without_a_control_uses_the_fallback(monkeypatch):
+def test_a_rewrite_without_a_next_step_uses_the_fallback(monkeypatch):
     # A weak model can answer the rewrite with a stub that names no next step.
     answer, calls = call_chat(
         monkeypatch,
         ["I saved the file.", "สร้างไฟล์"],
-        {
-            "messages": [{"role": "user", "content": "create hello.py"}],
-            "lang": "th",
-            "temporary": True,
-        },
+        {"messages": [{"role": "user", "content": "create hello.py"}], "lang": "th"},
     )
 
-    assert answer == safe_chat_answer("th", temporary=True)
+    assert answer == safe_chat_answer("th")
     assert len(calls) == 2
 
 
@@ -172,11 +181,13 @@ def test_a_temporary_chat_falls_back_to_its_own_control(monkeypatch):
 def test_a_chat_answer_that_offers_work_mode_carries_the_offer(monkeypatch):
     body, _calls = post_chat(
         monkeypatch,
-        ['I would create hello.py. Press "Continue in work mode".'],
+        ["I would create hello.py. This work belongs in work mode."],
         {"messages": [{"role": "user", "content": "create hello.py"}]},
     )
 
     assert body["work_offer"] is True
+    # The answer leaves the decision to the question, not to a button.
+    assert "continue in work mode" not in body["answer"].lower()
 
 
 def test_a_temporary_chat_never_carries_the_offer(monkeypatch):

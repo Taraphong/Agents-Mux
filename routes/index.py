@@ -21,8 +21,9 @@ from flask import (
 from core import memory
 from core.auth import no_store
 from core.chat_guard import (
-    CHAT_ANSWER_REPAIR_INSTRUCTION,
     answer_issues,
+    chat_answer_repair_instruction,
+    mentions_work_mode,
     names_control,
     safe_chat_answer,
 )
@@ -2936,7 +2937,7 @@ def _run_agent_turn(
                     # no parsing, no approval, no execution. The text is still
                     # checked: a model without tools can claim it saved a file
                     # or name a shortcut the page does not have.
-                    issues = answer_issues(answer)
+                    issues = answer_issues(answer, temporary=temporary)
                     if issues:
                         log_event(
                             "chat.guard_repair_requested",
@@ -2949,20 +2950,28 @@ def _run_agent_turn(
                                 {"role": "assistant", "content": answer},
                                 {
                                     "role": "user",
-                                    "content": CHAT_ANSWER_REPAIR_INSTRUCTION,
+                                    "content": chat_answer_repair_instruction(
+                                        temporary=temporary
+                                    ),
                                 },
                             ]
                         )
                         reply = ask_provider(settings)
                         answer = reply.text
                         usage = reply.usage
-                        issues = answer_issues(answer)
-                        if not issues and not names_control(
-                            answer, temporary=temporary
-                        ):
+                        issues = answer_issues(answer, temporary=temporary)
+                        if not issues:
                             # The rewrite answered nothing ("สร้างไฟล์") or dropped
-                            # the next step entirely.
-                            issues = ["missing_control"]
+                            # the next step entirely. A saved chat points at the
+                            # question under the answer; a temporary chat names
+                            # the controls it shows.
+                            ready = (
+                                names_control(answer, temporary=True)
+                                if temporary
+                                else mentions_work_mode(answer)
+                            )
+                            if not ready:
+                                issues = ["missing_next_step"]
                     if issues:
                         log_event(
                             "chat.guard_fallback",
@@ -3142,7 +3151,7 @@ def _run_agent_turn(
             # points at the handoff. Only plain chat offers it: a temporary chat
             # hides the pill, and work mode is already there.
             work_offer = bool(
-                not agent_mode and not temporary and names_control(answer)
+                not agent_mode and not temporary and mentions_work_mode(answer)
             )
             duration_ms = round((time.perf_counter() - started_at) * 1000)
             log_event(

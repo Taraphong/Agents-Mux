@@ -29,6 +29,9 @@ _COMPLETION_CLAIM = re.compile(
 )
 # A keyboard shortcut the page does not offer. Ordinary wording such as "enter a
 # message" stays clean because only key names and shortcut phrases match.
+# Telling the user to press something is an order. A saved-chat answer that both
+# orders a press and names the pill duplicates the question under it.
+_PRESSES = re.compile(r"\bpress\b|\bclick\b|กด|คลิก", re.IGNORECASE)
 _INVENTED_SHORTCUT = re.compile(
     r"\b(?:Ctrl|Cmd|Alt|Option|Shift|⌘)\b"
     r"|\b(?:press|hit|กด)\s+Enter\b"
@@ -36,14 +39,31 @@ _INVENTED_SHORTCUT = re.compile(
     re.IGNORECASE,
 )
 
-CHAT_ANSWER_REPAIR_INSTRUCTION = (
-    "Your last reply broke the chat-mode rules: it either said the work was done, "
-    "created, saved or written, or it named a keyboard shortcut that the page does "
-    "not offer. Nothing runs in chat mode. Rewrite the answer as two short "
-    'sentences: the first starts with "I would" and says what you would do, the '
-    "second names only the control the system prompt names. Add nothing else, and "
-    "write it in the language the user wrote in."
-)
+
+def chat_answer_repair_instruction(*, temporary: bool = False) -> str:
+    """Return the rewrite request for the rules of the chat mode in use.
+
+    A saved chat has a question under the answer that decides the mode, so its
+    rewrite must not name a control. A temporary chat has no such question, so
+    its rewrite names the two controls the page shows there.
+    """
+    if temporary:
+        next_step = (
+            'the second tells the user to press the "New chat" button in the sidebar '
+            'and choose the "Work" option'
+        )
+    else:
+        next_step = (
+            "the second says the work has to continue in work mode and leaves the "
+            "decision to the question under the answer"
+        )
+    return (
+        "Your last reply broke the chat-mode rules: it either said the work was done, "
+        "created, saved or written, or it named a keyboard shortcut that the page does "
+        "not offer. Nothing runs in chat mode. Rewrite the answer as two short "
+        'sentences: the first starts with "I would" and says what you would do, '
+        f"{next_step}. Add nothing else, and write it in the language the user wrote in."
+    )
 
 
 # The controls each chat mode really shows, as the page labels them. A rewrite
@@ -61,21 +81,37 @@ def names_control(text: str, *, temporary: bool = False) -> bool:
     return any(label in lowered for label in _CONTROL_LABELS[bool(temporary)])
 
 
-def answer_issues(text: str) -> list[str]:
+_WORK_MODE_MENTION = re.compile(r"work mode|โหมดงาน|ทำงานต่อ|ส่งไปทำต่อ", re.IGNORECASE)
+
+
+def mentions_work_mode(text: str) -> bool:
+    """Return whether a chat answer says the work belongs in work mode.
+
+    A saved chat says that instead of naming a control, because the page shows
+    the question under the answer and that question is the only decision.
+    """
+    return bool(_WORK_MODE_MENTION.search(text or ""))
+
+
+def answer_issues(text: str, *, temporary: bool = False) -> list[str]:
     """Return the chat-mode rules a finished answer breaks, in a stable order."""
     issues = []
     if _COMPLETION_CLAIM.search(text or ""):
         issues.append("completion_claim")
     if _INVENTED_SHORTCUT.search(text or ""):
         issues.append("invented_shortcut")
+    # A saved chat decides through the question under the answer, so an answer
+    # that sends the user to the pill gives a second, competing order.
+    if not temporary and _PRESSES.search(text or "") and names_control(text):
+        issues.append("pointed_at_control")
     return issues
 
 
 def safe_chat_answer(language: str, *, temporary: bool = False) -> str:
     """Return the localized answer used when the model cannot follow the rules.
 
-    The text never claims work and names only a control the page shows, so it
-    passes ``answer_issues`` in both modes.
+    The text never claims work and names only what the page offers, so it passes
+    ``answer_issues`` in both modes.
     """
     key = "chat_answer_guard_temporary" if temporary else "chat_answer_guard"
     return status_message(language, key)

@@ -86,7 +86,7 @@ def test_the_block_sits_before_the_tool_instructions(engine):
     assert prompt.startswith("You are a helpful assistant.")
 
 
-def test_chat_mode_replaces_the_tool_rules_with_the_handoff(engine):
+def test_chat_mode_replaces_the_tool_rules_with_the_work_question(engine):
     prompt = build_system_prompt(
         chat_settings(),
         [{"role": "user", "content": "create hello.py that prints hi"}],
@@ -95,8 +95,11 @@ def test_chat_mode_replaces_the_tool_rules_with_the_handoff(engine):
 
     assert TOOL_INSTRUCTIONS not in prompt
     assert CHAT_MODE_INSTRUCTIONS in prompt
-    # The label has to match the button the page shows under the reply.
-    assert "Continue in work mode" in prompt
+    # The page shows the question under the answer, so the answer says where the
+    # work belongs and names no button: the question is the only decision.
+    assert "continue in work mode" in prompt
+    assert "question" in prompt
+    assert 'press the "Continue in work mode" button' not in prompt
     assert "You are a helpful assistant." in prompt
 
 
@@ -155,8 +158,9 @@ def test_chat_mode_names_only_the_controls_on_screen(engine):
     )
 
     # No invented shortcut, button or screen: only the labels the page shows.
-    assert "never invent a keyboard shortcut" in saved
-    assert '"Continue in work mode"' in saved
+    assert "invent a keyboard shortcut" in saved.lower()
+    # A saved chat names no button: its question under the answer decides.
+    assert "Continue in work mode" not in saved
     assert '"New chat"' in temporary
     assert '"Work"' in temporary
     # A temporary chat hides the handoff, so its rules never name that pill.
