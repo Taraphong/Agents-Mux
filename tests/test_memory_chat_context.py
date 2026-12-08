@@ -8,7 +8,7 @@ the tool rules, and a broken memory store never breaks the prompt.
 import uuid
 
 from core.providers import ProviderReply
-from core.config import TOOL_INSTRUCTIONS
+from core.config import CHAT_MODE_INSTRUCTIONS, TOOL_INSTRUCTIONS
 from core.prompts import build_system_prompt, memory_context_block
 from core.memory import deep as memory_deep
 from core.memory import text as memory_text
@@ -89,7 +89,28 @@ def test_chat_mode_leaves_out_the_tool_instructions(engine):
     )
 
     assert TOOL_INSTRUCTIONS not in prompt
+    assert CHAT_MODE_INSTRUCTIONS in prompt
     assert "You are a helpful assistant." in prompt
+
+
+def test_chat_mode_asks_for_the_handoff_instead_of_pasting_the_file(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py that prints hi"}],
+        tools_enabled=False,
+    )
+
+    assert "Continue in work mode" in prompt
+    assert "do not hand the finished work over as a code block" in prompt
+
+
+def test_work_mode_does_not_carry_the_chat_mode_rules(engine):
+    prompt = build_system_prompt(
+        chat_settings(), [{"role": "user", "content": "create hello.py"}]
+    )
+
+    assert CHAT_MODE_INSTRUCTIONS not in prompt
+    assert TOOL_INSTRUCTIONS in prompt
 
 
 def test_retrieval_off_leaves_the_prompt_clean(engine):
@@ -135,6 +156,8 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
     system = sent["messages"][0]
     assert system["role"] == "system"
     assert "the deploy key lives in the safe" in system["content"]
+    # The page's plain chat route has no tools, so its prompt offers the handoff.
+    assert CHAT_MODE_INSTRUCTIONS in system["content"]
 
 
 def test_a_broken_memory_store_still_builds_a_prompt(engine, monkeypatch):
