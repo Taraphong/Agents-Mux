@@ -12,6 +12,7 @@ from core.config import (
     CHAT_MODE_INSTRUCTIONS,
     CHAT_MODE_ANSWER_RULES,
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
+    SCHEDULE_TOOL_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
 from core.prompts import build_system_prompt, memory_context_block
@@ -164,6 +165,51 @@ def test_chat_mode_does_not_list_the_saved_service_keys(engine):
         tools_enabled=False,
     )
 
+    assert "WEATHER_API_KEY" not in prompt
+
+
+def test_service_keys_are_not_offered_without_machine_access(engine):
+    settings = chat_settings()
+    settings["custom_api_keys"] = {"WEATHER_API_KEY": "weather-secret"}
+    settings["machine_access"] = False
+
+    prompt = build_system_prompt(
+        settings, [{"role": "user", "content": "what is the weather in Bangkok"}]
+    )
+
+    # run_command is the pwd/ls/git allowlist without a shell in this mode, so
+    # neither $NAME expansion nor the injected environment is available.
+    assert "$WEATHER_API_KEY" not in prompt
+    assert TOOL_INSTRUCTIONS in prompt
+
+
+def test_a_key_shadowed_by_an_inherited_variable_is_not_listed(engine, monkeypatch):
+    monkeypatch.setenv("WEATHER", "inherited-value")
+    settings = chat_settings()
+    settings["custom_api_keys"] = {"WEATHER": "saved-value"}
+
+    prompt = build_system_prompt(
+        settings, [{"role": "user", "content": "what is the weather in Bangkok"}]
+    )
+
+    # command_environment() keeps the inherited value, so the saved key is not
+    # usable under that name and must not be advertised.
+    assert "$WEATHER" not in prompt
+
+
+def test_the_discord_prompt_only_offers_the_schedule_tools(engine):
+    settings = chat_settings()
+    settings["custom_api_keys"] = {"WEATHER_API_KEY": "weather-secret"}
+
+    prompt = build_system_prompt(
+        settings,
+        [{"role": "user", "content": "run a command on the server"}],
+        commands_enabled=False,
+    )
+
+    assert SCHEDULE_TOOL_INSTRUCTIONS in prompt
+    assert TOOL_INSTRUCTIONS not in prompt
+    assert "run_command" not in prompt
     assert "WEATHER_API_KEY" not in prompt
 
 

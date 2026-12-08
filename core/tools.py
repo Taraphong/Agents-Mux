@@ -1281,6 +1281,27 @@ def command_shell() -> str:
     return "sh"
 
 
+def command_custom_key_names(keys: dict[str, str] | None = None) -> list[str]:
+    """Return the saved key names ``command_environment()`` actually exports.
+
+    An inherited server variable with the same name wins over the saved key, so
+    that name must not be offered to the model as a usable key. Names matching
+    ``SENSITIVE_ENV_PARTS`` are dropped from the inherited environment first,
+    which is why such keys stay injectable even when the server exports them.
+    """
+    inherited = {
+        name
+        for name in os.environ
+        if not any(part in name.upper() for part in SENSITIVE_ENV_PARTS)
+    }
+    if keys is None:
+        try:
+            keys = stored_custom_api_keys(load_settings())
+        except (OSError, ValueError):
+            return []
+    return sorted(name for name in keys if name not in inherited)
+
+
 def command_environment() -> tuple[dict[str, str], list[str]]:
     """Inherit the server environment without exposing credentials to commands.
 
