@@ -141,6 +141,32 @@ def test_work_mode_writes_files_instead_of_pasting_code(engine):
     assert "instead of pasting the content into your answer" in prompt
 
 
+def test_work_mode_is_told_the_names_of_the_saved_service_keys(engine):
+    settings = chat_settings()
+    settings["custom_api_keys"] = {"WEATHER_API_KEY": "weather-secret"}
+    prompt = build_system_prompt(
+        settings, [{"role": "user", "content": "what is the weather in Bangkok"}]
+    )
+
+    # The model should use the stored key through run_command instead of
+    # asking the user, but the value itself must never enter the prompt.
+    assert "$WEATHER_API_KEY" in prompt
+    assert "weather-secret" not in prompt
+
+
+def test_chat_mode_does_not_list_the_saved_service_keys(engine):
+    settings = chat_settings()
+    settings["custom_api_keys"] = {"WEATHER_API_KEY": "weather-secret"}
+
+    prompt = build_system_prompt(
+        settings,
+        [{"role": "user", "content": "what is the weather in Bangkok"}],
+        tools_enabled=False,
+    )
+
+    assert "WEATHER_API_KEY" not in prompt
+
+
 def test_every_chat_mode_forbids_claiming_the_work_is_done(engine):
     for temporary in (False, True):
         prompt = build_system_prompt(

@@ -13,6 +13,7 @@ from core.config import (
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
+from core.settings import stored_custom_api_keys
 from core.skills import skills_prompt
 
 
@@ -70,6 +71,25 @@ def agent_profile_prompt(settings: dict[str, Any]) -> str:
     )
 
 
+def service_keys_prompt(settings: dict[str, Any]) -> str:
+    """Name the extra API keys from Settings for run_command, never their values.
+
+    The keys are already injected into the command environment by
+    ``command_environment()``; without this block the model has to guess the
+    names and asks the user for a key it could already use.
+    """
+    names = sorted(stored_custom_api_keys(settings))
+    if not names:
+        return ""
+    listed = ", ".join(f"${name}" for name in names)
+    return (
+        "API keys saved in Settings are already available to run_command as "
+        f"environment variables: {listed}. Reference one by name inside a "
+        "command instead of asking for the value, and never print or copy it: "
+        "the tool output redacts it."
+    )
+
+
 def build_system_prompt(
     settings: dict[str, Any],
     messages: list[dict[str, Any]],
@@ -97,6 +117,7 @@ def build_system_prompt(
         agent_profile_prompt(settings),
         memory_context_block(messages, settings),
         skills_prompt(settings),
+        service_keys_prompt(settings) if tools_enabled else "",
         mode_rules,
     )
     return "\n\n".join(part for part in parts if part)
