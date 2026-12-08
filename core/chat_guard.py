@@ -30,7 +30,7 @@ _COMPLETION_CLAIM = re.compile(
 # A keyboard shortcut the page does not offer. Ordinary wording such as "enter a
 # message" stays clean because only key names and shortcut phrases match.
 # Telling the user to press something is an order. A saved-chat answer that both
-# orders a press and names the pill duplicates the question under it.
+# orders a press and names the handoff duplicates the question under it.
 _PRESSES = re.compile(r"\bpress\b|\bclick\b|กด|คลิก", re.IGNORECASE)
 _INVENTED_SHORTCUT = re.compile(
     r"\b(?:Ctrl|Cmd|Alt|Option|Shift|⌘)\b"

@@ -160,7 +160,7 @@ let pendingToolResult = null;
 // reads is the answer to its question rather than a new request.
 let pendingQuestionAnswer = false;
 let chatBusy = false;
-// One handoff at a time: a second click while the record is being written would
+// One handoff at a time: a second accept while the record is being written would
 // create a duplicate work conversation for the same transcript.
 let chatHandoffInFlight = false;
 // Which send owns the busy state. A finishing turn only clears the composer
@@ -318,7 +318,6 @@ function updateModeSwitch() {
   // Tool-only controls would look usable here, but the server ignores tools in
   // chat mode, so only the work side shows them.
   $("chat-command-mode").hidden = !isWorkMode();
-  updateHandoffButton();
   updateGeminiToolsVisibility();
 }
 function applyPageMode(mode, { reloadHistory } = {}) {
@@ -342,29 +341,9 @@ function applyPageMode(mode, { reloadHistory } = {}) {
 function chatWorkCanMove() {
   return pageMode === "chat" && messages.length > 0 && !temporaryChat;
 }
-function updateHandoffButton() {
-  const button = $("chat-handoff");
-  if (!button) return;
-  button.hidden = activeView() !== "chat" || !chatWorkCanMove();
-  button.disabled = chatBusy || chatHandoffInFlight;
-}
-// Carry the open chat into work mode as a new agent conversation. The mode is
-// never switched silently: the confirmation always comes first, and a declined
-// or failed move leaves the chat exactly as it was.
-async function moveChatToWorkMode() {
-  if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
-  const confirmed = await confirmDialog({
-    title: t("chat.handoffTitle"),
-    text: t("chat.handoffConfirm"),
-    confirmLabel: t("chat.handoffConfirmAction"),
-  });
-  // The page can change while the dialog is open (a new chat, another record);
-  // only the same pending chat may move.
-  if (!confirmed || !chatWorkCanMove() || chatBusy) return;
-  await performChatHandoff();
-}
-// The move itself, without the dialog: the pill confirms first, while the
-// offer card under a reply already asked the same question.
+// Carry the open chat into work mode as a new agent conversation. Only the
+// offer card under a reply calls this: accepting it is the confirmation, and a
+// declined or failed move leaves the chat exactly as it was.
 async function performChatHandoff() {
   if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
   if (conversationId && pendingHistoryAppends.has(conversationId)) {
@@ -378,7 +357,6 @@ async function performChatHandoff() {
   });
   let saved;
   chatHandoffInFlight = true;
-  updateHandoffButton();
   try {
     const response = await fetch("/api/history", {
       method: "POST",
@@ -392,7 +370,6 @@ async function performChatHandoff() {
     return;
   } finally {
     chatHandoffInFlight = false;
-    updateHandoffButton();
   }
   if (!chatWorkCanMove()) return;
   invalidateChatSession();
@@ -415,8 +392,8 @@ async function performChatHandoff() {
   showNotice(t("chat.handoffDone"));
   $("input").focus();
 }
-// The page asks the same question the pill's dialog asks, under the answer that
-// suggested work mode. No answer within the window leaves the chat as it is.
+// The page asks whether to carry the chat into work mode, under the answer
+// that suggested it. No answer within the window leaves the chat as it is.
 // The lifecycle lives in work-offer.js; this only draws it and wires the page.
 function renderWorkOfferCard(meta) {
   const available = Number(meta.work_offer_until || 0) - Date.now();
@@ -5132,9 +5109,6 @@ function updateSendState() {
   const label = chatBusy ? t("chat.stop") : t("chat.send");
   send.title = label;
   send.setAttribute("aria-label", label);
-  // A turn in flight must finish (or be stopped) before its answer can travel
-  // with the context, so the handoff is inert while the button is Stop.
-  updateHandoffButton();
 }
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
@@ -7185,13 +7159,12 @@ document.querySelectorAll("[data-history-kind]").forEach((button) =>
 document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
     // The switch only exists on a fresh chat; a started conversation keeps the
-    // mode it was created with and reaches work mode through the handoff pill.
+    // mode it was created with and reaches work mode through the offer card.
     if (messages.length) return;
     applyPageMode(button.dataset.chatMode);
     $("input").focus();
   }),
 );
-$("chat-handoff").addEventListener("click", () => moveChatToWorkMode());
 $("temporary-chat").addEventListener("click", () =>
   // Clicking the active icon leaves the mode and starts a saved chat.
   startNewChat("new", !temporaryChat),

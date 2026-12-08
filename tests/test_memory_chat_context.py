@@ -113,7 +113,7 @@ def test_a_temporary_chat_never_points_at_the_hidden_handoff(engine):
 
     assert CHAT_MODE_TEMPORARY_INSTRUCTIONS in prompt
     assert CHAT_MODE_INSTRUCTIONS not in prompt
-    # The page hides the handoff in a temporary chat, so the label is not offered.
+    # A temporary chat offers no handoff, so the label is not offered.
     assert "Continue in work mode" not in prompt
 
 
@@ -164,7 +164,7 @@ def test_chat_mode_names_only_the_controls_on_screen(engine):
     assert "question under your answer" in saved
     assert '"New chat"' in temporary
     assert '"Work"' in temporary
-    # A temporary chat hides the handoff, so its rules never name that pill.
+    # A temporary chat offers no handoff, so its rules never name it.
     assert "Continue in work mode" not in temporary
 
 
