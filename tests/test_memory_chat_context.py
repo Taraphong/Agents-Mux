@@ -10,6 +10,7 @@ import uuid
 from core.providers import ProviderReply
 from core.config import (
     CHAT_MODE_INSTRUCTIONS,
+    CHAT_MODE_NO_WORK_CLAIMS,
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
@@ -122,6 +123,22 @@ def test_a_temporary_flag_changes_nothing_in_work_mode(engine):
 
     assert TOOL_INSTRUCTIONS in prompt
     assert CHAT_MODE_TEMPORARY_INSTRUCTIONS not in prompt
+
+
+def test_every_chat_mode_forbids_claiming_the_work_is_done(engine):
+    for temporary in (False, True):
+        prompt = build_system_prompt(
+            chat_settings(),
+            [{"role": "user", "content": "create hello.py that prints hi"}],
+            tools_enabled=False,
+            temporary=temporary,
+        )
+
+        assert CHAT_MODE_NO_WORK_CLAIMS in prompt
+        # The rule fixes the answer shape, so the model never reports the work
+        # as finished instead of describing what it would do.
+        assert '"I would"' in prompt
+        assert "past tense" in prompt
 
 
 def test_work_mode_does_not_carry_the_chat_mode_rules(engine):

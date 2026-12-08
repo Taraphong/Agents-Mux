@@ -160,18 +160,28 @@ To change your own settings (name, role, system prompt, response style, language
 """.strip()
 # Plain chat has no tools, so the model must not act as if it did the work or
 # dump the result as a code block: it names the work and points at the handoff.
-CHAT_MODE_INSTRUCTIONS = """
-This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit or run anything on this machine.
-When the user asks you to build, create or change something, do not claim it is done and do not paste the code or the file contents: say in a sentence or two what you would do, then tell the user to press the "Continue in work mode" button (ส่งไปทำต่อในโหมดงาน) below the message box, which copies this conversation into work mode where the work can be done.
+# Both chat modes run without tools, so neither may report the work as done: a
+# past-tense sentence reads as a finished job the model never did. The rule is
+# phrased as the answer shape it wants, not as a list of forbidden phrases: a
+# small model repeats any wording the prompt hands it.
+CHAT_MODE_NO_WORK_CLAIMS = """
+You have no tools here, so nothing is created, edited, run or saved in this conversation: never describe the work as finished by saying it is done, created, saved, updated or written.
+For a request to build or change something, answer in two short sentences and nothing else: the first starts with "I would" (Thai: "ฉันจะ") and says what you would do; the second names the control the user uses next. Write about the work only that way, never in the past tense.
+""".strip()
+CHAT_MODE_INSTRUCTIONS = f"""
+This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
+{CHAT_MODE_NO_WORK_CLAIMS}
+When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then tell the user to press the "Continue in work mode" button (ส่งไปทำต่อในโหมดงาน) below the message box, which copies this conversation into work mode where the work can be done.
 Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 # A temporary chat never writes a history record, so the page hides the handoff
 # button there. Its rules must not send the user to a button that is not on
 # screen: they name the controls the page still shows.
-CHAT_MODE_TEMPORARY_INSTRUCTIONS = """
-This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit or run anything on this machine.
+CHAT_MODE_TEMPORARY_INSTRUCTIONS = f"""
+This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
 This is also a temporary chat: it is never saved and it cannot be moved into work mode, and the page hides the handoff button here, so never tell the user to press one.
-When the user asks you to build, create or change something, do not claim it is done and do not paste the code or the file contents: say in a sentence or two what you would do, then tell the user to start a new chat (แชตใหม่) and choose the Work (งาน) mode there, where the work can be done.
+{CHAT_MODE_NO_WORK_CLAIMS}
+When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then tell the user to start a new chat (แชตใหม่) and choose the Work (งาน) mode there, where the work can be done.
 Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 TOOL_ALIASES = {"execute_command": "run_command"}
