@@ -128,6 +128,19 @@ def test_a_temporary_flag_changes_nothing_in_work_mode(engine):
     assert CHAT_MODE_TEMPORARY_INSTRUCTIONS not in prompt
 
 
+def test_work_mode_writes_files_instead_of_pasting_code(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "write a python countdown"}],
+    )
+
+    # Work mode must reach for write_file when the task is a file, not answer
+    # with the code in the chat as a chat-mode reply would.
+    assert TOOL_INSTRUCTIONS in prompt
+    assert "write it with write_file" in prompt
+    assert "instead of pasting the content into your answer" in prompt
+
+
 def test_every_chat_mode_forbids_claiming_the_work_is_done(engine):
     for temporary in (False, True):
         prompt = build_system_prompt(
