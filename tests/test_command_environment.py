@@ -52,3 +52,14 @@ def test_a_sensitive_named_variable_is_not_inherited(monkeypatch):
     assert tools.command_custom_key_names({"WEATHER_API_KEY": "saved"}) == [
         "WEATHER_API_KEY"
     ]
+
+
+def test_a_variable_set_by_the_runner_is_not_listed(monkeypatch):
+    keys = {"PYTHONUNBUFFERED": "saved"}
+    monkeypatch.setattr(tools, "load_settings", lambda: settings_with(keys))
+    monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+
+    env, _ = tools.command_environment()
+
+    assert env["PYTHONUNBUFFERED"] == "1"
+    assert tools.command_custom_key_names(keys) == []

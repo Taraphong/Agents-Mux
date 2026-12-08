@@ -1281,6 +1281,9 @@ def command_shell() -> str:
     return "sh"
 
 
+_COMMAND_ENV_OVERRIDES = {"PYTHONUNBUFFERED": "1"}
+
+
 def command_custom_key_names(keys: dict[str, str] | None = None) -> list[str]:
     """Return the saved key names ``command_environment()`` actually exports.
 
@@ -1288,6 +1291,7 @@ def command_custom_key_names(keys: dict[str, str] | None = None) -> list[str]:
     that name must not be offered to the model as a usable key. Names matching
     ``SENSITIVE_ENV_PARTS`` are dropped from the inherited environment first,
     which is why such keys stay injectable even when the server exports them.
+    Values set by the runner after injection also take precedence.
     """
     inherited = {
         name
@@ -1299,7 +1303,11 @@ def command_custom_key_names(keys: dict[str, str] | None = None) -> list[str]:
             keys = stored_custom_api_keys(load_settings())
         except (OSError, ValueError):
             return []
-    return sorted(name for name in keys if name not in inherited)
+    return sorted(
+        name
+        for name in keys
+        if name not in inherited and name not in _COMMAND_ENV_OVERRIDES
+    )
 
 
 def command_environment() -> tuple[dict[str, str], list[str]]:
@@ -1327,7 +1335,7 @@ def command_environment() -> tuple[dict[str, str], list[str]]:
         pass
     env.setdefault("TERM", "xterm-256color")
     env.setdefault("LANG", "C.UTF-8")
-    env["PYTHONUNBUFFERED"] = "1"
+    env.update(_COMMAND_ENV_OVERRIDES)
     return env, injected
 
 
