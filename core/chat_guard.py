@@ -66,25 +66,28 @@ def chat_answer_repair_instruction(*, temporary: bool = False) -> str:
     )
 
 
-# The controls each chat mode really shows, as the page labels them. A rewrite
-# has to name one of these: the model otherwise returns a stub such as
-# "สร้างไฟล์" that answers nothing.
-_CONTROL_LABELS = {
-    False: ("continue in work mode", "ส่งไปทำต่อในโหมดงาน"),
-    True: ("new chat", "แชตใหม่"),
-}
+# A temporary chat has no question under the answer, so its rewrite must name
+# the two controls the page shows there: the model otherwise answers with a
+# stub such as "สร้างไฟล์" that tells the user nothing to do next.
+_TEMPORARY_CONTROLS = ("new chat", "แชตใหม่")
 
 
-def names_control(text: str, *, temporary: bool = False) -> bool:
-    """Return whether a text names a control the current chat mode shows."""
+def names_temporary_controls(text: str) -> bool:
+    """Return whether a text names a control a temporary chat shows."""
     lowered = (text or "").lower()
-    return any(label in lowered for label in _CONTROL_LABELS[bool(temporary)])
+    return any(label in lowered for label in _TEMPORARY_CONTROLS)
 
 
-# The model writes the mode as "work mode", "โหมดงาน" or "โหมดทำงาน"; all of
-# them mean the same and each must open the question under the answer.
+# Models write the destination in several ways, including the Thai spelling
+# "โหมดทำงาน" seen on the deployed host: every variant must open the question.
 _WORK_MODE_MENTION = re.compile(
-    r"work\s*mode|โหมด\s*งาน|โหมด\s*ทำงาน|ทำงานต่อ|ส่งไปทำต่อ", re.IGNORECASE
+    r"work[\s-]*mode"
+    r"|โหมด\s*(?:การ)?\s*งาน"
+    r"|โหมด\s*(?:การ)?\s*ทำงาน"
+    r"|ทำงานต่อ"
+    r"|ส่งไปทำต่อ"
+    r"|(?:continue|switch|move)\s+(?:on\s+)?(?:in|to)\s+work",
+    re.IGNORECASE,
 )
 
 
@@ -105,8 +108,8 @@ def answer_issues(text: str, *, temporary: bool = False) -> list[str]:
     if _INVENTED_SHORTCUT.search(text or ""):
         issues.append("invented_shortcut")
     # A saved chat decides through the question under the answer, so an answer
-    # that sends the user to the pill gives a second, competing order.
-    if not temporary and _PRESSES.search(text or "") and names_control(text):
+    # that presses the user toward work mode gives a second, competing order.
+    if not temporary and _PRESSES.search(text or "") and mentions_work_mode(text):
         issues.append("pointed_at_control")
     return issues
 

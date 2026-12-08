@@ -11,7 +11,7 @@ from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
     mentions_work_mode,
-    names_control,
+    names_temporary_controls,
     safe_chat_answer,
 )
 from core.providers import ProviderReply
@@ -82,11 +82,27 @@ def test_a_plain_plan_passes():
     assert answer_issues("I would create hello.py that prints hi.") == []
 
 
-def test_the_work_mode_wording_is_recognised_in_both_spellings():
-    assert mentions_work_mode("คุณจะสร้างไฟล์นั้นในโหมดทำงาน")
-    assert mentions_work_mode("คุณต้องทำงานในโหมดงานต่อไป")
-    assert mentions_work_mode("This work belongs in work mode.")
-    assert not mentions_work_mode("Python is a programming language.")
+def test_the_work_mode_wording_survives_real_spellings():
+    # The deployed host produced "โหมดทำงาน"; the other shapes are what a model
+    # writes when it drops or adds a word.
+    for text in (
+        "คุณจะสร้างไฟล์นั้นในโหมดทำงาน",
+        "คุณต้องทำงานในโหมดงานต่อไป",
+        "งานนี้อยู่ในโหมดการทำงาน",
+        "งานนี้ต้องทำต่อที่โหมด งาน",
+        "This work belongs in work mode.",
+        "This belongs in Work mode.",
+        "This belongs in work-mode.",
+        "Please continue in work mode.",
+        "Move to work mode to finish it.",
+    ):
+        assert mentions_work_mode(text), text
+    for text in (
+        "Python is a programming language.",
+        "โหมดแชทตอบได้แต่ไม่ทำงาน",
+        "ไฟล์นี้ทำงานได้",
+    ):
+        assert not mentions_work_mode(text), text
 
 
 def test_a_saved_chat_points_at_the_question_not_a_button():
@@ -95,7 +111,9 @@ def test_a_saved_chat_points_at_the_question_not_a_button():
     answer = "I would create hello.py. This work belongs in work mode."
 
     assert mentions_work_mode(answer)
-    assert not names_control(answer)
+    # No control label from either mode leaks into a saved-chat answer.
+    assert "continue in work mode" not in answer.lower()
+    assert not names_temporary_controls(answer)
     assert answer_issues(answer) == []
 
 
@@ -108,12 +126,14 @@ def test_an_answer_that_sends_the_user_to_the_pill_is_a_second_order():
     assert answer_issues(answer, temporary=True) == []
 
 
-def test_the_fallback_answer_follows_the_rules():
+def test_the_fallback_answer_follows_its_own_mode_rules():
+    # A temporary fallback names New chat, which is right there and a competing
+    # order only in a saved chat, where the question decides.
     for language in ("th", "en"):
         for temporary in (False, True):
             text = safe_chat_answer(language, temporary=temporary)
             assert text
-            assert answer_issues(text) == []
+            assert answer_issues(text, temporary=temporary) == []
 
 
 def test_a_claiming_answer_is_rewritten_before_the_page_sees_it(monkeypatch):
@@ -134,11 +154,10 @@ def test_a_claiming_answer_is_rewritten_before_the_page_sees_it(monkeypatch):
     assert "button" not in calls[1][-1]["content"].lower()
 
 
-def test_control_labels_follow_the_chat_mode():
-    assert names_control('Press "Continue in work mode"')
-    assert names_control("กดปุ่ม “ส่งไปทำต่อในโหมดงาน”")
-    assert not names_control('Press "Continue in work mode"', temporary=True)
-    assert names_control("กดปุ่ม “แชตใหม่”", temporary=True)
+def test_only_a_temporary_chat_has_controls_to_name():
+    assert names_temporary_controls("กดปุ่ม “แชตใหม่”")
+    assert names_temporary_controls('Press the "New chat" button')
+    assert not names_temporary_controls('Press "Continue in work mode"')
 
 
 def test_a_rewrite_without_a_next_step_uses_the_fallback(monkeypatch):
@@ -195,6 +214,18 @@ def test_a_chat_answer_that_offers_work_mode_carries_the_offer(monkeypatch):
     assert body["work_offer"] is True
     # The answer leaves the decision to the question, not to a button.
     assert "continue in work mode" not in body["answer"].lower()
+
+
+def test_a_thai_work_mode_wording_still_carries_the_offer(monkeypatch):
+    # The live host answered with "โหมดทำงาน", which the first pattern missed.
+    body, _calls = post_chat(
+        monkeypatch,
+        ["ฉันจะสร้างไฟล์ hello.py. งานนี้ต้องทำต่อในโหมดทำงาน"],
+        {"messages": [{"role": "user", "content": "สร้าง hello.py"}], "lang": "th"},
+    )
+
+    assert body["work_offer"] is True
+    assert "Continue in work mode" not in body["answer"]
 
 
 def test_a_temporary_chat_never_carries_the_offer(monkeypatch):

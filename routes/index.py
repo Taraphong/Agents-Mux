@@ -24,7 +24,7 @@ from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
     mentions_work_mode,
-    names_control,
+    names_temporary_controls,
     safe_chat_answer,
 )
 from core.config import (
@@ -2966,7 +2966,7 @@ def _run_agent_turn(
                             # question under the answer; a temporary chat names
                             # the controls it shows.
                             ready = (
-                                names_control(answer, temporary=True)
+                                names_temporary_controls(answer)
                                 if temporary
                                 else mentions_work_mode(answer)
                             )

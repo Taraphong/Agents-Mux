@@ -158,32 +158,30 @@ create_skill takes name, description (what the skill does and the trigger condit
 When the user explicitly asks to create or change a scheduled job/Cron, use create_schedule or update_schedule; create_schedule takes the arguments name, schedule (5-field Cron), prompt, model (optional), enabled (optional) and discord_channel_id (optional, a Discord Channel ID), while update_schedule takes job_id and the fields to change, using the server timezone. Job ids are UUIDs: call list_schedules first to read the real id (with the current prompt, schedule, model, discord_channel_id and enabled flag) instead of guessing one.
 To change your own settings (name, role, system prompt, response style, language, provider, model, temperature, top_p, max_tokens, thinking level, fallbacks, memory options, skills), call get_settings to read the current values, then update_settings with only the keys you want to change: <tool_call>{"name":"update_settings","arguments":{"settings":{"agent_name":"Nova","response_style":"Direct and technical"}}}</tool_call>. Such a change pauses for the user's approval first, and one approval covers one request. You may not change the stored secrets (API keys, Discord token), the Base URLs (base_url, and memory.base_url), the Discord switches and allowlists (discord_enabled, discord_allowed_users, discord_allowed_channels) or the permission switches (machine_access, command_mode): say so and let the user change those on the Settings page.
 """.strip()
-# Plain chat has no tools, so the model must not act as if it did the work or
-# dump the result as a code block: it names the work and points at the handoff.
-# Both chat modes run without tools, so neither may report the work as done: a
-# past-tense sentence reads as a finished job the model never did. The rule is
-# phrased as the answer shape it wants, not as a list of forbidden phrases: a
-# small model repeats any wording the prompt hands it.
-CHAT_MODE_NO_WORK_CLAIMS = """
+# Both chat modes run without tools, so neither may report work as done: a
+# past-tense sentence reads as a finished job the model never did. One shared
+# block holds the rules both modes need, phrased as the answer shape wanted
+# rather than a list of forbidden phrases (a small model repeats any wording the
+# prompt hands it). Each mode then adds only the one sentence that differs.
+CHAT_MODE_ANSWER_RULES = """
 You have no tools here, so nothing is created, edited, run or saved in this conversation: never describe the work as finished by saying it is done, created, saved, updated or written.
 For a request to build or change something, answer in two short sentences and nothing else: the first starts with "I would" (Thai: "ฉันจะ") and says what you would do; the second says what the user does next, following the rule below. Write about the work only that way, never in the past tense.
 Never invent a keyboard shortcut, a button, a menu item or a screen, and name a control only when the rule below names it.
+Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 CHAT_MODE_INSTRUCTIONS = f"""
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
-{CHAT_MODE_NO_WORK_CLAIMS}
-When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then say the work has to continue in work mode. The page shows the question with the choices under your answer, so never tell the user to press a button or a shortcut: the question is the only decision.
-Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
+{CHAT_MODE_ANSWER_RULES}
+When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then say the work has to continue in work mode and stop there. The question under your answer is the only decision.
 """.strip()
 # A temporary chat never writes a history record, so the page hides the handoff
-# button there. Its rules must not send the user to a button that is not on
-# screen: they name the controls the page still shows.
+# button and offers no question. Its rules name the controls the page still
+# shows: the New chat button and the Work option of a new chat.
 CHAT_MODE_TEMPORARY_INSTRUCTIONS = f"""
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
-This is also a temporary chat: it is never saved and it cannot be moved into work mode, and the page hides the handoff button here, so never tell the user to press one.
-{CHAT_MODE_NO_WORK_CLAIMS}
+This is also a temporary chat: it is never saved, it cannot be moved into work mode, and no question appears under your answer.
+{CHAT_MODE_ANSWER_RULES}
 When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then tell the user to press the "New chat" button (แชตใหม่) in the sidebar and choose the "Work" (งาน) option in the mode switch on that new chat, where the work can be done.
-Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 TOOL_ALIASES = {"execute_command": "run_command"}
 # The assistant turn that only asks for a tool approval is a placeholder for the

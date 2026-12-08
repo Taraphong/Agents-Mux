@@ -10,7 +10,7 @@ import uuid
 from core.providers import ProviderReply
 from core.config import (
     CHAT_MODE_INSTRUCTIONS,
-    CHAT_MODE_NO_WORK_CLAIMS,
+    CHAT_MODE_ANSWER_RULES,
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
@@ -137,7 +137,7 @@ def test_every_chat_mode_forbids_claiming_the_work_is_done(engine):
             temporary=temporary,
         )
 
-        assert CHAT_MODE_NO_WORK_CLAIMS in prompt
+        assert CHAT_MODE_ANSWER_RULES in prompt
         # The rule fixes the answer shape, so the model never reports the work
         # as finished instead of describing what it would do.
         assert '"I would"' in prompt
@@ -160,7 +160,8 @@ def test_chat_mode_names_only_the_controls_on_screen(engine):
     # No invented shortcut, button or screen: only the labels the page shows.
     assert "invent a keyboard shortcut" in saved.lower()
     # A saved chat names no button: its question under the answer decides.
-    assert "Continue in work mode" not in saved
+    assert '"Continue in work mode"' not in saved
+    assert "question under your answer" in saved
     assert '"New chat"' in temporary
     assert '"Work"' in temporary
     # A temporary chat hides the handoff, so its rules never name that pill.
