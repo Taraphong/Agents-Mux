@@ -1525,31 +1525,50 @@ body.light-theme #temporary-chat[aria-pressed="true"] {
 .work-offer-decline {
   height: 30px;
   padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--line);
   border-radius: 999px;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 0.8125rem;
   cursor: pointer;
+  box-shadow: none;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    filter 0.15s ease;
 }
 .work-offer-accept {
   border-color: transparent;
-  background: var(--accent);
-  color: #0b1020;
+  background: var(--accent-grad);
+  color: var(--accent-ink);
   font-weight: 600;
 }
-.work-offer-decline:hover,
-.work-offer-accept:hover {
-  filter: brightness(1.08);
+/* Outrank the app-wide `button:hover`, which paints the accent fill on both:
+   the accept keeps its accent surface, and the decline only tints its quiet
+   outline, so neither swaps the theme's ink. */
+.work-offer-decline:hover:not(:disabled) {
+  background: var(--glass-4);
+  border-color: var(--text);
+  color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+.work-offer-accept:hover:not(:disabled) {
+  background: var(--accent-grad);
+  color: var(--accent-ink);
+  filter: brightness(1.06);
+  transform: none;
+  box-shadow: none;
+}
+.work-offer-accept:active:not(:disabled),
+.work-offer-decline:active:not(:disabled) {
+  transform: none;
 }
 body.light-theme .work-offer {
   border-color: rgba(0, 0, 0, 0.1);
   background: #fff;
-}
-body.light-theme .work-offer-decline {
-  border-color: rgba(0, 0, 0, 0.16);
-  color: #172033;
 }
 .chat-mode-option {
   min-width: 78px;
