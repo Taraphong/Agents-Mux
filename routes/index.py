@@ -20,6 +20,14 @@ from flask import (
 
 from core import memory
 from core.auth import no_store
+from core.chat_guard import (
+    answer_issues,
+    chat_answer_repair_instruction,
+    mentions_work_mode,
+    has_next_step,
+    requests_work,
+    safe_chat_answer,
+)
 from core.config import (
     AGENT_CONTINUE_MAX_CHARS,
     AGENT_CONTINUE_MAX_MESSAGES,
@@ -2698,6 +2706,21 @@ def _pending_tool_calls(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return requests
 
 
+def _latest_user_text(messages: list[dict[str, Any]]) -> str:
+    """Return the newest user message text of a transcript, or an empty string."""
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                str(part.get("text", "")) for part in content if isinstance(part, dict)
+            )
+    return ""
+
+
 def _run_agent_turn(
     body: dict[str, Any],
     emit: Any = None,
@@ -2767,12 +2790,18 @@ def _run_agent_turn(
             # The chat page sends true only in work mode; there is no saved
             # switch behind it.
             agent_mode = bool(body.get("agent_mode", False))
+            # A temporary chat never writes a record, so the page hides the
+            # handoff button there and the prompt must not point at it.
+            temporary = bool(body.get("temporary", False))
             # Native function-calling schemas for the provider. Only the work
             # mode gets them: plain chat can talk and attach files, but it may
             # never invoke a tool or change data.
             tool_schemas = tool_definitions() if agent_mode else []
             settings["system_prompt"] = build_system_prompt(
-                settings, messages, tools_enabled=agent_mode
+                settings,
+                messages,
+                tools_enabled=agent_mode,
+                temporary=temporary,
             )
             provider = str(settings.get("provider", "openai")).lower()
             if not continuation:
@@ -2909,6 +2938,9 @@ def _run_agent_turn(
                 usage = reply.usage
                 fallback_used = fallback_model
 
+            # Only a turn that asks for work must say where the work continues.
+            # A plain question keeps its explanation, and so keeps no question.
+            work_requested = requests_work(_latest_user_text(messages))
             repaired = False
             for round_index in range(1, AGENT_MAX_ROUNDS + 1):
                 cancelled = stop_for_cancel()
@@ -2921,7 +2953,54 @@ def _run_agent_turn(
                 tool_requests = reply.tool_calls or []
                 if not agent_mode:
                     # Plain chat keeps the answer and ignores any tool request:
-                    # no parsing, no approval, no execution.
+                    # no parsing, no approval, no execution. The text is still
+                    # checked: a model without tools can claim it saved a file
+                    # or name a shortcut the page does not have.
+                    issues = answer_issues(answer, temporary=temporary)
+                    if (
+                        not issues
+                        and work_requested
+                        and not has_next_step(answer, temporary=temporary)
+                    ):
+                        # The answer accepted the task and never said where it
+                        # continues, so no question would appear under it.
+                        issues = ["missing_next_step"]
+                    if issues:
+                        log_event(
+                            "chat.guard_repair_requested",
+                            "Asked the model to rewrite a chat answer",
+                            issues=",".join(issues),
+                            turn_id=turn_id,
+                        )
+                        messages.extend(
+                            [
+                                {"role": "assistant", "content": answer},
+                                {
+                                    "role": "user",
+                                    "content": chat_answer_repair_instruction(
+                                        temporary=temporary
+                                    ),
+                                },
+                            ]
+                        )
+                        reply = ask_provider(settings)
+                        answer = reply.text
+                        usage = reply.usage
+                        issues = answer_issues(answer, temporary=temporary)
+                        if not issues and not has_next_step(
+                            answer, temporary=temporary
+                        ):
+                            # The rewrite answered nothing ("สร้างไฟล์") or
+                            # dropped the next step entirely.
+                            issues = ["missing_next_step"]
+                    if issues:
+                        log_event(
+                            "chat.guard_fallback",
+                            "Replaced a chat answer that still broke the chat rules",
+                            issues=",".join(issues),
+                            turn_id=turn_id,
+                        )
+                        answer = safe_chat_answer(language, temporary=temporary)
                     break
                 if not tool_requests and has_tool_marker(answer):
                     # Text-based protocol fallback: a model that doesn't support
@@ -3089,6 +3168,12 @@ def _run_agent_turn(
                     reason=finish_reason,
                 )
                 answer = f"{answer}\n\n{status_message(language, 'chat_reply_cut', reason=finish_reason)}"
+            # The page asks whether to continue in work mode when the answer
+            # points at the handoff. Only plain chat offers it: a temporary chat
+            # hides the pill, and work mode is already there.
+            work_offer = bool(
+                not agent_mode and not temporary and mentions_work_mode(answer)
+            )
             duration_ms = round((time.perf_counter() - started_at) * 1000)
             log_event(
                 "chat.success",
@@ -3111,6 +3196,7 @@ def _run_agent_turn(
                 "fallback_used": fallback_used,
                 "duration_ms": duration_ms,
                 "usage": usage,
+                "work_offer": work_offer,
                 "turn_id": turn_id,
             }, 200
         except requests.HTTPError as exc:

@@ -8,7 +8,11 @@ the engine for relevant memories.
 from typing import Any
 
 from core import memory
-from core.config import TOOL_INSTRUCTIONS
+from core.config import (
+    CHAT_MODE_INSTRUCTIONS,
+    CHAT_MODE_TEMPORARY_INSTRUCTIONS,
+    TOOL_INSTRUCTIONS,
+)
 from core.skills import skills_prompt
 
 
@@ -71,19 +75,28 @@ def build_system_prompt(
     messages: list[dict[str, Any]],
     *,
     tools_enabled: bool = True,
+    temporary: bool = False,
 ) -> str:
     """Assemble the system prompt with the memory block before tool rules.
 
     The block sits before the skill and tool instructions: a stored note must
     never occupy the position the model treats as the strongest instruction.
-    Plain chat runs with ``tools_enabled=False`` so the model is not invited to
-    call a tool the turn will ignore.
+    Plain chat runs with ``tools_enabled=False``: the tool rules are replaced by
+    the chat-mode rules, so the model neither calls a tool the turn would ignore
+    nor pretends to have done work it cannot do there. A temporary chat hides the
+    handoff button, so it gets rules that never point at one.
     """
+    if tools_enabled:
+        mode_rules = TOOL_INSTRUCTIONS
+    elif temporary:
+        mode_rules = CHAT_MODE_TEMPORARY_INSTRUCTIONS
+    else:
+        mode_rules = CHAT_MODE_INSTRUCTIONS
     parts = (
         settings.get("system_prompt", ""),
         agent_profile_prompt(settings),
         memory_context_block(messages, settings),
         skills_prompt(settings),
-        TOOL_INSTRUCTIONS if tools_enabled else "",
+        mode_rules,
     )
     return "\n\n".join(part for part in parts if part)

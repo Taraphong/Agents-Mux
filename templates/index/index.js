@@ -4,7 +4,8 @@
 import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
-import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle } from "./history.js?v=1";
+import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
+import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
@@ -159,6 +160,9 @@ let pendingToolResult = null;
 // reads is the answer to its question rather than a new request.
 let pendingQuestionAnswer = false;
 let chatBusy = false;
+// One handoff at a time: a second click while the record is being written would
+// create a duplicate work conversation for the same transcript.
+let chatHandoffInFlight = false;
 // Which send owns the busy state. A finishing turn only clears the composer
 // when it still owns it, so a newer send (or a reset session) is never undone
 // by an older request, and a turn can never leave the Stop button behind.
@@ -314,6 +318,7 @@ function updateModeSwitch() {
   // Tool-only controls would look usable here, but the server ignores tools in
   // chat mode, so only the work side shows them.
   $("chat-command-mode").hidden = !isWorkMode();
+  updateHandoffButton();
   updateGeminiToolsVisibility();
 }
 function applyPageMode(mode, { reloadHistory } = {}) {
@@ -330,6 +335,143 @@ function applyPageMode(mode, { reloadHistory } = {}) {
   // The sidebar lists one mode's conversations, so a mode change reloads it;
   // callers that re-render the list themselves pass false.
   if (reloadHistory ?? changed) loadHistoryList();
+}
+// A chat that already has turns holds work the work mode could continue, so
+// the handoff is offered from then on. A temporary chat promises never to write
+// a record, so it stays out of the handoff even though it has turns.
+function chatWorkCanMove() {
+  return pageMode === "chat" && messages.length > 0 && !temporaryChat;
+}
+function updateHandoffButton() {
+  const button = $("chat-handoff");
+  if (!button) return;
+  button.hidden = activeView() !== "chat" || !chatWorkCanMove();
+  button.disabled = chatBusy || chatHandoffInFlight;
+}
+// Carry the open chat into work mode as a new agent conversation. The mode is
+// never switched silently: the confirmation always comes first, and a declined
+// or failed move leaves the chat exactly as it was.
+async function moveChatToWorkMode() {
+  if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
+  const confirmed = await confirmDialog({
+    title: t("chat.handoffTitle"),
+    text: t("chat.handoffConfirm"),
+    confirmLabel: t("chat.handoffConfirmAction"),
+  });
+  // The page can change while the dialog is open (a new chat, another record);
+  // only the same pending chat may move.
+  if (!confirmed || !chatWorkCanMove() || chatBusy) return;
+  await performChatHandoff();
+}
+// The move itself, without the dialog: the pill confirms first, while the
+// offer card under a reply already asked the same question.
+async function performChatHandoff() {
+  if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
+  if (conversationId && pendingHistoryAppends.has(conversationId)) {
+    // The carried transcript must include every turn already written.
+    await flushPendingAppends(conversationId);
+  }
+  const firstUser = messages.find((message) => message.role === "user");
+  const carried = workHandoffPayload({
+    title: conversationTitle || firstUser?.content || "",
+    messages,
+  });
+  let saved;
+  chatHandoffInFlight = true;
+  updateHandoffButton();
+  try {
+    const response = await fetch("/api/history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(carried),
+    });
+    if (!response.ok) throw new Error(t("chat.handoffFailed"));
+    saved = await response.json();
+  } catch (error) {
+    showNotice(error.message || t("chat.handoffFailed"), true);
+    return;
+  } finally {
+    chatHandoffInFlight = false;
+    updateHandoffButton();
+  }
+  if (!chatWorkCanMove()) return;
+  invalidateChatSession();
+  // The work conversation now owns the transcript; the chat record keeps its
+  // place in the chat list as the conversation this work started from.
+  conversationId = saved.id;
+  conversationCreatedAt = saved.created_at;
+  conversationGeneration = saved.generation || null;
+  persistedMessageCount = carried.messages.length;
+  temporaryChat = false;
+  contextCompaction = null;
+  compactionCount = 0;
+  emptyConversationMode = "new";
+  setConversationTitle(saved.title || carried.title);
+  applyPageMode("agent", { reloadHistory: false });
+  updateTemporaryIndicator();
+  renderMessages();
+  refreshContextReport();
+  await loadHistoryList();
+  showNotice(t("chat.handoffDone"));
+  $("input").focus();
+}
+// The page asks the same question the pill's dialog asks, under the answer that
+// suggested work mode. No answer within the window leaves the chat as it is.
+// The lifecycle lives in work-offer.js; this only draws it and wires the page.
+function renderWorkOfferCard(meta) {
+  const available = Number(meta.work_offer_until || 0) - Date.now();
+  // A re-render must not bring the question back after its answer or timeout.
+  if (meta.work_offer_closed || available <= 0) return null;
+  const card = document.createElement("div");
+  card.className = "work-offer";
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", t("chat.workOfferQuestion"));
+  const question = document.createElement("p");
+  question.className = "work-offer-question";
+  question.textContent = t("chat.workOfferQuestion");
+  const note = document.createElement("small");
+  note.className = "work-offer-timeout";
+  const actions = document.createElement("div");
+  actions.className = "work-offer-actions";
+  const accept = document.createElement("button");
+  accept.type = "button";
+  accept.className = "work-offer-accept";
+  accept.textContent = t("chat.workOfferYes");
+  const decline = document.createElement("button");
+  decline.type = "button";
+  decline.className = "work-offer-decline";
+  decline.textContent = t("chat.workOfferNo");
+  actions.append(accept, decline);
+  card.append(question, note, actions);
+  let offer = null;
+  // Declared before the offer so its callbacks can close the same card.
+  function close() {
+    meta.work_offer_closed = true;
+    if (offer) offer.stop();
+    card.remove();
+  }
+  offer = createWorkOffer({
+    seconds: Math.ceil(available / 1000),
+    onAccept: () => {
+      close();
+      performChatHandoff();
+    },
+    onDecline: () => {
+      close();
+      $("input").focus();
+    },
+    // The question simply disappears; the chat stays open for a new turn.
+    onExpire: close,
+    onTick: (seconds) => {
+      note.textContent = t("chat.workOfferTimeout", { seconds });
+    },
+  });
+  note.textContent = t("chat.workOfferTimeout", {
+    seconds: offer.remainingSeconds(),
+  });
+  accept.addEventListener("click", () => offer.accept());
+  decline.addEventListener("click", () => offer.decline());
+  return card;
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
@@ -1520,6 +1662,10 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   if (role === "assistant" && meta?.question_request) {
     el.appendChild(renderQuestionCard(meta));
+  }
+  if (role === "assistant" && meta?.work_offer) {
+    const offer = renderWorkOfferCard(meta);
+    if (offer) el.appendChild(offer);
   }
   const approvalRunning = Boolean(meta?.approval_running);
   if (
@@ -3496,6 +3642,8 @@ async function sendChatMessage(
     const agentMode = isWorkMode();
     payload.turn_id = turnId;
     payload.agent_mode = agentMode;
+    // A temporary chat hides the handoff, so the server must not offer it.
+    payload.temporary = !agentMode && temporaryChat;
     let data;
     let responseStatus;
     if (agentMode) {
@@ -3524,6 +3672,10 @@ async function sendChatMessage(
       usage: data.usage,
       reasoning: data.reasoning,
       model: data.model,
+      work_offer: Boolean(data.work_offer),
+      work_offer_until: data.work_offer
+        ? Date.now() + WORK_OFFER_SECONDS * 1000
+        : 0,
       tool_request: data.tool_request,
       question_request: data.question_request,
       approval_id: data.approval_id,
@@ -4980,6 +5132,9 @@ function updateSendState() {
   const label = chatBusy ? t("chat.stop") : t("chat.send");
   send.title = label;
   send.setAttribute("aria-label", label);
+  // A turn in flight must finish (or be stopped) before its answer can travel
+  // with the context, so the handoff is inert while the button is Stop.
+  updateHandoffButton();
 }
 function updateGeminiToolsVisibility() {
   // Gemini Live, Decisions and managed agents only work with the Gemini
@@ -7030,12 +7185,13 @@ document.querySelectorAll("[data-history-kind]").forEach((button) =>
 document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
     // The switch only exists on a fresh chat; a started conversation keeps the
-    // mode it was created with.
+    // mode it was created with and reaches work mode through the handoff pill.
     if (messages.length) return;
     applyPageMode(button.dataset.chatMode);
     $("input").focus();
   }),
 );
+$("chat-handoff").addEventListener("click", () => moveChatToWorkMode());
 $("temporary-chat").addEventListener("click", () =>
   // Clicking the active icon leaves the mode and starts a saved chat.
   startNewChat("new", !temporaryChat),

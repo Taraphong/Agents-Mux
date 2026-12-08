@@ -1,0 +1,163 @@
+"""Server-side guard for plain-chat answers.
+
+Chat mode has no tools, so an answer that reports a file as saved or names a
+keyboard shortcut is wrong however the prompt is worded. The prompt is the first
+line of defence; this module checks the finished text, so a model that ignores
+the rule cannot hand the false claim to the page.
+
+``answer_issues`` names the rules a text breaks. The caller asks the model for
+one rewrite and, if that rewrite breaks a rule too, replaces the answer with
+``safe_chat_answer``, which is deterministic and says only what is true.
+"""
+
+from __future__ import annotations
+
+import re
+
+from core.messages import status_message
+
+# A past-tense completion about work the chat mode never ran. A denial is not a
+# claim, so the lookbehind keeps "ยังไม่ได้สร้าง" and "ยังไม่ได้บันทึก" clean.
+_COMPLETION_CLAIM = re.compile(
+    r"บันทึกไว้|บันทึกแล้ว|สร้างแล้ว|สร้างให้แล้ว|(?<!ไม่)ได้สร้าง|(?<!ไม่)ได้บันทึก"
+    r"|แก้ไขแล้ว|อัปเดตแล้ว|เสร็จแล้ว|เรียบร้อยแล้ว"
+    r"|\bI (?:have |already )?(?:created|saved|written|updated|modified|deleted)\b"
+    r"|\b(?:the )?file (?:has|have) been (?:created|saved|written|updated)\b"
+    r"|\b(?:created|saved|wrote) the file\b"
+    r"|\bit is (?:done|saved|created)\b|\bit's (?:done|saved|created)\b",
+    re.IGNORECASE,
+)
+# A keyboard shortcut the page does not offer. Ordinary wording such as "enter a
+# message" stays clean because only key names and shortcut phrases match.
+# Telling the user to press something is an order. A saved-chat answer that both
+# orders a press and names the pill duplicates the question under it.
+_PRESSES = re.compile(r"\bpress\b|\bclick\b|กด|คลิก", re.IGNORECASE)
+_INVENTED_SHORTCUT = re.compile(
+    r"\b(?:Ctrl|Cmd|Alt|Option|Shift|⌘)\b"
+    r"|\b(?:press|hit|กด)\s+Enter\b"
+    r"|\bEnter key\b|คีย์ลัด|keyboard shortcut",
+    re.IGNORECASE,
+)
+
+
+def chat_answer_repair_instruction(*, temporary: bool = False) -> str:
+    """Return the rewrite request for the rules of the chat mode in use.
+
+    A saved chat has a question under the answer that decides the mode, so its
+    rewrite must not name a control. A temporary chat has no such question, so
+    its rewrite names the two controls the page shows there.
+    """
+    if temporary:
+        next_step = (
+            'the second tells the user to press the "New chat" button in the sidebar '
+            'and choose the "Work" option'
+        )
+    else:
+        next_step = (
+            "the second says the work has to continue in work mode and leaves the "
+            "decision to the question under the answer"
+        )
+    return (
+        "Your last reply broke the chat-mode rules: it either said the work was done, "
+        "created, saved or written, or it named a keyboard shortcut that the page does "
+        "not offer. Nothing runs in chat mode. Rewrite the answer as two short "
+        'sentences: the first starts with "I would" and says what you would do, '
+        f"{next_step}. Add nothing else, and write it in the language the user wrote in."
+    )
+
+
+# A temporary chat has no question under the answer, so its rewrite must name
+# the two controls the page shows there: the model otherwise answers with a
+# stub such as "สร้างไฟล์" that tells the user nothing to do next.
+_TEMPORARY_CONTROLS = ("new chat", "แชตใหม่")
+
+
+def names_temporary_controls(text: str) -> bool:
+    """Return whether a text names a control a temporary chat shows."""
+    lowered = (text or "").lower()
+    return any(label in lowered for label in _TEMPORARY_CONTROLS)
+
+
+# Models write the destination in several ways, including the Thai spelling
+# "โหมดทำงาน" seen on the deployed host: every variant must open the question.
+_WORK_MODE_MENTION = re.compile(
+    r"work[\s-]*mode"
+    r"|โหมด\s*(?:การ)?\s*งาน"
+    r"|โหมด\s*(?:การ)?\s*ทำงาน"
+    r"|ทำงานต่อ"
+    r"|ส่งไปทำต่อ"
+    r"|(?:continue|switch|move)\s+(?:on\s+)?(?:in|to)\s+work",
+    re.IGNORECASE,
+)
+
+
+def mentions_work_mode(text: str) -> bool:
+    """Return whether a chat answer says the work belongs in work mode.
+
+    A saved chat says that instead of naming a control, because the page shows
+    the question under the answer and that question is the only decision.
+    """
+    return bool(_WORK_MODE_MENTION.search(text or ""))
+
+
+# A turn that asks for work has to end with the next step, but a question about
+# a topic does not: "วิธีสร้าง list ใน Python" is an explanation, and forcing a
+# work plan on it would hide the answer behind the question. The verbs below are
+# the ones a request uses; the how-question forms are excluded first.
+_WORK_VERBS = re.compile(
+    r"\b(?:create|make|build|write|edit|change|add|remove|delete|rename|move|"
+    r"fix|refactor|install|run|execute|update|deploy|generate|implement|"
+    r"convert|extract|organize|sort)\b"
+    r"|สร้าง|เขียน|แก้|เพิ่ม|ลบ|ย้าย|เปลี่ยนชื่อ|ติดตั้ง|รัน|เรียกใช้|อัปเดต|ปรับปรุง"
+    r"|ทำให้|ดำเนินการ",
+    re.IGNORECASE,
+)
+_HOW_QUESTION = re.compile(
+    r"ยังไง|อย่างไร|ยังงัย|คืออะไร|หมายถึง|อธิบาย|ทำไม|สอน|ตัวอย่าง"
+    r"|\bhow (?:do|does|to|can|should|would)\b|\bwhat (?:is|are|does)\b"
+    r"|\bwhy\b|\bexplain\b|\bexamples?\b",
+    re.IGNORECASE,
+)
+
+
+def requests_work(text: str) -> bool:
+    """Return whether a user message asks for work rather than an explanation."""
+    text = text or ""
+    if not text.strip() or _HOW_QUESTION.search(text):
+        return False
+    return bool(_WORK_VERBS.search(text))
+
+
+def has_next_step(text: str, *, temporary: bool = False) -> bool:
+    """Return whether an answer says where the work can continue.
+
+    A saved chat points at the question under the answer; a temporary chat
+    names the controls it still shows.
+    """
+    if temporary:
+        return names_temporary_controls(text)
+    return mentions_work_mode(text)
+
+
+def answer_issues(text: str, *, temporary: bool = False) -> list[str]:
+    """Return the chat-mode rules a finished answer breaks, in a stable order."""
+    issues = []
+    if _COMPLETION_CLAIM.search(text or ""):
+        issues.append("completion_claim")
+    if _INVENTED_SHORTCUT.search(text or ""):
+        issues.append("invented_shortcut")
+    # A saved chat decides through the question under the answer, so an answer
+    # that presses the user toward work mode gives a second, competing order.
+    if not temporary and _PRESSES.search(text or "") and mentions_work_mode(text):
+        issues.append("pointed_at_control")
+    return issues
+
+
+def safe_chat_answer(language: str, *, temporary: bool = False) -> str:
+    """Return the localized answer used when the model cannot follow the rules.
+
+    The text never claims work and names only what the page offers, so it passes
+    ``answer_issues`` in both modes.
+    """
+    key = "chat_answer_guard_temporary" if temporary else "chat_answer_guard"
+    return status_message(language, key)

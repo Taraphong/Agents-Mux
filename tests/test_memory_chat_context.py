@@ -8,7 +8,12 @@ the tool rules, and a broken memory store never breaks the prompt.
 import uuid
 
 from core.providers import ProviderReply
-from core.config import TOOL_INSTRUCTIONS
+from core.config import (
+    CHAT_MODE_INSTRUCTIONS,
+    CHAT_MODE_ANSWER_RULES,
+    CHAT_MODE_TEMPORARY_INSTRUCTIONS,
+    TOOL_INSTRUCTIONS,
+)
 from core.prompts import build_system_prompt, memory_context_block
 from core.memory import deep as memory_deep
 from core.memory import text as memory_text
@@ -81,15 +86,95 @@ def test_the_block_sits_before_the_tool_instructions(engine):
     assert prompt.startswith("You are a helpful assistant.")
 
 
-def test_chat_mode_leaves_out_the_tool_instructions(engine):
+def test_chat_mode_replaces_the_tool_rules_with_the_work_question(engine):
     prompt = build_system_prompt(
         chat_settings(),
-        [{"role": "user", "content": "where is the deploy key"}],
+        [{"role": "user", "content": "create hello.py that prints hi"}],
         tools_enabled=False,
     )
 
     assert TOOL_INSTRUCTIONS not in prompt
+    assert CHAT_MODE_INSTRUCTIONS in prompt
+    # The page shows the question under the answer, so the answer says where the
+    # work belongs and names no button: the question is the only decision.
+    assert "continue in work mode" in prompt
+    assert "question" in prompt
+    assert 'press the "Continue in work mode" button' not in prompt
     assert "You are a helpful assistant." in prompt
+
+
+def test_a_temporary_chat_never_points_at_the_hidden_handoff(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py that prints hi"}],
+        tools_enabled=False,
+        temporary=True,
+    )
+
+    assert CHAT_MODE_TEMPORARY_INSTRUCTIONS in prompt
+    assert CHAT_MODE_INSTRUCTIONS not in prompt
+    # The page hides the handoff in a temporary chat, so the label is not offered.
+    assert "Continue in work mode" not in prompt
+
+
+def test_a_temporary_flag_changes_nothing_in_work_mode(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py"}],
+        temporary=True,
+    )
+
+    assert TOOL_INSTRUCTIONS in prompt
+    assert CHAT_MODE_TEMPORARY_INSTRUCTIONS not in prompt
+
+
+def test_every_chat_mode_forbids_claiming_the_work_is_done(engine):
+    for temporary in (False, True):
+        prompt = build_system_prompt(
+            chat_settings(),
+            [{"role": "user", "content": "create hello.py that prints hi"}],
+            tools_enabled=False,
+            temporary=temporary,
+        )
+
+        assert CHAT_MODE_ANSWER_RULES in prompt
+        # The rule fixes the answer shape, so the model never reports the work
+        # as finished instead of describing what it would do.
+        assert '"I would"' in prompt
+        assert "past tense" in prompt
+
+
+def test_chat_mode_names_only_the_controls_on_screen(engine):
+    saved = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py"}],
+        tools_enabled=False,
+    )
+    temporary = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py"}],
+        tools_enabled=False,
+        temporary=True,
+    )
+
+    # No invented shortcut, button or screen: only the labels the page shows.
+    assert "invent a keyboard shortcut" in saved.lower()
+    # A saved chat names no button: its question under the answer decides.
+    assert '"Continue in work mode"' not in saved
+    assert "question under your answer" in saved
+    assert '"New chat"' in temporary
+    assert '"Work"' in temporary
+    # A temporary chat hides the handoff, so its rules never name that pill.
+    assert "Continue in work mode" not in temporary
+
+
+def test_work_mode_does_not_carry_the_chat_mode_rules(engine):
+    prompt = build_system_prompt(
+        chat_settings(), [{"role": "user", "content": "create hello.py"}]
+    )
+
+    assert CHAT_MODE_INSTRUCTIONS not in prompt
+    assert TOOL_INSTRUCTIONS in prompt
 
 
 def test_retrieval_off_leaves_the_prompt_clean(engine):
@@ -104,11 +189,11 @@ def test_retrieval_off_leaves_the_prompt_clean(engine):
     assert "You are a helpful assistant." in prompt
 
 
-def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
+def chat_route_system_prompt(monkeypatch, payload):
+    """Call the real /api/chat route and return the system prompt it sent."""
     import app as app_module
     from routes import index as index_routes
 
-    remember("the deploy key lives in the safe")
     sent = {}
 
     def fake_provider(messages, settings, tools=None):
@@ -124,17 +209,38 @@ def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
     monkeypatch.setattr(index_routes, "call_provider_reply", fake_provider)
     monkeypatch.setattr(index_routes, "log_event", lambda *_args, **_kwargs: None)
 
-    with app_module.app.test_request_context(
-        "/api/chat",
-        method="POST",
-        json={"messages": [{"role": "user", "content": "where is the deploy key"}]},
-    ):
+    with app_module.app.test_request_context("/api/chat", method="POST", json=payload):
         response = index_routes.chat()
 
     assert response.status_code == 200
     system = sent["messages"][0]
     assert system["role"] == "system"
-    assert "the deploy key lives in the safe" in system["content"]
+    return system["content"]
+
+
+def test_the_chat_route_sends_memories_to_the_provider(engine, monkeypatch):
+    remember("the deploy key lives in the safe")
+    system = chat_route_system_prompt(
+        monkeypatch,
+        {"messages": [{"role": "user", "content": "where is the deploy key"}]},
+    )
+
+    assert "the deploy key lives in the safe" in system
+    # The page's plain chat route has no tools, so its prompt offers the handoff.
+    assert CHAT_MODE_INSTRUCTIONS in system
+
+
+def test_the_chat_route_drops_the_handoff_for_a_temporary_chat(engine, monkeypatch):
+    system = chat_route_system_prompt(
+        monkeypatch,
+        {
+            "messages": [{"role": "user", "content": "create hello.py"}],
+            "temporary": True,
+        },
+    )
+
+    assert CHAT_MODE_TEMPORARY_INSTRUCTIONS in system
+    assert CHAT_MODE_INSTRUCTIONS not in system
 
 
 def test_a_broken_memory_store_still_builds_a_prompt(engine, monkeypatch):

@@ -55,6 +55,7 @@ def test_index_component_assets_are_served_from_disk(app_module):
         "i18n.js",
         "settings.js",
         "schedules.js",
+        "work-offer.js",
         "chat.css",
         "settings.css",
         "history.css",
