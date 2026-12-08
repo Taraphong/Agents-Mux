@@ -87,13 +87,13 @@ def test_the_chat_page_offers_both_modes(page_client):
     assert 'data-chat-mode="agent"' in body
 
 
-def test_the_chat_page_offers_a_work_handoff(page_client):
+def test_the_chat_page_has_no_floating_handoff_pill(page_client):
     body = page_client.get("/").data.decode("utf-8")
 
-    # The handoff lives on the chat surface and starts hidden; index.js reveals
-    # it only while a chat holds work that can be carried into work mode.
-    assert 'id="chat-handoff"' in body
-    assert 'data-i18n="chat.handoffButton"' in body
+    # The handoff is offered only by the question card under a reply, so the
+    # page carries no always-visible pill above the messages.
+    assert 'id="chat-handoff"' not in body
+    assert "chat.handoffButton" not in body
 
 
 def test_each_page_lists_only_its_own_conversations(page_client):

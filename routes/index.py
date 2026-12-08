@@ -3170,7 +3170,7 @@ def _run_agent_turn(
                 answer = f"{answer}\n\n{status_message(language, 'chat_reply_cut', reason=finish_reason)}"
             # The page asks whether to continue in work mode when the answer
             # points at the handoff. Only plain chat offers it: a temporary chat
-            # hides the pill, and work mode is already there.
+            # offers no handoff, and work mode is already there.
             work_offer = bool(
                 not agent_mode and not temporary and mentions_work_mode(answer)
             )

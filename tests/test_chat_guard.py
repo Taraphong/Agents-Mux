@@ -119,11 +119,11 @@ def test_a_saved_chat_points_at_the_question_not_a_button():
     assert answer_issues(answer) == []
 
 
-def test_an_answer_that_sends_the_user_to_the_pill_is_a_second_order():
+def test_an_answer_that_orders_the_handoff_press_is_a_second_order():
     answer = 'I would create hello.py. Press "Continue in work mode".'
 
     assert answer_issues(answer) == ["pointed_at_control"]
-    # A temporary chat has no pill and no question, so its answer still names
+    # A temporary chat has no handoff and no question, so its answer still names
     # the controls the page shows there.
     assert answer_issues(answer, temporary=True) == []
 
