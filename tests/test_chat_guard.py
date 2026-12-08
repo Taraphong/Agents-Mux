@@ -82,6 +82,13 @@ def test_a_plain_plan_passes():
     assert answer_issues("I would create hello.py that prints hi.") == []
 
 
+def test_the_work_mode_wording_is_recognised_in_both_spellings():
+    assert mentions_work_mode("คุณจะสร้างไฟล์นั้นในโหมดทำงาน")
+    assert mentions_work_mode("คุณต้องทำงานในโหมดงานต่อไป")
+    assert mentions_work_mode("This work belongs in work mode.")
+    assert not mentions_work_mode("Python is a programming language.")
+
+
 def test_a_saved_chat_points_at_the_question_not_a_button():
     # The page shows the question under the answer, so the answer names no
     # control: one decision only.

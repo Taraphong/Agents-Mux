@@ -81,7 +81,11 @@ def names_control(text: str, *, temporary: bool = False) -> bool:
     return any(label in lowered for label in _CONTROL_LABELS[bool(temporary)])
 
 
-_WORK_MODE_MENTION = re.compile(r"work mode|โหมดงาน|ทำงานต่อ|ส่งไปทำต่อ", re.IGNORECASE)
+# The model writes the mode as "work mode", "โหมดงาน" or "โหมดทำงาน"; all of
+# them mean the same and each must open the question under the answer.
+_WORK_MODE_MENTION = re.compile(
+    r"work\s*mode|โหมด\s*งาน|โหมด\s*ทำงาน|ทำงานต่อ|ส่งไปทำต่อ", re.IGNORECASE
+)
 
 
 def mentions_work_mode(text: str) -> bool:

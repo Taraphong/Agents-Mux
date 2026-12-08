@@ -5,6 +5,7 @@ import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
+import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
@@ -416,12 +417,11 @@ async function performChatHandoff() {
 }
 // The page asks the same question the pill's dialog asks, under the answer that
 // suggested work mode. No answer within the window leaves the chat as it is.
-const WORK_OFFER_SECONDS = 30;
+// The lifecycle lives in work-offer.js; this only draws it and wires the page.
 function renderWorkOfferCard(meta) {
-  const until = Number(meta.work_offer_until || 0);
-  const remaining = Math.ceil((until - Date.now()) / 1000);
+  const available = Number(meta.work_offer_until || 0) - Date.now();
   // A re-render must not bring the question back after its answer or timeout.
-  if (meta.work_offer_closed || remaining <= 0) return null;
+  if (meta.work_offer_closed || available <= 0) return null;
   const card = document.createElement("div");
   card.className = "work-offer";
   card.setAttribute("role", "group");
@@ -431,7 +431,6 @@ function renderWorkOfferCard(meta) {
   question.textContent = t("chat.workOfferQuestion");
   const note = document.createElement("small");
   note.className = "work-offer-timeout";
-  note.textContent = t("chat.workOfferTimeout", { seconds: remaining });
   const actions = document.createElement("div");
   actions.className = "work-offer-actions";
   const accept = document.createElement("button");
@@ -444,32 +443,34 @@ function renderWorkOfferCard(meta) {
   decline.textContent = t("chat.workOfferNo");
   actions.append(accept, decline);
   card.append(question, note, actions);
-  let timer = null;
-  const close = () => {
+  let offer = null;
+  // Declared before the offer so its callbacks can close the same card.
+  function close() {
     meta.work_offer_closed = true;
-    if (timer) clearInterval(timer);
+    if (offer) offer.stop();
     card.remove();
-  };
-  accept.addEventListener("click", () => {
-    close();
-    performChatHandoff();
-  });
-  decline.addEventListener("click", () => {
-    close();
-    $("input").focus();
-  });
-  timer = setInterval(() => {
-    if (!card.isConnected) {
-      clearInterval(timer);
-      return;
-    }
-    const left = Math.ceil((until - Date.now()) / 1000);
-    if (left <= 0) {
+  }
+  offer = createWorkOffer({
+    seconds: Math.ceil(available / 1000),
+    onAccept: () => {
       close();
-      return;
-    }
-    note.textContent = t("chat.workOfferTimeout", { seconds: left });
-  }, 1000);
+      performChatHandoff();
+    },
+    onDecline: () => {
+      close();
+      $("input").focus();
+    },
+    // The question simply disappears; the chat stays open for a new turn.
+    onExpire: close,
+    onTick: (seconds) => {
+      note.textContent = t("chat.workOfferTimeout", { seconds });
+    },
+  });
+  note.textContent = t("chat.workOfferTimeout", {
+    seconds: offer.remainingSeconds(),
+  });
+  accept.addEventListener("click", () => offer.accept());
+  decline.addEventListener("click", () => offer.decline());
   return card;
 }
 function updateTemporaryIndicator() {

@@ -15,6 +15,7 @@
     "templates/index/chat.js",
     "templates/index/history.js",
     "templates/index/schedules.js",
-    "templates/index/settings.js"
+    "templates/index/settings.js",
+    "templates/index/work-offer.js"
   ]
 }
