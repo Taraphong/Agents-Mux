@@ -125,6 +125,31 @@ def test_patch_changes_the_provider_with_a_model(client):
     assert client.jobs[0]["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 
+def test_patch_clears_the_provider_and_removes_the_old_model(client):
+    client.jobs.append(
+        {
+            "id": "job-1",
+            "conversation_id": "conversation-1",
+            "name": "Weather",
+            "schedule": "0 8 * * *",
+            "prompt": "Report the weather",
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "discord_channel_id": "",
+            "enabled": True,
+        }
+    )
+
+    response = client.patch("/api/schedules/job-1", json={"provider": ""})
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["provider"] == ""
+    assert body["model"] == ""
+    assert client.jobs[0]["provider"] == ""
+    assert client.jobs[0]["model"] == ""
+
+
 def test_patch_rejects_an_unknown_provider(client):
     client.jobs.append(
         {

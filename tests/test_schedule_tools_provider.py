@@ -96,6 +96,27 @@ def test_update_schedule_changes_the_provider_and_model(job_store):
     assert job_store[0]["model"] == "deepseek-chat"
 
 
+def test_update_schedule_clears_the_provider_and_removes_the_old_model(job_store):
+    job_store.append(
+        {
+            "id": "job-1",
+            "name": "Weather",
+            "schedule": "0 8 * * *",
+            "prompt": "Report the weather",
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+        }
+    )
+
+    result = tools._handle_update_schedule({"job_id": "job-1", "provider": ""}, True)
+
+    assert result["ok"] is True
+    assert result["job"]["provider"] == ""
+    assert result["job"]["model"] == ""
+    assert job_store[0]["provider"] == ""
+    assert job_store[0]["model"] == ""
+
+
 def test_update_schedule_rejects_an_unknown_provider(job_store):
     job_store.append(
         {

@@ -183,6 +183,16 @@ def test_a_job_can_pick_its_own_provider_and_model(run):
     assert "base_url" not in used
 
 
+def test_a_cleared_provider_job_uses_the_main_provider(run):
+    run["answers"] = ["รายงาน"]
+
+    scheduler.execute_schedule(dict(JOB, provider="", model=""))
+
+    used = run["settings"][0]
+    assert used["provider"] == "gemini"
+    assert used["model"] == "test"
+
+
 def test_a_provider_without_a_default_model_needs_an_explicit_model(run):
     assert "nvidia" not in FALLBACK_MODELS
 
