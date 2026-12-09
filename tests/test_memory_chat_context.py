@@ -104,6 +104,20 @@ def test_chat_mode_replaces_the_tool_rules_with_the_work_question(engine):
     assert "You are a helpful assistant." in prompt
 
 
+def test_chat_mode_keeps_talking_after_the_work_offer_is_declined(engine):
+    prompt = build_system_prompt(
+        chat_settings(),
+        [{"role": "user", "content": "create hello.py that prints hi"}],
+        tools_enabled=False,
+    )
+
+    # Declining the offer must continue the topic like a normal chat, not end
+    # the conversation on a work-mode sentence.
+    assert "declines the work" in prompt
+    assert "keep the conversation going" in prompt
+    assert "never repeat the offer" in prompt
+
+
 def test_a_temporary_chat_never_points_at_the_hidden_handoff(engine):
     prompt = build_system_prompt(
         chat_settings(),

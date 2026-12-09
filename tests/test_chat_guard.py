@@ -10,6 +10,7 @@ import app as app_module
 from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
+    declines_work,
     has_next_step,
     mentions_work_mode,
     names_temporary_controls,
@@ -271,6 +272,45 @@ def test_a_work_request_is_told_apart_from_a_question():
         "why does this test fail",
     ):
         assert not requests_work(text), text
+
+
+def test_a_declined_offer_is_not_a_work_request():
+    for text in (
+        "คุยต่อในโหมดแชท",
+        "ไม่ต้องสร้างก็ได้",
+        "keep chatting",
+        "not now, never mind",
+        "don't do the work, just explain",
+    ):
+        assert declines_work(text), text
+        assert not requests_work(text), text
+    # A real request still asks for work.
+    assert not declines_work("สร้าง hello.py")
+    assert requests_work("สร้าง hello.py")
+
+
+def test_declining_the_offer_keeps_chatting_without_a_new_offer(monkeypatch):
+    body, calls = post_chat(
+        monkeypatch,
+        ["This work belongs in work mode."],
+        {
+            "messages": [
+                {"role": "user", "content": "create hello.py"},
+                {
+                    "role": "assistant",
+                    "content": "I would create hello.py. This work belongs in work mode.",
+                },
+                {"role": "user", "content": "keep chatting, explain the topic"},
+            ]
+        },
+    )
+
+    # The user turned the offer down, so the same work-mode sentence must not
+    # bring the question back: the chat continues as a normal conversation and
+    # the answer is kept instead of being repaired into another offer.
+    assert body["work_offer"] is False
+    assert body["answer"] == "This work belongs in work mode."
+    assert len(calls) == 1
 
 
 def test_an_answer_that_names_no_next_step_is_rewritten(monkeypatch):

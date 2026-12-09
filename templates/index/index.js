@@ -438,7 +438,18 @@ function renderWorkOfferCard(meta) {
     },
     onDecline: () => {
       close();
-      $("input").focus();
+      // Declining keeps the chat, so the answer continues the topic in chat
+      // mode instead of leaving the conversation silent after the offer.
+      if (chatBusy) {
+        $("input").focus();
+        return;
+      }
+      void (async () => {
+        if (conversationId && pendingHistoryAppends.has(conversationId)) {
+          await flushPendingAppends(conversationId);
+        }
+        await sendChatMessage(t("chat.workOfferContinue"));
+      })();
     },
     // The question simply disappears; the chat stays open for a new turn.
     onExpire: close,

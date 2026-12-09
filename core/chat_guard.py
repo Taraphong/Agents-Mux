@@ -120,10 +120,30 @@ _HOW_QUESTION = re.compile(
 )
 
 
+# The user can turn the work down after the offer: "keep chatting", "not now",
+# "ไม่ต้องสร้าง". Such a message mentions a work verb but asks for no work, so it
+# must not force a work-mode next step back into the answer.
+_WORK_DECLINE = re.compile(
+    r"\b(?:keep|continue|stay)\s+(?:chatting|in\s+chat|the\s+chat)\b"
+    r"|\bchat\s+mode\s+is\s+fine\b"
+    r"|\b(?:not\s+now|never\s+mind|no\s+need)\b"
+    r"|\b(?:don't|do\s+not)\s+(?:do\s+(?:the\s+)?work|do\s+anything|run\s+anything|touch\s+anything)\b"
+    r"|คุยต่อ|แชทต่อ|คุยในแชท|คุยกันต่อ"
+    r"|ไม่ต้อง(?:ทำงาน|สร้าง|ทำ|เขียน|แก้|รัน|ดำเนินการ)"
+    r"|ไม่เอา(?:งาน|โหมดงาน)?|ไม่เป็นไร|ยกเลิกงาน",
+    re.IGNORECASE,
+)
+
+
+def declines_work(text: str) -> bool:
+    """Return whether the user turned the offered work down."""
+    return bool(_WORK_DECLINE.search(text or ""))
+
+
 def requests_work(text: str) -> bool:
     """Return whether a user message asks for work rather than an explanation."""
     text = text or ""
-    if not text.strip() or _HOW_QUESTION.search(text):
+    if not text.strip() or _HOW_QUESTION.search(text) or declines_work(text):
         return False
     return bool(_WORK_VERBS.search(text))
 
