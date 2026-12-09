@@ -1886,3 +1886,50 @@ body.light-theme .chat-form #send.stop-round,
   width: 100%;
   margin: 0;
 }
+/* Phones have less width for the work question: give each answer a full-size
+   tap target and let a longer label wrap instead of pushing the card wider. */
+@media (max-width: 700px) {
+  /* The empty-chat controls share the top band with the menu button. The
+     layout already reserves that band, so fixing them here keeps one row
+     while the conversation scrolls underneath. */
+  /* The view entrance animation keeps a transform on #chat-view. That makes
+     it the reference box for fixed children, so drop the animation here and
+     let the two controls use the viewport like the menu button. */
+  #chat-view.active {
+    animation: none;
+  }
+  .chat-mode-switch,
+  #temporary-chat {
+    position: fixed;
+    z-index: 23;
+  }
+  .chat-mode-switch {
+    top: 8px;
+  }
+  #temporary-chat {
+    top: 11px;
+    right: 12px;
+  }
+  /* The switch no longer floats over the transcript, so it needs no gap. */
+  #chat-view:has(.chat-mode-switch:not([hidden])) #messages {
+    padding-top: 0;
+  }
+  .work-offer {
+    gap: 8px;
+    padding: 10px;
+  }
+  .work-offer-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .work-offer-accept,
+  .work-offer-decline {
+    flex: 1 1 0;
+    min-width: 0;
+    height: auto;
+    min-height: 40px;
+    padding: 8px 12px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+}

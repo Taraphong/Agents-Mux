@@ -4,7 +4,7 @@
 import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
-import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
@@ -43,14 +43,40 @@ let activeProvider = "openai";
 // A custom OpenAI-compatible endpoint is remembered per provider so switching
 // away and back does not silently discard it.
 const customBaseUrls = {};
-// The model picked for each provider is remembered for this page session, so
+// The model picked for each provider is remembered in this browser, so
 // switching to another provider and back keeps the earlier model instead of
 // resetting to the new provider's first one.
-const selectedModels = {};
+const SELECTED_MODELS_STORAGE_KEY = "ai-control-center-selected-models";
+function loadSelectedModels() {
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(SELECTED_MODELS_STORAGE_KEY) || "{}",
+    );
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const saved = {};
+    Object.entries(raw).forEach(([provider, model]) => {
+      if (typeof model === "string" && model.trim())
+        saved[provider] = model.trim();
+    });
+    return saved;
+  } catch (error) {
+    return {};
+  }
+}
+const selectedModels = loadSelectedModels();
 function rememberSelectedModel(provider) {
   const model = currentModel();
   if (!provider || !model || model === "__custom__") return;
+  if (selectedModels[provider] === model) return;
   selectedModels[provider] = model;
+  try {
+    localStorage.setItem(
+      SELECTED_MODELS_STORAGE_KEY,
+      JSON.stringify(selectedModels),
+    );
+  } catch (error) {
+    /* Private mode can refuse storage; the page still remembers the model. */
+  }
 }
 
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
@@ -174,6 +200,9 @@ let slashIndex = 0;
 let keyProviders = [];
 let hasDiscordToken = false;
 let conversationId = null;
+// The open conversation is remembered so a page reload does not throw the
+// transcript away while an agent turn is still running.
+const OPEN_CONVERSATION_STORAGE_KEY = "ai-control-center-open-conversation";
 let conversationCreatedAt = null;
 let conversationTitle = null;
 let persistedMessageCount = 0;
@@ -258,7 +287,10 @@ let visibleModelsError = "";
 let chatModelsProvider = "";
 let currentScheduleModels = [];
 let currentScheduleSelected = "";
+let currentScheduleProvider = "";
 let currentScheduleEditingId = "";
+let scheduleModelsRequest = 0;
+let memoryModelsRequest = 0;
 let currentFallbackModels = [];
 let currentFallbackSelected = "";
 function setModelStatus(key, vars = {}, title = "") {
@@ -284,6 +316,24 @@ function updatePageTitle() {
 function setConversationTitle(title) {
   conversationTitle = normalizeConversationTitle(title);
   updatePageTitle();
+}
+function rememberOpenConversation(id) {
+  try {
+    if (id) localStorage.setItem(OPEN_CONVERSATION_STORAGE_KEY, id);
+    else localStorage.removeItem(OPEN_CONVERSATION_STORAGE_KEY);
+  } catch (error) {
+    /* The reload hint is optional; a private mode can refuse storage. */
+  }
+}
+function forgetOpenConversation() {
+  rememberOpenConversation(null);
+}
+function savedOpenConversation() {
+  try {
+    return localStorage.getItem(OPEN_CONVERSATION_STORAGE_KEY) || "";
+  } catch (error) {
+    return "";
+  }
 }
 function applyHistoryHeading() {
   const historyTitle = document.querySelector(".history-title");
@@ -351,9 +401,11 @@ async function performChatHandoff() {
     await flushPendingAppends(conversationId);
   }
   const firstUser = messages.find((message) => message.role === "user");
+  // One snapshot of the open chat only: older records in the sidebar are never
+  // merged into the new work conversation.
   const carried = workHandoffPayload({
     title: conversationTitle || firstUser?.content || "",
-    messages,
+    messages: messages.slice(),
   });
   let saved;
   chatHandoffInFlight = true;
@@ -380,8 +432,11 @@ async function performChatHandoff() {
   conversationGeneration = saved.generation || null;
   persistedMessageCount = carried.messages.length;
   temporaryChat = false;
+  rememberOpenConversation(saved.id);
   contextCompaction = null;
   compactionCount = 0;
+  // Drop any context reading that still belongs to the old chat.
+  contextRequestGeneration += 1;
   emptyConversationMode = "new";
   setConversationTitle(saved.title || carried.title);
   applyPageMode("agent", { reloadHistory: false });
@@ -393,7 +448,9 @@ async function performChatHandoff() {
   // Accepting the offer promises to continue the work, not only to move the
   // transcript, so the carried request starts its agent turn right away
   // instead of leaving the user in an empty work-mode composer.
-  await sendChatMessage(t("chat.handoffContinue"));
+  // The continuation is written by the app, not typed by the user: send and
+  // store it with the hidden marker so the transcript stays clean.
+  await sendChatMessage(t("chat.handoffContinue"), null, null, { hidden: true });
 }
 // The offer prompt follows the conversation, not the interface language: a Thai
 // chat in an English interface still expects a Thai answer.
@@ -1041,6 +1098,7 @@ function openChatSurface() {
 }
 function startNewChat(mode = "new", temporary = false) {
   invalidateChatSession();
+  forgetOpenConversation();
   conversationId = null;
   conversationCreatedAt = null;
   conversationTitle = null;
@@ -1627,7 +1685,12 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   // An automatic turn (such as the continuation after the work offer) is
   // context for the model, not something the user typed: it is sent and
   // stored but never drawn in the transcript.
-  if (role === "user" && meta?.hidden) return;
+  if (
+    role === "user" &&
+    (meta?.hidden || isAutomaticUserPrompt(content, I18N))
+  ) {
+    return;
+  }
   // A stored stop marker draws the same divider the live cancel path shows.
   if (role === "divider") {
     $("messages").appendChild(userStopDivider());
@@ -3847,7 +3910,7 @@ function renderSchedules(items) {
       (job) => `
     <div class="schedule-item" data-schedule-id="${escapeHtml(job.id)}">
       <strong>${escapeHtml(job.name)}</strong>
-      <small>${escapeHtml(job.schedule)} · ${job.model ? `${escapeHtml(t("schedule.modelLabel", { model: job.model }))} · ` : ""}${job.enabled ? t("schedule.enabled") : t("schedule.disabled")} · ${escapeHtml(scheduleStatusText(job.last_status))}${scheduleRetryText(job, t) ? ` · ${escapeHtml(scheduleRetryText(job, t))}` : ""}</small>
+      <small>${escapeHtml(job.schedule)} · ${job.provider ? `${escapeHtml(PROVIDER_LABELS_WEB[job.provider] || job.provider)} · ` : ""}${job.model ? `${escapeHtml(t("schedule.modelLabel", { model: job.model }))} · ` : ""}${job.enabled ? t("schedule.enabled") : t("schedule.disabled")} · ${escapeHtml(scheduleStatusText(job.last_status))}${scheduleRetryText(job, t) ? ` · ${escapeHtml(scheduleRetryText(job, t))}` : ""}</small>
       <small>${escapeHtml(job.prompt)}</small>
       ${job.discord_channel_id ? `<small>${escapeHtml(t("schedule.discordChannel", { id: job.discord_channel_id }))}</small>` : ""}
       <div class="schedule-item-actions">
@@ -4148,38 +4211,135 @@ function resetScheduleForm() {
 }
 $("schedule-form").addEventListener("reset", () => {
   currentScheduleSelected = "";
+  currentScheduleProvider = "";
   currentScheduleEditingId = "";
   updateScheduleFormMode();
+  void refreshScheduleModels("", "");
 });
 $("schedule-cancel").addEventListener("click", () => {
   resetScheduleForm();
   showNotice(t("schedule.editCancelled"));
 });
-function updateScheduleModelOptions(models, selected = "") {
+function updateScheduleProviderOptions(selected = currentScheduleProvider) {
+  const select = $("schedule-provider");
+  if (!select) return;
+  // Every supported provider belongs here: the per-job choice is independent
+  // of the providers shown in the Connection picker.
+  const ids = Object.keys(PROVIDER_LABELS_WEB);
+  if (selected && !ids.includes(selected)) ids.unshift(selected);
+  select.innerHTML =
+    `<option value="">${escapeHtml(t("schedule.useMainProvider"))}</option>` +
+    ids
+      .map(
+        (provider) =>
+          `<option value="${escapeHtml(provider)}">${escapeHtml(PROVIDER_LABELS_WEB[provider] || provider)}</option>`,
+      )
+      .join("");
+  select.value = selected && ids.includes(selected) ? selected : "";
+  currentScheduleProvider = select.value;
+}
+function updateScheduleModelOptions(
+  models,
+  selected = "",
+  provider = currentScheduleProvider,
+) {
   const select = $("schedule-model");
-  const options =
-    `<option value="">${escapeHtml(t("schedule.useMainModel"))}</option>` +
-    (models || [])
+  const choices = models || [];
+  const blank = provider
+    ? `<option value="" disabled>${escapeHtml(t("schedule.selectProviderModel"))}</option>`
+    : `<option value="">${escapeHtml(t("schedule.useMainModel"))}</option>`;
+  select.innerHTML =
+    blank +
+    choices
       .map(
         (model) =>
           `<option value="${escapeHtml(model.id || model)}">${escapeHtml(model.name || model.id || model)}</option>`,
       )
       .join("");
-  select.innerHTML = options;
+  if (
+    selected &&
+    !choices.some((model) => (model.id || model) === selected)
+  ) {
+    // Keep a stored model selectable even when the provider list changed.
+    select.insertAdjacentHTML(
+      "beforeend",
+      `<option value="${escapeHtml(selected)}">${escapeHtml(selected)}</option>`,
+    );
+  }
   select.value = selected || "";
-  currentScheduleModels = models || [];
+  select.setAttribute("aria-required", provider ? "true" : "false");
+  currentScheduleModels = choices;
   currentScheduleSelected = select.value;
+}
+async function refreshMemoryModelOptions(provider) {
+  const generation = ++memoryModelsRequest;
+  let models = [];
+  if (!provider) {
+    models = currentChatModelsAll;
+  } else {
+    try {
+      const response = await fetch(
+        `/api/models?provider=${encodeURIComponent(provider)}`,
+      );
+      const data = await response.json().catch(() => ({}));
+      models = Array.isArray(data.models) ? data.models : [];
+    } catch (error) {
+      models = [];
+    }
+  }
+  if (generation !== memoryModelsRequest) return;
+  const list = $("memory_model_options");
+  if (!list) return;
+  list.innerHTML = models
+    .map((model) => {
+      const id = model.id || model;
+      const label = model.name || id;
+      return `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`;
+    })
+    .join("");
+}
+async function refreshScheduleModels(provider, selected = "") {
+  const generation = ++scheduleModelsRequest;
+  if (!provider) {
+    updateScheduleModelOptions(currentChatModelsAll, selected, "");
+    return;
+  }
+  try {
+    const response = await fetch(
+      `/api/models?provider=${encodeURIComponent(provider)}`,
+    );
+    const data = await response.json().catch(() => ({}));
+    if (generation !== scheduleModelsRequest) return;
+    const models =
+      Array.isArray(data.models) && data.models.length
+        ? data.models
+        : (MODEL_OPTIONS[provider]?.models || []).map((id) => ({ id }));
+    updateScheduleModelOptions(models, selected, provider);
+  } catch (error) {
+    if (generation !== scheduleModelsRequest) return;
+    updateScheduleModelOptions(
+      (MODEL_OPTIONS[provider]?.models || []).map((id) => ({ id })),
+      selected,
+      provider,
+    );
+  }
 }
 $("schedule-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const editing = Boolean(currentScheduleEditingId);
+  const provider = $("schedule-provider").value;
+  const model = $("schedule-model").value;
+  if (provider && !model) {
+    return showNotice(t("schedule.modelRequired"), true);
+  }
   const response = await fetch(editing ? `/api/schedules/${currentScheduleEditingId}` : "/api/schedules", {
     method: editing ? "PATCH" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       name: $("schedule-name").value.trim(),
       schedule: $("schedule-expression").value.trim(),
-      model: $("schedule-model").value,
+      provider,
+      model,
       discord_channel_id: $("schedule-discord-channel").value.trim(),
       prompt: $("schedule-prompt").value.trim(),
       enabled: $("schedule-enabled").checked,
@@ -4202,21 +4362,9 @@ $("schedule-list").addEventListener("click", async (event) => {
     currentScheduleEditingId = id;
     $("schedule-name").value = job.name || "";
     $("schedule-expression").value = job.schedule || "";
-    const scheduleModel = $("schedule-model");
-    if (
-      job.model &&
-      !Array.from(scheduleModel.options).some(
-        (option) => option.value === job.model,
-      )
-    ) {
-      // Keep the stored model selectable even when the provider list no longer
-      // offers it, so saving an unrelated edit does not clear it.
-      scheduleModel.insertAdjacentHTML(
-        "beforeend",
-        `<option value="${escapeHtml(job.model)}">${escapeHtml(job.model)}</option>`,
-      );
-    }
-    scheduleModel.value = job.model || "";
+    $("schedule-provider").value = job.provider || "";
+    currentScheduleProvider = $("schedule-provider").value;
+    await refreshScheduleModels(job.provider || "", job.model || "");
     $("schedule-discord-channel").value = job.discord_channel_id || "";
     $("schedule-prompt").value = job.prompt || "";
     $("schedule-enabled").checked = job.enabled !== false;
@@ -4362,6 +4510,16 @@ const PROVIDER_BASE_URLS = {
 // The server owns the provider catalog (core/provider_catalog.py), so the page
 // renders its selectors and Base URL defaults from that one list instead of
 // keeping a second copy that drifts.
+function rememberProviderCatalog(providers) {
+  if (!Array.isArray(providers)) return;
+  providers.forEach((item) => {
+    if (!item || !item.id) return;
+    PROVIDER_LABELS_WEB[item.id] = item.label || item.id;
+    // An empty catalog URL marks an endpoint the user must supply; keeping it
+    // empty is what stops another provider's host being used by default.
+    PROVIDER_BASE_URLS[item.id] = item.base_url || "";
+  });
+}
 function applyProviderCatalog(providers) {
   if (!Array.isArray(providers) || !providers.length) return;
   const options = providers
@@ -4371,19 +4529,14 @@ function applyProviderCatalog(providers) {
         `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label || item.id)}</option>`,
     )
     .join("");
-  providers.forEach((item) => {
-    if (!item || !item.id) return;
-    PROVIDER_LABELS_WEB[item.id] = item.label || item.id;
-    // An empty catalog URL marks an endpoint the user must supply; keeping it
-    // empty is what stops another provider's host being used by default.
-    PROVIDER_BASE_URLS[item.id] = item.base_url || "";
-  });
+  rememberProviderCatalog(providers);
   $("provider").innerHTML = options;
   $("fallback_provider_select").innerHTML = options;
   $("visible_models_provider").innerHTML = options;
   $("memory_provider").innerHTML =
     `<option value="">${escapeHtml(t("memory.providerInherit"))}</option>` +
     options;
+  updateScheduleProviderOptions(currentScheduleProvider);
 }
 // Rebuild the Connection provider selects from the full catalog, keeping only
 // the providers the user chose to show. The active choice is kept even when it
@@ -4470,7 +4623,8 @@ async function fetchModels(provider, selected = "", apiKey = "") {
         currentChatModelsAll = data.models;
         updateModelOptions(provider, selected, data.models);
         updateChatModelOptions(data.models, selected);
-        updateScheduleModelOptions(data.models, "");
+        if (!currentScheduleProvider)
+          updateScheduleModelOptions(data.models, "", "");
       }
       throw new Error(data.error || t("model.fetchError"));
     }
@@ -4479,14 +4633,16 @@ async function fetchModels(provider, selected = "", apiKey = "") {
     currentChatModelsAll = data.models;
     updateModelOptions(provider, selected, data.models);
     updateChatModelOptions(data.models, selected);
-    updateScheduleModelOptions(data.models, "");
+    if (!currentScheduleProvider)
+      updateScheduleModelOptions(data.models, "", "");
     setModelStatus("model.fetched", { count: data.models.length });
   } catch (e) {
     if (generation !== modelsRequestGeneration) return;
     currentChatModelsAll = MODEL_OPTIONS[provider]?.models || [];
     updateModelOptions(provider, selected);
     updateChatModelOptions(currentChatModelsAll, selected);
-    updateScheduleModelOptions(currentChatModelsAll, "");
+    if (!currentScheduleProvider)
+      updateScheduleModelOptions(currentChatModelsAll, "", "");
     setModelStatus("model.fallback", {}, e.message);
   }
 }
@@ -4798,6 +4954,14 @@ document.addEventListener("keydown", (event) => {
   closeChatModelMenu();
 });
 updateChatModelButton();
+$("memory_provider").addEventListener("change", (event) => {
+  void refreshMemoryModelOptions(event.target.value);
+});
+$("schedule-provider").addEventListener("change", (event) => {
+  currentScheduleProvider = event.target.value;
+  currentScheduleSelected = "";
+  void refreshScheduleModels(currentScheduleProvider, "");
+});
 $("schedule-model").addEventListener("change", (event) => {
   currentScheduleSelected = event.target.value;
 });
@@ -5266,6 +5430,10 @@ async function loadChatMeta() {
   try {
     const r = await fetch("/api/settings");
     const s = await r.json();
+    // The scheduled jobs form is usable before Settings is opened, so its
+    // provider list must not wait for that visit to learn the full catalog.
+    rememberProviderCatalog(s.providers);
+    updateScheduleProviderOptions(currentScheduleProvider);
     applyChatMeta(s);
     await fetchModels(s.provider ?? "openai", s.model ?? "");
     await refreshConnectionState();
@@ -5700,6 +5868,7 @@ async function loadSettings() {
   $("api_key").value = "";
   updateApiKeyHint($("provider").value);
   await fetchModels($("provider").value, s.model ?? "");
+  await refreshMemoryModelOptions($("memory_provider").value);
   await fetchFallbackModels(
     $("fallback_provider_select").value,
     s.fallback_model ?? "",
@@ -6993,8 +7162,18 @@ async function loadHistoryList() {
 async function openConversation(id) {
   const loadToken = ++historyLoadToken;
   if (pendingHistoryAppends.has(id)) await flushPendingAppends(id);
-  const response = await fetch(`/api/history/${id}`);
-  if (!response.ok) return;
+  let response;
+  try {
+    response = await fetch(`/api/history/${id}`);
+  } catch (error) {
+    // Keep the current transcript; a failed reload must not empty the pane.
+    showNotice(t("history.loadFailed", { error: error.message }), true);
+    return false;
+  }
+  if (!response.ok) {
+    if (response.status === 404) forgetOpenConversation();
+    return false;
+  }
   const record = await response.json();
   if (loadToken !== historyLoadToken) return;
   invalidateChatSession();
@@ -7050,8 +7229,17 @@ async function openConversation(id) {
   renderMessages();
   refreshContextReport();
   // Re-render the list so the opened conversation is marked active.
+  rememberOpenConversation(conversationId);
   await loadHistoryList();
   openChatSurface();
+  return true;
+}
+async function restoreOpenConversation() {
+  // A reload starts with a fresh chat, so the last open record is reopened
+  // instead: an agent turn and its stored approval stay on screen.
+  const id = savedOpenConversation();
+  if (!id) return;
+  await openConversation(id);
 }
 async function updateHistory(id, body) {
   const response = await fetch(`/api/history/${id}`, {
@@ -7075,6 +7263,7 @@ async function deleteHistory(id) {
   pendingHistoryAppends.delete(id);
   if (id === conversationId) {
     invalidateChatSession();
+    forgetOpenConversation();
     conversationId = null;
     conversationCreatedAt = null;
     conversationGeneration = null;
@@ -8295,9 +8484,11 @@ function applyTranslations() {
   if (customModelOption)
     customModelOption.textContent = t("model.custom");
   updateChatModelOptions(currentChatModels, currentChatSelected);
+  updateScheduleProviderOptions(currentScheduleProvider);
   updateScheduleModelOptions(
     currentScheduleModels,
     currentScheduleSelected,
+    currentScheduleProvider,
   );
   updateFallbackModelOptions(
     currentFallbackModels,
@@ -8357,5 +8548,6 @@ new MutationObserver(updateTemporaryIndicator).observe($("messages"), {
 applyTranslations();
 loadChatMeta();
 loadHistoryList();
+restoreOpenConversation();
 loadSchedules();
 loadAuthSessions();

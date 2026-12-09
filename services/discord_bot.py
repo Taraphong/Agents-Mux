@@ -52,6 +52,22 @@ DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
 
 
+async def deny_discord_interaction(interaction: Any, autocomplete_type: Any) -> None:
+    """Answer an interaction outside the allowlist with the correct response type.
+
+    Discord rejects a normal message as the answer to an autocomplete
+    interaction: that answer must be an autocomplete result, even when it has
+    no choices. Sending the message anyway caused HTTP 400 code 50035.
+    """
+    if getattr(interaction, "type", None) == autocomplete_type:
+        await interaction.response.autocomplete([])
+        return
+    await interaction.response.send_message(
+        "This bot is limited to specific users or channels.",
+        ephemeral=True,
+    )
+
+
 def send_discord_schedule_result(job: dict[str, Any], answer: str) -> None:
     """Send a scheduled job result to its configured Discord channel."""
     channel_id = str(job.get("discord_channel_id") or "").strip()
@@ -84,6 +100,25 @@ def discord_status() -> dict[str, Any]:
             DISCORD_BOT and getattr(DISCORD_BOT, "is_ready", lambda: False)()
         ),
     }
+
+
+def reload_discord_settings() -> None:
+    """Refresh the values a running bot reads after the page saves settings.
+
+    The bot loads settings for every turn, so a provider or model change already
+    reaches the next message. This also drops the cached model and readiness
+    lists so autocomplete and /status answer from the new target at once.
+    """
+    settings = load_settings()
+    provider = normalize_provider(settings.get("provider"))
+    STATUS_CACHE.clear()
+    schedule_model_list_refresh(provider, settings)
+    log_event(
+        "discord.settings",
+        "Reloaded the Discord provider and model",
+        provider=provider,
+        model=str(settings.get("model") or ""),
+    )
 
 
 def split_discord_message(text: str, limit: int = 2000) -> list[str]:
@@ -200,9 +235,8 @@ def start_discord_bot() -> None:
                 getattr(getattr(interaction, "user", None), "id", ""),
             ):
                 return True
-            await interaction.response.send_message(
-                "This bot is limited to specific users or channels.",
-                ephemeral=True,
+            await deny_discord_interaction(
+                interaction, discord.InteractionType.autocomplete
             )
             return False
 
@@ -281,6 +315,11 @@ def start_discord_bot() -> None:
             """Reply to mentions, prefixed messages, and DMs through the agent."""
             if message.author == self.user or getattr(message.author, "bot", False):
                 return
+            # Read the prefix per message: the page can change it without a
+            # restart, like the provider and model.
+            prefix = (
+                str(load_settings().get("discord_prefix") or "!ai").strip() or "!ai"
+            )
             if not discord_access_allowed(
                 load_settings(),
                 getattr(message.channel, "id", ""),

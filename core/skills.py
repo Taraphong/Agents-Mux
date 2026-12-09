@@ -15,6 +15,7 @@ invoked with ``/``, and the files in scripts/, references/ and assets/ are read
 only when a workflow step needs them (progressive disclosure).
 """
 
+import json
 import os
 import re
 from pathlib import Path
@@ -281,6 +282,15 @@ def save_skill(
         raise ValueError("The skill content is empty")
     if len(content.encode("utf-8")) > TOOL_MAX_WRITE_BYTES:
         raise ValueError("The skill content is larger than allowed")
+    # A model can send the resource map as JSON text instead of an object. Parse
+    # it so a valid skill is not rejected only because of the transport shape.
+    if isinstance(files, str):
+        try:
+            files = json.loads(files)
+        except ValueError as exc:
+            raise ValueError(
+                "Skill resources must be an object of path to content"
+            ) from exc
     if files is not None and not isinstance(files, dict):
         raise ValueError("Skill resources must be an object of path to content")
     document = skill_document(directory.name, description, content)

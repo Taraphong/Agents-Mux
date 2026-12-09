@@ -24,7 +24,11 @@ from core.settings_update import (
     SettingsUpdateError,
     apply_settings_payload,
 )
-from services.discord_bot import start_discord_bot, stop_discord_bot
+from services.discord_bot import (
+    reload_discord_settings,
+    start_discord_bot,
+    stop_discord_bot,
+)
 
 
 def error_response(
@@ -96,6 +100,9 @@ def apply_settings_update():
     save_settings(current)
     STATUS_CACHE.clear()
     if current.get("discord_enabled"):
+        # A running bot reads settings per turn; refresh its model list and
+        # status cache now so the next Discord reply uses the saved target.
+        reload_discord_settings()
         start_discord_bot()
     else:
         stop_discord_bot()

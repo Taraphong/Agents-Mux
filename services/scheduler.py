@@ -33,7 +33,7 @@ from core.log import log_event
 from core.prompts import agent_profile_prompt, service_keys_prompt
 from core.providers import call_provider, clean_messages
 from core.schedule_store import cron_matches, load_schedules, update_schedule
-from core.settings import load_settings
+from core.settings import load_settings, normalize_provider
 from core.skills import skills_prompt
 from core.tools import (
     has_tool_marker,
@@ -72,6 +72,14 @@ def schedule_time_note(now: datetime) -> str:
 
 class ScheduleAnswerError(RuntimeError):
     """A scheduled run produced something that cannot be reported."""
+
+    def __init__(self, kind: str):
+        super().__init__(kind)
+        self.kind = kind
+
+
+class ScheduleConfigError(RuntimeError):
+    """A scheduled job cannot run with its current provider and model."""
 
     def __init__(self, kind: str):
         super().__init__(kind)
@@ -245,6 +253,18 @@ def execute_schedule(job: dict[str, Any]) -> None:
     """
     try:
         settings = load_settings()
+        job_provider = str(job.get("provider") or "").strip().lower()
+        if job_provider:
+            job_provider = normalize_provider(job_provider)
+            if job_provider != normalize_provider(settings.get("provider")):
+                # The stored Base URL belongs to the chat provider. Clear it so
+                # the job's key never goes to the other provider's host.
+                settings["provider"] = job_provider
+                settings.pop("base_url", None)
+            if not job.get("model"):
+                # A job must never fall back to the main model here: that model
+                # belongs to another provider. Fail with a clear reason instead.
+                raise ScheduleConfigError("provider_model_required")
         if job.get("model"):
             settings["model"] = job["model"]
         # A job must know the tool protocol, exactly like the chat page: without

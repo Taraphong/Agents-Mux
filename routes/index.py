@@ -446,6 +446,16 @@ def schedules_create():
         return jsonify(
             {"error": status_message(request_language(), "schedule_invalid")}
         ), 400
+    provider = str(body.get("provider", "")).strip().lower()
+    if provider and provider not in PROVIDERS:
+        return jsonify(
+            {"error": status_message(request_language(), "schedule_provider_invalid")}
+        ), 400
+    model = str(body.get("model", "")).strip()[:200]
+    if provider and not model:
+        return jsonify(
+            {"error": status_message(request_language(), "schedule_model_required")}
+        ), 400
     discord_channel_id = str(body.get("discord_channel_id", "")).strip()[:30]
     if discord_channel_id and not discord_channel_id.isdigit():
         return jsonify(
@@ -457,7 +467,8 @@ def schedules_create():
         "name": name[:100],
         "schedule": schedule,
         "prompt": prompt[:10_000],
-        "model": str(body.get("model", "")).strip()[:200],
+        "provider": provider,
+        "model": model,
         "discord_channel_id": discord_channel_id,
         "enabled": bool(body.get("enabled", True)),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -494,8 +505,33 @@ def schedules_update(job_id: str):
             job["name"] = str(body["name"]).strip()[:100] or job["name"]
         if "prompt" in body:
             job["prompt"] = str(body["prompt"]).strip()[:10_000]
-        if "model" in body:
-            job["model"] = str(body["model"]).strip()[:200]
+        if "provider" in body or "model" in body:
+            provider = (
+                str(body.get("provider", job.get("provider", ""))).strip().lower()
+            )
+            if provider and provider not in PROVIDERS:
+                return jsonify(
+                    {
+                        "error": status_message(
+                            request_language(), "schedule_provider_invalid"
+                        )
+                    }
+                ), 400
+            if provider != job.get("provider") and "model" not in body:
+                # The old model belongs to the old provider.
+                model = ""
+            else:
+                model = str(body.get("model", job.get("model", ""))).strip()[:200]
+            if provider and not model:
+                return jsonify(
+                    {
+                        "error": status_message(
+                            request_language(), "schedule_model_required"
+                        )
+                    }
+                ), 400
+            job["provider"] = provider
+            job["model"] = model
         if "discord_channel_id" in body:
             discord_channel_id = str(body["discord_channel_id"]).strip()[:30]
             if discord_channel_id and not discord_channel_id.isdigit():
