@@ -253,7 +253,7 @@ def append_history_messages(
         r"[a-f0-9-]{36}", conversation_id
     ):
         return None
-    with HISTORY_LOCK:
+    with history_mutation_lock():
         path = find_history_file(conversation_id)
         if path is None or not path.exists():
             return None

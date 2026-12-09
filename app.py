@@ -155,6 +155,28 @@ def require_web_auth():
     return redirect("/pair", code=302)
 
 
+@app.before_request
+def require_json_dict_body():
+    """Reject JSON request bodies that are not objects with a 400 error.
+
+    ``request.get_json(silent=True) or {}`` accepts a JSON array as truthy, so
+    handlers that call ``body.get(...)`` later raise AttributeError and Flask
+    answers 500 HTML. Require a dict (or no body) up front so every endpoint
+    answers 400 JSON instead.
+    """
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return None
+    content_type = request.headers.get("Content-Type", "")
+    if "application/json" not in content_type:
+        return None
+    body = request.get_json(silent=True)
+    if body is not None and not isinstance(body, dict):
+        return jsonify(
+            {"error": status_message(request_language(), "invalid_json_body")}
+        ), 400
+    return None
+
+
 def asset_url(page: str, filename: str) -> str:
     """Return a cache-busting URL for a page asset.
 

@@ -179,24 +179,41 @@ def pairing_attempt_allowed(client_ip: str) -> bool:
     """Rate-limit pairing attempts per client address."""
     now = time.time()
     with AUTH_LOCK:
-        recent = [
-            stamp
-            for stamp in AUTH_PAIRING_FAILURES.get(client_ip, [])
-            if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
-        ]
-        AUTH_PAIRING_FAILURES[client_ip] = recent
+        stamps = AUTH_PAIRING_FAILURES.get(client_ip, [])
+        recent = [stamp for stamp in stamps if now - stamp < AUTH_PAIRING_FAILURE_WINDOW]
+        if recent:
+            AUTH_PAIRING_FAILURES[client_ip] = recent
+        else:
+            AUTH_PAIRING_FAILURES.pop(client_ip, None)
         return len(recent) < AUTH_PAIRING_MAX_FAILURES
 
 
 def record_pairing_failure(client_ip: str) -> None:
     """Remember a failed pairing attempt for rate limiting."""
     with AUTH_LOCK:
+        now = time.time()
+        # Age out old entries for every known IP so the dict cannot grow
+        # without limit from spoofed or rotated addresses.
+        for ip in list(AUTH_PAIRING_FAILURES.keys()):
+            stamps = [
+                stamp
+                for stamp in AUTH_PAIRING_FAILURES[ip]
+                if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
+            ]
+            if stamps:
+                AUTH_PAIRING_FAILURES[ip] = stamps
+            else:
+                AUTH_PAIRING_FAILURES.pop(ip, None)
+        # Cap the dict size: evict the IP with the oldest failure when full.
+        if len(AUTH_PAIRING_FAILURES) >= 500:
+            oldest_ip = min(
+                AUTH_PAIRING_FAILURES,
+                key=lambda ip: (
+                    min(AUTH_PAIRING_FAILURES[ip]) if AUTH_PAIRING_FAILURES[ip] else now
+                ),
+            )
+            AUTH_PAIRING_FAILURES.pop(oldest_ip, None)
         AUTH_PAIRING_FAILURES.setdefault(client_ip, []).append(time.time())
-        if len(AUTH_PAIRING_FAILURES) > 500:
-            for stale_ip in [
-                ip for ip, stamps in AUTH_PAIRING_FAILURES.items() if not stamps
-            ]:
-                AUTH_PAIRING_FAILURES.pop(stale_ip, None)
 
 
 def create_auth_session(
