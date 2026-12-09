@@ -30,7 +30,7 @@ from core.history import (
     save_history,
 )
 from core.log import log_event
-from core.prompts import agent_profile_prompt
+from core.prompts import agent_profile_prompt, service_keys_prompt
 from core.providers import call_provider, clean_messages
 from core.schedule_store import cron_matches, load_schedules, update_schedule
 from core.settings import load_settings
@@ -257,6 +257,7 @@ def execute_schedule(job: dict[str, Any]) -> None:
                 settings.get("system_prompt", ""),
                 agent_profile_prompt(settings),
                 skills_prompt(settings),
+                service_keys_prompt(settings),
                 JOB_RUN_GUIDANCE,
                 schedule_time_note(datetime.now().astimezone()),
                 TOOL_INSTRUCTIONS,

@@ -142,7 +142,7 @@ Skill ที่เรียกผ่านคำสั่ง `/` มีผลเ
 
 หน้า Settings แบ่งเป็นการ์ดต่าง ๆ:
 
-- **การเชื่อมต่อ** — provider, API key, Base URL, รายการ model, ทดสอบการเชื่อมต่อ, Custom API key ที่ Skill หรือ Scheduler เรียกใช้ได้ และการ์ด Gemini
+- **การเชื่อมต่อ** — provider, API key, Base URL, รายการ model, ทดสอบการเชื่อมต่อ, Custom API key ที่ Agent เรียกใช้ผ่านชื่อใน `run_command` ได้ (prompt มีเพียงชื่อคีย์ และค่าคีย์ที่รู้จักถูกปิดบังในผลลัพธ์ของเครื่องมือ) และการ์ด Gemini
 - **Gemini** — รายงาน capabilities ของ key ที่เก็บไว้ (multimodal, Live, Decisions, agents), ตัวรัน Decisions, ตัวรัน managed agent และปุ่มเริ่ม Live API ที่สร้าง token อายุสั้นให้เบราว์เซอร์
 - **Agent** — ชื่อและบทบาทของ agent, system prompt, คำสั่งทบทวนความจำ, Skill ที่ใช้กับการสนทนาทุกครั้ง, เวลาจำกัดของคำสั่ง และนโยบายอนุมัติรายเครื่องมือ ส่วนโหมดงานเลือกได้จากตัวสลับตอนเปิดแชทใหม่ และมีรายการบทสนทนาของตัวเองแยกจากโหมดแชท
 - **การตอบ** — ภาษาคำตอบ (`auto`, ไทย, อังกฤษ), สไตล์คำตอบ, Markdown, คำถามเพื่อความชัดเจน, temperature, top-p, max tokens, streaming, ระดับการคิด และ fallback model

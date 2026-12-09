@@ -162,6 +162,25 @@ def test_the_time_note_carries_the_machine_offset():
     assert "never guess" in note
 
 
+def test_a_job_is_told_the_names_of_the_saved_service_keys(run, monkeypatch):
+    monkeypatch.setattr(
+        scheduler,
+        "load_settings",
+        lambda: {
+            "provider": "gemini",
+            "model": "test",
+            "custom_api_keys": {"WEATHER_API_KEY": "weather-secret"},
+        },
+    )
+    run["answers"] = ["รายงาน"]
+
+    scheduler.execute_schedule(dict(JOB))
+
+    system_prompt = run["provider_messages"][0][0]["content"]
+    assert "$WEATHER_API_KEY" in system_prompt
+    assert "weather-secret" not in system_prompt
+
+
 def test_the_system_prompt_tells_the_model_the_machine_time(run):
     run["answers"] = ["รายงาน"]
 

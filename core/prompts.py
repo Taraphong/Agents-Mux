@@ -11,8 +11,10 @@ from core import memory
 from core.config import (
     CHAT_MODE_INSTRUCTIONS,
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
+    SCHEDULE_TOOL_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
+from core.settings import stored_custom_api_keys
 from core.skills import skills_prompt
 
 
@@ -70,12 +72,40 @@ def agent_profile_prompt(settings: dict[str, Any]) -> str:
     )
 
 
+def service_keys_prompt(settings: dict[str, Any]) -> str:
+    """Name the extra API keys the command environment exports, never values.
+
+    The keys are injected into the shell environment by
+    ``command_environment()``; without this block the model has to guess the
+    names and asks the user for a key it could already use. With machine access
+    off ``run_command`` runs the pwd/ls/git allowlist without a shell and
+    without the extra environment, so the keys are unusable and stay unnamed.
+    """
+    if not bool(settings.get("machine_access", True)):
+        return ""
+    # Imported here: core.tools pulls in the provider layer, while this module
+    # is imported by the routes and the scheduler early.
+    from core.tools import command_custom_key_names
+
+    names = command_custom_key_names(stored_custom_api_keys(settings))
+    if not names:
+        return ""
+    listed = ", ".join(f"${name}" for name in names)
+    return (
+        "API keys saved in Settings are already available to run_command as "
+        f"environment variables: {listed}. Reference one by name inside a "
+        "command instead of asking for the value, and never print or copy it: "
+        "the tool output redacts it."
+    )
+
+
 def build_system_prompt(
     settings: dict[str, Any],
     messages: list[dict[str, Any]],
     *,
     tools_enabled: bool = True,
     temporary: bool = False,
+    commands_enabled: bool = True,
 ) -> str:
     """Assemble the system prompt with the memory block before tool rules.
 
@@ -84,10 +114,14 @@ def build_system_prompt(
     Plain chat runs with ``tools_enabled=False``: the tool rules are replaced by
     the chat-mode rules, so the model neither calls a tool the turn would ignore
     nor pretends to have done work it cannot do there. A temporary chat hides the
-    handoff button, so it gets rules that never point at one.
+    handoff button, so it gets rules that never point at one. ``commands_enabled``
+    is false for the Discord bot, whose turn refuses every tool call except the
+    schedule ones: it gets schedule-only rules and no command key names.
     """
     if tools_enabled:
-        mode_rules = TOOL_INSTRUCTIONS
+        mode_rules = (
+            TOOL_INSTRUCTIONS if commands_enabled else SCHEDULE_TOOL_INSTRUCTIONS
+        )
     elif temporary:
         mode_rules = CHAT_MODE_TEMPORARY_INSTRUCTIONS
     else:
@@ -97,6 +131,7 @@ def build_system_prompt(
         agent_profile_prompt(settings),
         memory_context_block(messages, settings),
         skills_prompt(settings),
+        service_keys_prompt(settings) if tools_enabled and commands_enabled else "",
         mode_rules,
     )
     return "\n\n".join(part for part in parts if part)

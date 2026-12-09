@@ -371,7 +371,7 @@ def start_discord_bot() -> None:
         try:
             settings_for_chat = load_settings()
             settings_for_chat["system_prompt"] = build_system_prompt(
-                settings_for_chat, messages
+                settings_for_chat, messages, commands_enabled=False
             )
             messages = clean_messages(messages, settings_for_chat)
             fallback_used = ""

@@ -159,6 +159,17 @@ create_skill takes name, description (what the skill does and the trigger condit
 When the user explicitly asks to create or change a scheduled job/Cron, use create_schedule or update_schedule; create_schedule takes the arguments name, schedule (5-field Cron), prompt, model (optional), enabled (optional) and discord_channel_id (optional, a Discord Channel ID), while update_schedule takes job_id and the fields to change, using the server timezone. Job ids are UUIDs: call list_schedules first to read the real id (with the current prompt, schedule, model, discord_channel_id and enabled flag) instead of guessing one.
 To change your own settings (name, role, system prompt, response style, language, provider, model, temperature, top_p, max_tokens, thinking level, fallbacks, memory options, skills), call get_settings to read the current values, then update_settings with only the keys you want to change: <tool_call>{"name":"update_settings","arguments":{"settings":{"agent_name":"Nova","response_style":"Direct and technical"}}}</tool_call>. Such a change pauses for the user's approval first, and one approval covers one request. You may not change the stored secrets (API keys, Discord token), the Base URLs (base_url, and memory.base_url), the Discord switches and allowlists (discord_enabled, discord_allowed_users, discord_allowed_channels) or the permission switches (machine_access, command_mode): say so and let the user change those on the Settings page.
 """.strip()
+# The Discord bot refuses every tool call except create_schedule and
+# update_schedule, so its prompt must never offer the command, file, skill or
+# settings tools: a model told about run_command here calls it and is ignored.
+SCHEDULE_TOOL_INSTRUCTIONS = """
+This conversation runs through Discord, so you can talk and create or update scheduled jobs; no command, file, skill or settings tool is available here.
+Call format: <tool_call>{"name":"create_schedule","arguments":{"name":"Daily weather","schedule":"0 8 * * *","prompt":"รายงานสภาพอากาศวันนี้"}}</tool_call>
+The schedule is a 5-field Cron expression in the server timezone. update_schedule takes job_id plus only the fields to change; ask for the id when the user has not given it.
+Every call is one JSON object with a "name" and an "arguments" object, and the block must end with </tool_call>. A bare {"command":"..."} is not a tool call.
+Only a Discord administrator can create or change a job: if the runtime refuses the call, say an administrator must do it. Never say a job is created or changed until a tool result confirms it.
+""".strip()
+
 # Both chat modes run without tools, so neither may report work as done: a
 # past-tense sentence reads as a finished job the model never did. One shared
 # block holds the rules both modes need, phrased as the answer shape wanted
