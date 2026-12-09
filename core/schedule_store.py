@@ -5,8 +5,10 @@ pure so the scheduler loop can ask them about any local time.
 """
 
 import json
+import os
 import re
 import threading
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -47,10 +49,30 @@ def load_schedules() -> list[dict[str, Any]]:
 
 
 def save_schedules(jobs: list[dict[str, Any]]) -> None:
-    """Write the scheduled jobs list to disk as formatted JSON."""
-    SCHEDULE_FILE.write_text(
-        json.dumps(jobs, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    """Write the scheduled jobs list to disk atomically.
+
+    Writes to a temp file in the same directory, then os.replace()s it into
+    place so a crash or power cut mid-write cannot leave broken JSON. Every
+    other store in this project uses this atomic pattern; this one did not.
+    """
+    payload = json.dumps(jobs, ensure_ascii=False, indent=2)
+    temp_path = SCHEDULE_FILE.with_name(f".{SCHEDULE_FILE.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temp_path.write_text(payload, encoding="utf-8")
+        os.replace(temp_path, SCHEDULE_FILE)
+        try:
+            dir_fd = os.open(os.path.dirname(str(SCHEDULE_FILE)) or ".", os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            # Directory fsync is not supported on every platform; the replace
+            # itself still guarantees atomicity for readers.
+            pass
+    finally:
+        if temp_path.exists():
+            temp_path.unlink(missing_ok=True)
 
 
 def cron_values(

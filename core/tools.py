@@ -337,28 +337,43 @@ def protected_write_target(path: Path) -> bool:
     The settings, auth, history and certificate locations can be moved with
     environment variables, so the configured paths are compared as well: a
     write to a custom settings file must stay blocked like the default one.
+    The final path is fully canonicalized with realpath so a symlink that
+    points at a protected file is caught, and existing files are compared by
+    inode so a hard link to a protected file is also caught.
     """
     parts = [part for part in path.parts if part not in {"/", "", "."}]
     if any(part in PROTECTED_NAMES for part in parts):
         return True
     if any(part in PROTECTED_PARTS for part in parts):
         return True
-    # Canonicalize in a non-strict way for untrusted paths: resolve the parent
-    # through realpath, then collapse traversal in the final path text.
     try:
         expanded = os.path.expanduser(str(path))
-        parent_text, name = os.path.split(expanded)
-        resolved_parent = os.path.realpath(parent_text or os.curdir)
-        resolved = Path(os.path.normpath(os.path.join(resolved_parent, name)))
+        resolved = os.path.realpath(expanded)
     except OSError:
         return False
-    resolved_parts = [part for part in resolved.parts if part not in {"/", "", "."}]
+    resolved_path = Path(resolved)
+    resolved_parts = [
+        part for part in resolved_path.parts if part not in {"/", "", "."}
+    ]
     if any(
         part in PROTECTED_NAMES or part in PROTECTED_PARTS for part in resolved_parts
     ):
         return True
     for target in configured_secret_targets():
-        if resolved == target or target in resolved.parents:
+        if resolved_path == target or target in resolved_path.parents:
+            return True
+    # Hard links share an inode with their target even though path text
+    # differs. Only compare when the file already exists.
+    try:
+        src_stat = os.stat(expanded)
+    except OSError:
+        return False
+    for target in configured_secret_targets():
+        try:
+            tgt_stat = os.stat(target)
+        except OSError:
+            continue
+        if src_stat.st_ino == tgt_stat.st_ino and src_stat.st_dev == tgt_stat.st_dev:
             return True
     return False
 
@@ -683,6 +698,10 @@ def _handle_read_file(arguments: dict[str, Any], approved: bool) -> dict[str, An
         path = Path(file_text)
     if not path.is_file():
         raise ValueError("This path is not a file")
+    if machine_access and protected_write_target(path):
+        raise PermissionError(
+            "Reading files that hold secrets, certificates or history is not allowed"
+        )
     if path.stat().st_size > TOOL_MAX_READ_BYTES:
         raise ValueError("The file is larger than the allowed read size")
     if machine_access:
@@ -1281,13 +1300,16 @@ def run_local_tool(
         effective_approval_required = False
     if effective_approval_required and not approved:
         raise PermissionError(f"{name} needs approval first")
+    # When approval is not required (policy "never" or tool not marked), the
+    # handler must see approved=True even if the caller passed approved=False.
+    handler_approved = approved or not effective_approval_required
     # Only run_command has a killable deadline (its own process group); every
     # other tool runs directly so no worker thread is left behind after a
     # timeout, and no tool can still write after the turn moved on.
     timeout = tool_timeout_seconds(name, settings) if name == "run_command" else None
     token = TOOL_DEADLINE.set(time.monotonic() + timeout if timeout else None)
     try:
-        result = spec.handler(arguments, approved)
+        result = spec.handler(arguments, handler_approved)
     except Exception as exc:
         log_event("tool.failed", f"Tool {name} failed", tool=name, error=str(exc)[:300])
         raise
