@@ -206,15 +206,21 @@ def record_pairing_failure(client_ip: str) -> None:
                 AUTH_PAIRING_FAILURES[ip] = stamps
             else:
                 AUTH_PAIRING_FAILURES.pop(ip, None)
-        # Cap the dict size: evict the IP with the oldest failure when full.
-        if len(AUTH_PAIRING_FAILURES) >= 500:
-            oldest_ip = min(
-                AUTH_PAIRING_FAILURES,
-                key=lambda ip: (
-                    min(AUTH_PAIRING_FAILURES[ip]) if AUTH_PAIRING_FAILURES[ip] else now
-                ),
-            )
-            AUTH_PAIRING_FAILURES.pop(oldest_ip, None)
+        # Cap the dict size: when full and client_ip is not already tracked,
+        # evict an entry other than client_ip so the attacker cannot reset
+        # their own counter by filling the dict.
+        if client_ip not in AUTH_PAIRING_FAILURES and len(AUTH_PAIRING_FAILURES) >= 500:
+            candidates = [ip for ip in AUTH_PAIRING_FAILURES if ip != client_ip]
+            if candidates:
+                oldest_ip = min(
+                    candidates,
+                    key=lambda ip: (
+                        min(AUTH_PAIRING_FAILURES[ip])
+                        if AUTH_PAIRING_FAILURES[ip]
+                        else now
+                    ),
+                )
+                AUTH_PAIRING_FAILURES.pop(oldest_ip, None)
         AUTH_PAIRING_FAILURES.setdefault(client_ip, []).append(time.time())
 
 
