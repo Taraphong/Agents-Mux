@@ -4,7 +4,6 @@ Records are one JSON file per conversation under the history folder, written
 atomically under a per-process lock and a cross-process file lock.
 """
 
-import fcntl
 import json
 import os
 import re
@@ -16,10 +15,20 @@ from pathlib import Path
 from typing import Any
 
 from core.config import HISTORY_LOCK_FILE, HISTORY_ROOT, HISTORY_ROOT_TEXT
+from core.filelock import FileLock
 from core.log import LOGGER, log_event
 from core.paths import normalized_path_under
 
 HISTORY_LOCK = threading.Lock()
+_HISTORY_FILE_LOCK: FileLock | None = None
+
+
+def _get_history_file_lock() -> FileLock:
+    """Get or create the cross-process history file lock."""
+    global _HISTORY_FILE_LOCK
+    if _HISTORY_FILE_LOCK is None:
+        _HISTORY_FILE_LOCK = FileLock(HISTORY_LOCK_FILE)
+    return _HISTORY_FILE_LOCK
 
 
 def find_history_file(conversation_id: str) -> Path | None:
@@ -63,23 +72,12 @@ def history_mutation_lock():
     """
     with HISTORY_LOCK:
         HISTORY_ROOT.mkdir(parents=True, exist_ok=True)
+        lock = _get_history_file_lock()
         try:
-            handle = open(HISTORY_LOCK_FILE, "a+", encoding="utf-8")
-        except OSError as exc:
-            # Without the cross-process lock a mutation could race another
-            # writer, so fail the request instead of proceeding unlocked.
-            log_event(
-                "history.error", "Could not open the history lock file", error=str(exc)
-            )
-            raise
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            lock.acquire()
             yield
         finally:
-            try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            finally:
-                handle.close()
+            lock.release()
 
 
 def history_generation(record: dict[str, Any]) -> str | None:

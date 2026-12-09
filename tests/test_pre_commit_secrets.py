@@ -1,7 +1,8 @@
 import os
 import subprocess
+import sys
+import pytest
 from pathlib import Path
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 HOOK = PROJECT_ROOT / "scripts" / "pre_commit_secrets.sh"
@@ -9,6 +10,8 @@ HOOK = PROJECT_ROOT / "scripts" / "pre_commit_secrets.sh"
 # outer repository's index lock. A temporary repository must use its own, or it
 # stages and diffs files in the repository this test is running from.
 GIT_REPO_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX")
+
+ON_WINDOWS = sys.platform == "win32"
 
 
 def clean_git_env() -> dict[str, str]:
@@ -18,6 +21,7 @@ def clean_git_env() -> dict[str, str]:
     }
 
 
+@pytest.mark.skipif(ON_WINDOWS, reason="pre-commit hook requires bash")
 def test_pre_commit_hook_blocks_quoted_unicode_env_filename(tmp_path):
     env = clean_git_env()
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, env=env)
@@ -33,6 +37,7 @@ def test_pre_commit_hook_blocks_quoted_unicode_env_filename(tmp_path):
     assert "secret or runtime data paths" in result.stderr
 
 
+@pytest.mark.skipif(ON_WINDOWS, reason="pre-commit hook requires bash")
 def test_pre_commit_hook_allows_regular_project_file(tmp_path):
     env = clean_git_env()
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, env=env)
@@ -47,6 +52,7 @@ def test_pre_commit_hook_allows_regular_project_file(tmp_path):
     assert result.returncode == 0
 
 
+@pytest.mark.skipif(ON_WINDOWS, reason="pre-commit hook requires bash")
 def test_pre_commit_hook_allows_env_example_template(tmp_path):
     env = clean_git_env()
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, env=env)

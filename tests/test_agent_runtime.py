@@ -7,12 +7,17 @@ saved history is never rewritten. A turn can also be cancelled between tool
 calls, and every tool call runs under a deadline.
 """
 
+import sys
 import threading
 import time
 from pathlib import Path
 
+import pytest
+
 from core.providers import ProviderReply
 from core.tools import tool_timeout_seconds
+
+ON_WINDOWS = sys.platform == "win32"
 
 
 def chat_settings() -> dict:
@@ -294,6 +299,7 @@ def test_per_tool_timeout_overrides_the_default():
     )
 
 
+@pytest.mark.skipif(ON_WINDOWS, reason="Uses Unix-only preexec_fn and sleep command")
 def test_the_command_deadline_kills_the_process_group(monkeypatch):
     from core.tools import TOOL_DEADLINE, run_shell_process
 
@@ -310,6 +316,7 @@ def test_the_command_deadline_kills_the_process_group(monkeypatch):
     assert time.monotonic() - started < 4
 
 
+@pytest.mark.skipif(ON_WINDOWS, reason="Uses Unix-only preexec_fn and sleep command")
 def test_a_cancelled_command_is_killed_before_its_deadline(monkeypatch):
     import core.tools as tools
 

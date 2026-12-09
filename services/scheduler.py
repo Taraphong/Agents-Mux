@@ -5,7 +5,6 @@ seconds and runs each one in its own thread. Results go to the history store and
 when configured, to Discord. This module never imports app.
 """
 
-import fcntl
 import json
 import re
 import subprocess
@@ -24,6 +23,7 @@ from core.config import (
     TOOL_INSTRUCTIONS,
     is_approval_placeholder,
 )
+from core.filelock import FileLock
 from core.history import (
     find_schedule_conversation_id,
     load_history_record,
@@ -48,7 +48,7 @@ SCHEDULE_RUNNING: set[str] = set()
 SCHEDULE_RUNNING_LOCK = threading.Lock()
 _SCHEDULER_STARTED = False
 _SCHEDULER_START_LOCK = threading.Lock()
-_SCHEDULER_LOCK_HANDLE: Any = None
+_SCHEDULER_LOCK: FileLock | None = None
 
 TOOL_RESULT_CONTINUATION = (
     "Tool results:\n{output}\n\n"
@@ -466,25 +466,21 @@ def schedule_loop() -> None:
 
 def start_scheduler() -> None:
     """Start the cron loop once per process, and only in one process at a time."""
-    global _SCHEDULER_STARTED, _SCHEDULER_LOCK_HANDLE
+    global _SCHEDULER_STARTED, _SCHEDULER_LOCK
     with _SCHEDULER_START_LOCK:
         if _SCHEDULER_STARTED:
             return
         try:
-            handle = open(SCHEDULE_LOCK_FILE, "a+", encoding="utf-8")
-        except OSError as exc:
+            lock = FileLock(SCHEDULE_LOCK_FILE)
+            lock.acquire(blocking=False)
+        except (OSError, BlockingIOError) as exc:
             log_event(
                 "schedule.error",
-                "Could not open the scheduler lock file",
+                "Could not acquire the scheduler lock",
                 error=str(exc),
             )
             return
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            handle.close()
-            return
-        _SCHEDULER_LOCK_HANDLE = handle
+        _SCHEDULER_LOCK = lock
         _SCHEDULER_STARTED = True
     threading.Thread(
         target=schedule_loop, name="scheduled-ai-jobs", daemon=True

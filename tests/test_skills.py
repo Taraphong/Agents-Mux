@@ -7,9 +7,12 @@ point the two module-level constants at a temporary folder.
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
+
+ON_WINDOWS = sys.platform == "win32"
 
 
 @pytest.fixture()
@@ -80,7 +83,8 @@ def test_save_skill_keeps_resources_in_the_folder_and_marks_scripts(skills):
     )
     directory = skills_root(skills) / "demo"
     script = directory / "scripts" / "run.sh"
-    assert stat.S_IMODE(script.stat().st_mode) == 0o755
+    if not ON_WINDOWS:
+        assert stat.S_IMODE(script.stat().st_mode) == 0o755
     assert (directory / "references" / "notes.md").is_file()
     assert saved["files"] == ["scripts/run.sh", "references/notes.md"]
     assert saved["description"] == "Use when a demo is needed"
