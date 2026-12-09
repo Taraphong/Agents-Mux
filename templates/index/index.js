@@ -395,9 +395,46 @@ async function performChatHandoff() {
   // instead of leaving the user in an empty work-mode composer.
   await sendChatMessage(t("chat.handoffContinue"));
 }
+// The offer prompt follows the conversation, not the interface language: a Thai
+// chat in an English interface still expects a Thai answer.
+function conversationLanguage() {
+  const lastUser = [...messages].reverse().find(
+    (message) =>
+      message.role === "user" &&
+      !message.tool_result &&
+      !message.question_answer &&
+      typeof message.content === "string" &&
+      message.content.trim(),
+  );
+  return /[\u0E00-\u0E7F]/.test(lastUser?.content || "") ? "th" : "en";
+}
+function workOfferContinueText() {
+  const language = conversationLanguage();
+  return (
+    I18N[language]?.["chat.workOfferContinue"] || t("chat.workOfferContinue")
+  );
+}
+// Declining or ignoring the offer keeps the chat: the AI continues the topic in
+// chat mode instead of leaving the conversation silent.
+function continueChatAfterWorkOffer() {
+  const input = $("input");
+  // A message the user already started typing is theirs to send: do not
+  // replace it with an automatic turn.
+  if (chatBusy || input.value.trim()) {
+    input.focus();
+    return;
+  }
+  void (async () => {
+    if (conversationId && pendingHistoryAppends.has(conversationId)) {
+      await flushPendingAppends(conversationId);
+    }
+    await sendChatMessage(workOfferContinueText());
+  })();
+}
 // The page asks whether to carry the chat into work mode, under the answer
-// that suggested it. No answer within the window leaves the chat as it is.
-// The lifecycle lives in work-offer.js; this only draws it and wires the page.
+// that suggested it. No answer within the window continues the chat in chat
+// mode. The lifecycle lives in work-offer.js; this only draws it and wires the
+// page.
 function renderWorkOfferCard(meta) {
   const available = Number(meta.work_offer_until || 0) - Date.now();
   // A re-render must not bring the question back after its answer or timeout.
@@ -438,21 +475,15 @@ function renderWorkOfferCard(meta) {
     },
     onDecline: () => {
       close();
-      // Declining keeps the chat, so the answer continues the topic in chat
-      // mode instead of leaving the conversation silent after the offer.
-      if (chatBusy) {
-        $("input").focus();
-        return;
-      }
-      void (async () => {
-        if (conversationId && pendingHistoryAppends.has(conversationId)) {
-          await flushPendingAppends(conversationId);
-        }
-        await sendChatMessage(t("chat.workOfferContinue"));
-      })();
+      continueChatAfterWorkOffer();
     },
-    // The question simply disappears; the chat stays open for a new turn.
-    onExpire: close,
+    onExpire: () => {
+      // A re-render or a conversation switch removes the card; its timer must
+      // not continue the new conversation.
+      const stillHere = card.isConnected;
+      close();
+      if (stillHere) continueChatAfterWorkOffer();
+    },
     onTick: (seconds) => {
       note.textContent = t("chat.workOfferTimeout", { seconds });
     },
