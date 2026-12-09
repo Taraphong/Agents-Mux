@@ -52,6 +52,22 @@ DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
 
 
+async def deny_discord_interaction(interaction: Any, autocomplete_type: Any) -> None:
+    """Answer an interaction outside the allowlist with the correct response type.
+
+    Discord rejects a normal message as the answer to an autocomplete
+    interaction: that answer must be an autocomplete result, even when it has
+    no choices. Sending the message anyway caused HTTP 400 code 50035.
+    """
+    if getattr(interaction, "type", None) == autocomplete_type:
+        await interaction.response.autocomplete([])
+        return
+    await interaction.response.send_message(
+        "This bot is limited to specific users or channels.",
+        ephemeral=True,
+    )
+
+
 def send_discord_schedule_result(job: dict[str, Any], answer: str) -> None:
     """Send a scheduled job result to its configured Discord channel."""
     channel_id = str(job.get("discord_channel_id") or "").strip()
@@ -219,9 +235,8 @@ def start_discord_bot() -> None:
                 getattr(getattr(interaction, "user", None), "id", ""),
             ):
                 return True
-            await interaction.response.send_message(
-                "This bot is limited to specific users or channels.",
-                ephemeral=True,
+            await deny_discord_interaction(
+                interaction, discord.InteractionType.autocomplete
             )
             return False
 

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { installLanguageAwareFetch } from "../../templates/index/api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
-import { createHistoryTitleActions, historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
@@ -61,6 +61,19 @@ test("a chat handoff becomes an agent record with a durable copy of the context"
   messages.push({ role: "user", content: "later turn" });
   assert.equal(payload.messages.length, 2);
   assert.deepEqual(workHandoffPayload(), { kind: "agent", title: null, messages: [] });
+});
+
+test("old page-written continuation prompts stay hidden", () => {
+  assert.equal(
+    isAutomaticUserPrompt(I18N.en["chat.handoffContinue"], I18N),
+    true,
+  );
+  assert.equal(
+    isAutomaticUserPrompt(I18N.th["chat.workOfferContinue"], I18N),
+    true,
+  );
+  assert.equal(isAutomaticUserPrompt("Please write a test.", I18N), false);
+  assert.equal(isAutomaticUserPrompt("", I18N), false);
 });
 
 test("history title actions keep user changes and fall back to the prompt", async () => {

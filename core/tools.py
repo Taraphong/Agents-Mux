@@ -44,6 +44,7 @@ from core.config import (
 from core.log import log_event
 from core.memory import DATABASE_FILE, DREAMS_FILE, MEMORY_DIR, MEMORY_FILE
 from core.paths import normalized_path_under
+from core.provider_catalog import PROVIDERS
 from core.redaction import (
     PEM_LOOKBACK_BYTES,
     mask_unterminated_pem,
@@ -460,6 +461,12 @@ def _handle_create_schedule(
     if not job_name or not prompt:
         raise ValueError("A job name and prompt are required")
     schedule = validate_cron(arguments.get("schedule", ""))
+    provider = str(arguments.get("provider", "")).strip().lower()
+    if provider and provider not in PROVIDERS:
+        raise ValueError("Unknown provider")
+    model = str(arguments.get("model", "")).strip()[:200]
+    if provider and not model:
+        raise ValueError("A model is required when the job selects a provider")
     discord_channel_id = str(arguments.get("discord_channel_id", "")).strip()[:30]
     if discord_channel_id and not discord_channel_id.isdigit():
         raise ValueError("The Discord Channel ID must be a number")
@@ -469,7 +476,8 @@ def _handle_create_schedule(
         "name": job_name[:100],
         "schedule": schedule,
         "prompt": prompt[:10_000],
-        "model": str(arguments.get("model", "")).strip()[:200],
+        "provider": provider,
+        "model": model,
         "discord_channel_id": discord_channel_id,
         "enabled": bool(arguments.get("enabled", True)),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -501,6 +509,7 @@ def _handle_list_schedules(arguments: dict[str, Any], approved: bool) -> dict[st
             "name": job.get("name", ""),
             "schedule": job.get("schedule", ""),
             "prompt": job.get("prompt", ""),
+            "provider": job.get("provider", ""),
             "model": job.get("model", ""),
             "discord_channel_id": job.get("discord_channel_id", ""),
             "enabled": bool(job.get("enabled", True)),
@@ -581,8 +590,21 @@ def _handle_update_schedule(
             job["name"] = str(arguments["name"]).strip()[:100] or job["name"]
         if "prompt" in arguments:
             job["prompt"] = str(arguments["prompt"]).strip()[:10_000]
-        if "model" in arguments:
-            job["model"] = str(arguments["model"]).strip()[:200]
+        if "provider" in arguments or "model" in arguments:
+            provider = (
+                str(arguments.get("provider", job.get("provider", ""))).strip().lower()
+            )
+            if provider and provider not in PROVIDERS:
+                raise ValueError("Unknown provider")
+            if provider != job.get("provider") and "model" not in arguments:
+                # The old model belongs to the old provider.
+                model = ""
+            else:
+                model = str(arguments.get("model", job.get("model", ""))).strip()[:200]
+            if provider and not model:
+                raise ValueError("A model is required when the job selects a provider")
+            job["provider"] = provider
+            job["model"] = model
         if "discord_channel_id" in arguments:
             channel_id = str(arguments["discord_channel_id"]).strip()[:30]
             if channel_id and not channel_id.isdigit():
@@ -958,7 +980,14 @@ TOOL_REGISTRY.register(
                 "name": {"type": "string", "description": "ชื่องาน"},
                 "schedule": {"type": "string", "description": "ตาราง cron 5 ฟิลด์"},
                 "prompt": {"type": "string", "description": "คำสั่งที่ให้รัน"},
-                "model": {"type": "string", "description": "โมเดลที่ใช้ (ตัวเลือก)"},
+                "provider": {
+                    "type": "string",
+                    "description": "ผู้ให้บริการของงาน (ตัวเลือก)",
+                },
+                "model": {
+                    "type": "string",
+                    "description": "โมเดลที่ใช้ (บังคับเมื่อเลือก provider)",
+                },
                 "discord_channel_id": {
                     "type": "string",
                     "description": "ไอดีห้อง Discord (ตัวเลือก)",
@@ -999,7 +1028,14 @@ TOOL_REGISTRY.register(
                 },
                 "name": {"type": "string", "description": "ชื่อใหม่ (ตัวเลือก)"},
                 "prompt": {"type": "string", "description": "คำสั่งใหม่ (ตัวเลือก)"},
-                "model": {"type": "string", "description": "โมเดลใหม่ (ตัวเลือก)"},
+                "provider": {
+                    "type": "string",
+                    "description": "ผู้ให้บริการใหม่ (ตัวเลือก)",
+                },
+                "model": {
+                    "type": "string",
+                    "description": "โมเดลใหม่ (บังคับเมื่อเลือก provider)",
+                },
                 "discord_channel_id": {
                     "type": "string",
                     "description": "ไอดีห้อง Discord ใหม่ (ตัวเลือก)",
@@ -1096,14 +1132,15 @@ def tool_definitions() -> list[dict[str, Any]]:
     return TOOL_REGISTRY.definitions()
 
 
-def tool_ok(name: str, **data: Any) -> dict[str, Any]:
+def tool_ok(tool: str, **data: Any) -> dict[str, Any]:
     """Build a standardized successful tool result.
 
     Every result carries ``tool`` and ``ok`` so the model can tell at a glance
     whether the call succeeded, plus any tool-specific ``data`` fields at the
-    top level for backward compatibility.
+    top level for backward compatibility. The first parameter is named
+    ``tool`` so a tool's own ``name`` field does not collide with it.
     """
-    result: dict[str, Any] = {"tool": name, "ok": True}
+    result: dict[str, Any] = {"tool": tool, "ok": True}
     result.update(data)
     return result
 

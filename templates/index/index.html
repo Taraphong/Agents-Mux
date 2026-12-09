@@ -1664,9 +1664,11 @@
                           >ชื่อโมเดล (เว้นว่าง = ใช้ค่าเดิม)</span
                         ><input
                           id="memory_model"
+                          list="memory_model_options"
                           placeholder="เช่น qwen3:1.7b"
                           autocomplete="off"
-                        /><small
+                        /><datalist id="memory_model_options"></datalist
+                        ><small
                           class="hint"
                           data-i18n="memory.localModelHint"
                           >รันฟรีในเครื่องได้ผ่าน Ollama หรือ llama-server ที่
@@ -1678,6 +1680,7 @@
                           >โมเดลสำรองเมื่อสรุปไม่สำเร็จ</span
                         ><input
                           id="memory_fallback_model"
+                          list="memory_model_options"
                           placeholder="เช่น gemini-2.5-flash"
                           autocomplete="off"
                         /><small
@@ -2443,6 +2446,16 @@
                   data-i18n-aria-label="schedule.expressionPlaceholder"
                   required
                 />
+                <select
+                  id="schedule-provider"
+                  title="ผู้ให้บริการสำหรับงาน"
+                  data-i18n-title="schedule.providerTitle"
+                  data-i18n-aria-label="schedule.providerTitle"
+                >
+                  <option value="" data-i18n="schedule.useMainProvider">
+                    ใช้ผู้ให้บริการหลักจาก Settings
+                  </option>
+                </select>
                 <select
                   id="schedule-model"
                   title="โมเดลสำหรับงาน"

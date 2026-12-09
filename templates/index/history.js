@@ -1,3 +1,21 @@
+/**
+ * Tell whether a stored user turn was written by the page, not by the user.
+ * Older records predate the hidden marker, so the exact page texts are matched.
+ * @param {unknown} content
+ * @param {Record<string, Record<string, string>>} translations
+ * @returns {boolean}
+ */
+export function isAutomaticUserPrompt(content, translations) {
+  const text = String(content ?? "").trim();
+  if (!text) return false;
+  return Object.values(translations || {}).some((language) =>
+    ["chat.handoffContinue", "chat.workOfferContinue"].some(
+      (key) =>
+        typeof language?.[key] === "string" && language[key].trim() === text,
+    ),
+  );
+}
+
 /** @param {string|null|undefined} title */
 export function normalizeConversationTitle(title) {
   return (String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) || null);

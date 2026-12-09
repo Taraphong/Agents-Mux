@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from core.config import APPROVAL_PLACEHOLDER
+from core.providers import FALLBACK_MODELS
 from services import scheduler
 
 JOB = {
@@ -34,10 +35,12 @@ def run(monkeypatch):
         "updates": [],
         "tools": [],
         "history": [],
+        "settings": [],
     }
 
     def fake_call_provider(messages, settings):
         state["provider_messages"].append(copy.deepcopy(messages))
+        state["settings"].append(copy.deepcopy(settings))
         answer = state["answers"].pop(0) if state["answers"] else ""
         return answer, {"total_tokens": 1}
 
@@ -48,7 +51,13 @@ def run(monkeypatch):
         return {"tool": name, "returncode": 0, "stdout": "ok"}
 
     monkeypatch.setattr(
-        scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"}
+        scheduler,
+        "load_settings",
+        lambda: {
+            "provider": "gemini",
+            "model": "test",
+            "base_url": "https://gemini.example/v1",
+        },
     )
     monkeypatch.setattr(scheduler, "call_provider", fake_call_provider)
     monkeypatch.setattr(
@@ -160,6 +169,30 @@ def test_the_time_note_carries_the_machine_offset():
         "Current local time on this machine: 2026-11-25T19:26:09+07:00"
     )
     assert "never guess" in note
+
+
+def test_a_job_can_pick_its_own_provider_and_model(run):
+    run["answers"] = ["รายงาน"]
+
+    scheduler.execute_schedule(dict(JOB, provider="openai", model="gpt-4.1-mini"))
+
+    used = run["settings"][0]
+    assert used["provider"] == "openai"
+    assert used["model"] == "gpt-4.1-mini"
+    # The chat Base URL belongs to Gemini and must not receive the job's key.
+    assert "base_url" not in used
+
+
+def test_a_provider_without_a_default_model_needs_an_explicit_model(run):
+    assert "nvidia" not in FALLBACK_MODELS
+
+    scheduler.execute_schedule(dict(JOB, provider="nvidia", model=""))
+
+    # The main Gemini model must never be sent to another provider.
+    assert run["settings"] == []
+    assert run["saved"] == []
+    assert run["updates"][-1]["last_status"] == "failed"
+    assert run["updates"][-1]["last_error"] == "provider_model_required"
 
 
 def test_a_job_is_told_the_names_of_the_saved_service_keys(run, monkeypatch):
