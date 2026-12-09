@@ -1139,6 +1139,10 @@ def history_update(conversation_id: str):
                     entry = {"role": role, "content": content[:20000]}
                     if isinstance(message_id, str) and message_id.strip():
                         entry["message_id"] = message_id.strip()[:100]
+                # An automatic turn is stored but hidden from the transcript; a
+                # prompt edit must not make it visible again.
+                if item.get("hidden") is True:
+                    entry["hidden"] = True
                 sanitized_messages.append(entry)
             # Editing a prompt replaces the stored list with the sanitized one.
             record["messages"] = sanitized_messages

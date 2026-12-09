@@ -428,7 +428,9 @@ function continueChatAfterWorkOffer() {
     if (conversationId && pendingHistoryAppends.has(conversationId)) {
       await flushPendingAppends(conversationId);
     }
-    await sendChatMessage(workOfferContinueText());
+    // The automatic turn is context for the model, not a prompt the user
+    // typed, so it is sent and stored but kept out of the transcript.
+    await sendChatMessage(workOfferContinueText(), null, null, { hidden: true });
   })();
 }
 // The page asks whether to carry the chat into work mode, under the answer
@@ -1622,6 +1624,10 @@ function messageDisplayText(role, content) {
   return t("tool.approvalPlaceholder");
 }
 function addMessage(role, content, meta = null, messageIndex = null) {
+  // An automatic turn (such as the continuation after the work offer) is
+  // context for the model, not something the user typed: it is sent and
+  // stored but never drawn in the transcript.
+  if (role === "user" && meta?.hidden) return;
   // A stored stop marker draws the same divider the live cancel path shows.
   if (role === "divider") {
     $("messages").appendChild(userStopDivider());
@@ -2421,7 +2427,10 @@ function rememberPrompt(text) {
 function seedPromptHistory(recordMessages) {
   const entries = trimPromptHistory(
     (Array.isArray(recordMessages) ? recordMessages : [])
-      .filter((message) => message.role === "user" && !message.tool_result)
+      .filter(
+        (message) =>
+          message.role === "user" && !message.tool_result && !message.hidden,
+      )
       .map((message) => String(message.content ?? "").trim())
       .filter(Boolean),
   );
@@ -3534,6 +3543,7 @@ async function sendChatMessage(
   content,
   requestedSkills = null,
   historyEntry = null,
+  { hidden = false } = {},
 ) {
   const toolResult = pendingToolResult;
   pendingToolResult = null;
@@ -3599,6 +3609,7 @@ async function sendChatMessage(
     userMessage.tool_name = toolResult.name || "";
   }
   if (questionAnswer) userMessage.question_answer = true;
+  if (hidden) userMessage.hidden = true;
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
@@ -3635,7 +3646,9 @@ async function sendChatMessage(
     targetGeneration =
       savedConversation.generation || conversationGeneration || null;
     // Recorded only once the turn is saved, so a failed send is not recalled.
-    rememberPrompt(historyEntry ?? content);
+    // An automatic turn is not a prompt the user chose, so it stays out of the
+    // recall list.
+    if (!hidden) rememberPrompt(historyEntry ?? content);
     $("input").value = "";
     clearAttachment();
     resizeInput();
