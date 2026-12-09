@@ -35,7 +35,7 @@ function offerHarness(overrides = {}) {
   };
 }
 
-test("declining closes the card and never moves the conversation", () => {
+test("declining closes the card and a later accept does nothing", () => {
   const { offer, events } = offerHarness();
 
   assert.equal(offer.isOpen(), true);
@@ -43,7 +43,9 @@ test("declining closes the card and never moves the conversation", () => {
 
   assert.equal(offer.state, "declined");
   assert.equal(offer.isOpen(), false);
-  // Accepting after the answer does nothing: the card is already closed.
+  // Accepting after the answer does nothing: the card is already closed. The
+  // page itself may continue the chat in chat mode; that is index.js, not the
+  // offer lifecycle.
   offer.accept();
   assert.deepEqual(events, ["decline"]);
 });

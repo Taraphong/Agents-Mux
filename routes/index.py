@@ -23,6 +23,7 @@ from core.auth import no_store
 from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
+    declines_work,
     mentions_work_mode,
     has_next_step,
     requests_work,
@@ -1138,6 +1139,10 @@ def history_update(conversation_id: str):
                     entry = {"role": role, "content": content[:20000]}
                     if isinstance(message_id, str) and message_id.strip():
                         entry["message_id"] = message_id.strip()[:100]
+                # An automatic turn is stored but hidden from the transcript; a
+                # prompt edit must not make it visible again.
+                if item.get("hidden") is True:
+                    entry["hidden"] = True
                 sanitized_messages.append(entry)
             # Editing a prompt replaces the stored list with the sanitized one.
             record["messages"] = sanitized_messages
@@ -2941,6 +2946,9 @@ def _run_agent_turn(
             # Only a turn that asks for work must say where the work continues.
             # A plain question keeps its explanation, and so keeps no question.
             work_requested = requests_work(_latest_user_text(messages))
+            # After the user turns the offer down, the next turn is a normal
+            # chat: a repeated work-mode mention must not bring the card back.
+            work_declined = declines_work(_latest_user_text(messages))
             repaired = False
             for round_index in range(1, AGENT_MAX_ROUNDS + 1):
                 cancelled = stop_for_cancel()
@@ -3170,9 +3178,13 @@ def _run_agent_turn(
                 answer = f"{answer}\n\n{status_message(language, 'chat_reply_cut', reason=finish_reason)}"
             # The page asks whether to continue in work mode when the answer
             # points at the handoff. Only plain chat offers it: a temporary chat
-            # offers no handoff, and work mode is already there.
+            # offers no handoff, and work mode is already there. A turn that
+            # declined the offer never shows it again.
             work_offer = bool(
-                not agent_mode and not temporary and mentions_work_mode(answer)
+                not agent_mode
+                and not temporary
+                and not work_declined
+                and mentions_work_mode(answer)
             )
             duration_ms = round((time.perf_counter() - started_at) * 1000)
             log_event(

@@ -395,9 +395,48 @@ async function performChatHandoff() {
   // instead of leaving the user in an empty work-mode composer.
   await sendChatMessage(t("chat.handoffContinue"));
 }
+// The offer prompt follows the conversation, not the interface language: a Thai
+// chat in an English interface still expects a Thai answer.
+function conversationLanguage() {
+  const lastUser = [...messages].reverse().find(
+    (message) =>
+      message.role === "user" &&
+      !message.tool_result &&
+      !message.question_answer &&
+      typeof message.content === "string" &&
+      message.content.trim(),
+  );
+  return /[\u0E00-\u0E7F]/.test(lastUser?.content || "") ? "th" : "en";
+}
+function workOfferContinueText() {
+  const language = conversationLanguage();
+  return (
+    I18N[language]?.["chat.workOfferContinue"] || t("chat.workOfferContinue")
+  );
+}
+// Declining or ignoring the offer keeps the chat: the AI continues the topic in
+// chat mode instead of leaving the conversation silent.
+function continueChatAfterWorkOffer() {
+  const input = $("input");
+  // A message the user already started typing is theirs to send: do not
+  // replace it with an automatic turn.
+  if (chatBusy || input.value.trim()) {
+    input.focus();
+    return;
+  }
+  void (async () => {
+    if (conversationId && pendingHistoryAppends.has(conversationId)) {
+      await flushPendingAppends(conversationId);
+    }
+    // The automatic turn is context for the model, not a prompt the user
+    // typed, so it is sent and stored but kept out of the transcript.
+    await sendChatMessage(workOfferContinueText(), null, null, { hidden: true });
+  })();
+}
 // The page asks whether to carry the chat into work mode, under the answer
-// that suggested it. No answer within the window leaves the chat as it is.
-// The lifecycle lives in work-offer.js; this only draws it and wires the page.
+// that suggested it. No answer within the window continues the chat in chat
+// mode. The lifecycle lives in work-offer.js; this only draws it and wires the
+// page.
 function renderWorkOfferCard(meta) {
   const available = Number(meta.work_offer_until || 0) - Date.now();
   // A re-render must not bring the question back after its answer or timeout.
@@ -438,10 +477,15 @@ function renderWorkOfferCard(meta) {
     },
     onDecline: () => {
       close();
-      $("input").focus();
+      continueChatAfterWorkOffer();
     },
-    // The question simply disappears; the chat stays open for a new turn.
-    onExpire: close,
+    onExpire: () => {
+      // A re-render or a conversation switch removes the card; its timer must
+      // not continue the new conversation.
+      const stillHere = card.isConnected;
+      close();
+      if (stillHere) continueChatAfterWorkOffer();
+    },
     onTick: (seconds) => {
       note.textContent = t("chat.workOfferTimeout", { seconds });
     },
@@ -1580,6 +1624,10 @@ function messageDisplayText(role, content) {
   return t("tool.approvalPlaceholder");
 }
 function addMessage(role, content, meta = null, messageIndex = null) {
+  // An automatic turn (such as the continuation after the work offer) is
+  // context for the model, not something the user typed: it is sent and
+  // stored but never drawn in the transcript.
+  if (role === "user" && meta?.hidden) return;
   // A stored stop marker draws the same divider the live cancel path shows.
   if (role === "divider") {
     $("messages").appendChild(userStopDivider());
@@ -2379,7 +2427,10 @@ function rememberPrompt(text) {
 function seedPromptHistory(recordMessages) {
   const entries = trimPromptHistory(
     (Array.isArray(recordMessages) ? recordMessages : [])
-      .filter((message) => message.role === "user" && !message.tool_result)
+      .filter(
+        (message) =>
+          message.role === "user" && !message.tool_result && !message.hidden,
+      )
       .map((message) => String(message.content ?? "").trim())
       .filter(Boolean),
   );
@@ -3492,6 +3543,7 @@ async function sendChatMessage(
   content,
   requestedSkills = null,
   historyEntry = null,
+  { hidden = false } = {},
 ) {
   const toolResult = pendingToolResult;
   pendingToolResult = null;
@@ -3557,6 +3609,7 @@ async function sendChatMessage(
     userMessage.tool_name = toolResult.name || "";
   }
   if (questionAnswer) userMessage.question_answer = true;
+  if (hidden) userMessage.hidden = true;
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
@@ -3593,7 +3646,9 @@ async function sendChatMessage(
     targetGeneration =
       savedConversation.generation || conversationGeneration || null;
     // Recorded only once the turn is saved, so a failed send is not recalled.
-    rememberPrompt(historyEntry ?? content);
+    // An automatic turn is not a prompt the user chose, so it stays out of the
+    // recall list.
+    if (!hidden) rememberPrompt(historyEntry ?? content);
     $("input").value = "";
     clearAttachment();
     resizeInput();

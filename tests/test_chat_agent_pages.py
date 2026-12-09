@@ -111,3 +111,45 @@ def test_a_conversation_saved_without_a_kind_belongs_to_plain_chat(page_client):
 
     assert listed_titles(page_client, "chat") == ["Legacy turn"]
     assert listed_titles(page_client, "agent") == []
+
+
+def test_an_automatic_turn_stays_hidden_in_history(page_client):
+    """The continuation after the work offer is stored but never drawn."""
+    created = page_client.post(
+        "/api/history",
+        json={
+            "title": "Hidden turn",
+            "kind": "chat",
+            "messages": [
+                {"role": "user", "content": "build it"},
+                {
+                    "role": "user",
+                    "content": "continue",
+                    "message_id": "auto-turn",
+                    "hidden": True,
+                },
+                {"role": "assistant", "content": "plan"},
+            ],
+        },
+    )
+    assert created.status_code == 200
+    conversation_id = created.get_json()["id"]
+
+    stored = page_client.get(f"/api/history/{conversation_id}").get_json()
+    assert [message.get("hidden") for message in stored["messages"]] == [
+        None,
+        True,
+        None,
+    ]
+
+    # A prompt edit must not make the automatic turn visible again.
+    edited = page_client.patch(
+        f"/api/history/{conversation_id}", json={"messages": stored["messages"]}
+    )
+    assert edited.status_code == 200
+    kept = page_client.get(f"/api/history/{conversation_id}").get_json()
+    assert [message.get("hidden") for message in kept["messages"]] == [
+        None,
+        True,
+        None,
+    ]

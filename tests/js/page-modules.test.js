@@ -38,6 +38,9 @@ test("history title and payload helpers preserve only durable fields", () => {
   assert.equal(normalizeConversationTitle("  hello\n world  "), "hello world");
   assert.equal(normalizeConversationTitle(" "), null);
   assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12 }), { role: "user", attachment: { name: "x.png" } });
+  // An automatic continuation turn keeps its hidden marker so a reload does
+  // not put it back in the transcript.
+  assert.deepEqual(historyMessagePayload({ role: "user", content: "continue", hidden: true }), { role: "user", content: "continue", hidden: true });
 });
 
 test("a chat handoff becomes an agent record with a durable copy of the context", () => {
