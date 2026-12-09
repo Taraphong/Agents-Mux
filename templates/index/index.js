@@ -43,14 +43,40 @@ let activeProvider = "openai";
 // A custom OpenAI-compatible endpoint is remembered per provider so switching
 // away and back does not silently discard it.
 const customBaseUrls = {};
-// The model picked for each provider is remembered for this page session, so
+// The model picked for each provider is remembered in this browser, so
 // switching to another provider and back keeps the earlier model instead of
 // resetting to the new provider's first one.
-const selectedModels = {};
+const SELECTED_MODELS_STORAGE_KEY = "ai-control-center-selected-models";
+function loadSelectedModels() {
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(SELECTED_MODELS_STORAGE_KEY) || "{}",
+    );
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const saved = {};
+    Object.entries(raw).forEach(([provider, model]) => {
+      if (typeof model === "string" && model.trim())
+        saved[provider] = model.trim();
+    });
+    return saved;
+  } catch (error) {
+    return {};
+  }
+}
+const selectedModels = loadSelectedModels();
 function rememberSelectedModel(provider) {
   const model = currentModel();
   if (!provider || !model || model === "__custom__") return;
+  if (selectedModels[provider] === model) return;
   selectedModels[provider] = model;
+  try {
+    localStorage.setItem(
+      SELECTED_MODELS_STORAGE_KEY,
+      JSON.stringify(selectedModels),
+    );
+  } catch (error) {
+    /* Private mode can refuse storage; the page still remembers the model. */
+  }
 }
 
 // Two flat monochrome themes only: white (light) and black (dark). Every theme
@@ -174,6 +200,9 @@ let slashIndex = 0;
 let keyProviders = [];
 let hasDiscordToken = false;
 let conversationId = null;
+// The open conversation is remembered so a page reload does not throw the
+// transcript away while an agent turn is still running.
+const OPEN_CONVERSATION_STORAGE_KEY = "ai-control-center-open-conversation";
 let conversationCreatedAt = null;
 let conversationTitle = null;
 let persistedMessageCount = 0;
@@ -285,6 +314,24 @@ function setConversationTitle(title) {
   conversationTitle = normalizeConversationTitle(title);
   updatePageTitle();
 }
+function rememberOpenConversation(id) {
+  try {
+    if (id) localStorage.setItem(OPEN_CONVERSATION_STORAGE_KEY, id);
+    else localStorage.removeItem(OPEN_CONVERSATION_STORAGE_KEY);
+  } catch (error) {
+    /* The reload hint is optional; a private mode can refuse storage. */
+  }
+}
+function forgetOpenConversation() {
+  rememberOpenConversation(null);
+}
+function savedOpenConversation() {
+  try {
+    return localStorage.getItem(OPEN_CONVERSATION_STORAGE_KEY) || "";
+  } catch (error) {
+    return "";
+  }
+}
 function applyHistoryHeading() {
   const historyTitle = document.querySelector(".history-title");
   if (historyTitle) {
@@ -351,9 +398,11 @@ async function performChatHandoff() {
     await flushPendingAppends(conversationId);
   }
   const firstUser = messages.find((message) => message.role === "user");
+  // One snapshot of the open chat only: older records in the sidebar are never
+  // merged into the new work conversation.
   const carried = workHandoffPayload({
     title: conversationTitle || firstUser?.content || "",
-    messages,
+    messages: messages.slice(),
   });
   let saved;
   chatHandoffInFlight = true;
@@ -380,8 +429,11 @@ async function performChatHandoff() {
   conversationGeneration = saved.generation || null;
   persistedMessageCount = carried.messages.length;
   temporaryChat = false;
+  rememberOpenConversation(saved.id);
   contextCompaction = null;
   compactionCount = 0;
+  // Drop any context reading that still belongs to the old chat.
+  contextRequestGeneration += 1;
   emptyConversationMode = "new";
   setConversationTitle(saved.title || carried.title);
   applyPageMode("agent", { reloadHistory: false });
@@ -393,7 +445,9 @@ async function performChatHandoff() {
   // Accepting the offer promises to continue the work, not only to move the
   // transcript, so the carried request starts its agent turn right away
   // instead of leaving the user in an empty work-mode composer.
-  await sendChatMessage(t("chat.handoffContinue"));
+  // The continuation is written by the app, not typed by the user: send and
+  // store it with the hidden marker so the transcript stays clean.
+  await sendChatMessage(t("chat.handoffContinue"), null, null, { hidden: true });
 }
 // The offer prompt follows the conversation, not the interface language: a Thai
 // chat in an English interface still expects a Thai answer.
@@ -1041,6 +1095,7 @@ function openChatSurface() {
 }
 function startNewChat(mode = "new", temporary = false) {
   invalidateChatSession();
+  forgetOpenConversation();
   conversationId = null;
   conversationCreatedAt = null;
   conversationTitle = null;
@@ -6993,8 +7048,18 @@ async function loadHistoryList() {
 async function openConversation(id) {
   const loadToken = ++historyLoadToken;
   if (pendingHistoryAppends.has(id)) await flushPendingAppends(id);
-  const response = await fetch(`/api/history/${id}`);
-  if (!response.ok) return;
+  let response;
+  try {
+    response = await fetch(`/api/history/${id}`);
+  } catch (error) {
+    // Keep the current transcript; a failed reload must not empty the pane.
+    showNotice(t("history.loadFailed", { error: error.message }), true);
+    return false;
+  }
+  if (!response.ok) {
+    if (response.status === 404) forgetOpenConversation();
+    return false;
+  }
   const record = await response.json();
   if (loadToken !== historyLoadToken) return;
   invalidateChatSession();
@@ -7050,8 +7115,17 @@ async function openConversation(id) {
   renderMessages();
   refreshContextReport();
   // Re-render the list so the opened conversation is marked active.
+  rememberOpenConversation(conversationId);
   await loadHistoryList();
   openChatSurface();
+  return true;
+}
+async function restoreOpenConversation() {
+  // A reload starts with a fresh chat, so the last open record is reopened
+  // instead: an agent turn and its stored approval stay on screen.
+  const id = savedOpenConversation();
+  if (!id) return;
+  await openConversation(id);
 }
 async function updateHistory(id, body) {
   const response = await fetch(`/api/history/${id}`, {
@@ -7075,6 +7149,7 @@ async function deleteHistory(id) {
   pendingHistoryAppends.delete(id);
   if (id === conversationId) {
     invalidateChatSession();
+    forgetOpenConversation();
     conversationId = null;
     conversationCreatedAt = null;
     conversationGeneration = null;
@@ -8357,5 +8432,6 @@ new MutationObserver(updateTemporaryIndicator).observe($("messages"), {
 applyTranslations();
 loadChatMeta();
 loadHistoryList();
+restoreOpenConversation();
 loadSchedules();
 loadAuthSessions();

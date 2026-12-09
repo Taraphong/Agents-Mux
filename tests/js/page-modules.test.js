@@ -57,6 +57,9 @@ test("a chat handoff becomes an agent record with a durable copy of the context"
   ]);
   // The open chat keeps its own messages untouched.
   assert.equal(messages[0].attachment.data, "bytes");
+  // The handoff is a snapshot: later turns in the old chat cannot leak into it.
+  messages.push({ role: "user", content: "later turn" });
+  assert.equal(payload.messages.length, 2);
   assert.deepEqual(workHandoffPayload(), { kind: "agent", title: null, messages: [] });
 });
 

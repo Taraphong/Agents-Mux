@@ -938,6 +938,7 @@ TOOL_REGISTRY.register(
                 "files": {
                     "type": "object",
                     "description": "ไฟล์เพิ่มเติม เช่น {'scripts/fetch.py': '...'}",
+                    "additionalProperties": {"type": "string"},
                 },
             },
             "required": ["name", "description", "content"],

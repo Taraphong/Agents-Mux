@@ -86,6 +86,25 @@ def discord_status() -> dict[str, Any]:
     }
 
 
+def reload_discord_settings() -> None:
+    """Refresh the values a running bot reads after the page saves settings.
+
+    The bot loads settings for every turn, so a provider or model change already
+    reaches the next message. This also drops the cached model and readiness
+    lists so autocomplete and /status answer from the new target at once.
+    """
+    settings = load_settings()
+    provider = normalize_provider(settings.get("provider"))
+    STATUS_CACHE.clear()
+    schedule_model_list_refresh(provider, settings)
+    log_event(
+        "discord.settings",
+        "Reloaded the Discord provider and model",
+        provider=provider,
+        model=str(settings.get("model") or ""),
+    )
+
+
 def split_discord_message(text: str, limit: int = 2000) -> list[str]:
     """Split a long reply into Discord-sized message chunks."""
     text = str(text or "")
@@ -281,6 +300,11 @@ def start_discord_bot() -> None:
             """Reply to mentions, prefixed messages, and DMs through the agent."""
             if message.author == self.user or getattr(message.author, "bot", False):
                 return
+            # Read the prefix per message: the page can change it without a
+            # restart, like the provider and model.
+            prefix = (
+                str(load_settings().get("discord_prefix") or "!ai").strip() or "!ai"
+            )
             if not discord_access_allowed(
                 load_settings(),
                 getattr(message.channel, "id", ""),

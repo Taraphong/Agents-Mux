@@ -187,6 +187,24 @@ def test_save_skill_keeps_the_other_frontmatter_keys(skills):
     assert saved["description"] == "Body."
 
 
+def test_save_skill_accepts_files_as_json_text(skills):
+    """A model can send the resource map as JSON text instead of an object."""
+    saved = skills.save_skill(
+        "demo",
+        "Use when a demo is needed",
+        "# Demo\n\nBody.",
+        '{"scripts/run.py": "print(1)\\n"}',
+    )
+    assert saved["files"] == ["scripts/run.py"]
+    assert (skills_root(skills) / "demo" / "scripts" / "run.py").is_file()
+
+
+def test_save_skill_rejects_files_json_that_is_not_an_object(skills):
+    with pytest.raises(ValueError):
+        skills.save_skill("demo", "A demo", "# Demo", '["not-an-object"]')
+    assert not (skills_root(skills) / "demo").exists()
+
+
 def test_a_null_description_keeps_the_submitted_frontmatter(skills):
     saved = skills.save_skill(
         "demo",
