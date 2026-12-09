@@ -56,9 +56,7 @@ def save_schedules(jobs: list[dict[str, Any]]) -> None:
     other store in this project uses this atomic pattern; this one did not.
     """
     payload = json.dumps(jobs, ensure_ascii=False, indent=2)
-    temp_path = SCHEDULE_FILE.with_name(
-        f".{SCHEDULE_FILE.name}.{uuid.uuid4().hex}.tmp"
-    )
+    temp_path = SCHEDULE_FILE.with_name(f".{SCHEDULE_FILE.name}.{uuid.uuid4().hex}.tmp")
     try:
         temp_path.write_text(payload, encoding="utf-8")
         os.replace(temp_path, SCHEDULE_FILE)

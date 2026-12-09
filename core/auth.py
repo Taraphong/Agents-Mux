@@ -180,7 +180,9 @@ def pairing_attempt_allowed(client_ip: str) -> bool:
     now = time.time()
     with AUTH_LOCK:
         stamps = AUTH_PAIRING_FAILURES.get(client_ip, [])
-        recent = [stamp for stamp in stamps if now - stamp < AUTH_PAIRING_FAILURE_WINDOW]
+        recent = [
+            stamp for stamp in stamps if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
+        ]
         if recent:
             AUTH_PAIRING_FAILURES[client_ip] = recent
         else:

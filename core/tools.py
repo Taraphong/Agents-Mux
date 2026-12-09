@@ -352,7 +352,9 @@ def protected_write_target(path: Path) -> bool:
     except OSError:
         return False
     resolved_path = Path(resolved)
-    resolved_parts = [part for part in resolved_path.parts if part not in {"/", "", "."}]
+    resolved_parts = [
+        part for part in resolved_path.parts if part not in {"/", "", "."}
+    ]
     if any(
         part in PROTECTED_NAMES or part in PROTECTED_PARTS for part in resolved_parts
     ):
