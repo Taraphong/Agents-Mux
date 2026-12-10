@@ -6,7 +6,7 @@ import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
-import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasChatHandedOff, wasOfferAnswered } from "./work-offer.js?v=1";
+import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
@@ -445,9 +445,8 @@ function chatWorkCanMove() {
 async function performChatHandoff() {
   if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
   const chatConversationId = conversationId;
-  // A second accept, from this browser or from the mark the server keeps, must
-  // not carry the same chat into work mode again.
-  if (wasChatHandedOff(localStorage, chatConversationId)) return;
+  // The chat record says it already moved, so no second copy is made. The
+  // server refuses a duplicate as well, which covers another device.
   if (conversationHandoffId) return;
   const firstUser = messages.find((message) => message.role === "user");
   // One snapshot of the open chat only: older records in the sidebar are never
@@ -473,16 +472,12 @@ async function performChatHandoff() {
       // Another device already carried this chat. The server sends the work
       // record it made, so this page can point there instead of copying again.
       const conflict = await response.json().catch(() => ({}));
-      rememberOfferAnswered(localStorage, chatConversationId, conflict.work_id);
       conversationHandoffId = conflict.work_id || "";
       showNotice(t("chat.handoffExists"), true);
       return;
     }
     if (!response.ok) throw new Error(t("chat.handoffFailed"));
     saved = await response.json();
-    // Recorded before the page switches, so a reopen cannot offer this chat
-    // again and a retry cannot create a second work record.
-    rememberOfferAnswered(localStorage, chatConversationId, saved.id);
   } catch (error) {
     // The chat did not move, so the answer did not count: clear it and let the
     // card come back instead of blocking the user from trying again.

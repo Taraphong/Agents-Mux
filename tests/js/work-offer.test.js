@@ -8,7 +8,6 @@ import {
   createWorkOffer,
   forgetOfferAnswered,
   rememberOfferAnswered,
-  wasChatHandedOff,
   wasOfferAnswered,
 } from "../../templates/index/work-offer.js";
 
@@ -109,7 +108,7 @@ test("an answered offer stays closed when the chat is opened again", () => {
   const now = 5_000_000;
 
   assert.equal(wasOfferAnswered(storage, "chat-a", now), false);
-  rememberOfferAnswered(storage, "chat-a", "", now);
+  rememberOfferAnswered(storage, "chat-a", now);
   // Opening the same chat again, even after a reload, finds the answer.
   assert.equal(wasOfferAnswered(storage, "chat-a", now + 2000), true);
   // Another conversation keeps its own question.
@@ -130,39 +129,23 @@ test("an answered offer stays closed when the chat is opened again", () => {
     },
   };
   assert.equal(wasOfferAnswered(broken, "chat-a", now), false);
-  rememberOfferAnswered(broken, "chat-a", "work-1", now);
-  assert.equal(wasChatHandedOff(broken, "chat-a", now), false);
-});
-
-test("a chat that already moved to work is not carried over twice", () => {
-  const storage = memoryStorage();
-  const now = 6_000_000;
-
-  rememberOfferAnswered(storage, "chat-a", "work-1", now);
-  assert.equal(wasChatHandedOff(storage, "chat-a", now + 1000), true);
-  assert.equal(wasChatHandedOff(storage, "chat-b", now + 1000), false);
-  // A declined or timed-out offer is answered but never moved, so it may not
-  // block a later accept.
-  rememberOfferAnswered(storage, "chat-c", "", now);
-  assert.equal(wasOfferAnswered(storage, "chat-c", now + 1000), true);
-  assert.equal(wasChatHandedOff(storage, "chat-c", now + 1000), false);
-  assert.equal(wasChatHandedOff(storage, null, now), false);
+  rememberOfferAnswered(broken, "chat-a", now);
+  assert.equal(wasOfferAnswered(broken, "chat-a", now), false);
 });
 
 test("a failed move to work mode lets the user accept again", () => {
   const storage = memoryStorage();
   const now = 7_000_000;
 
-  rememberOfferAnswered(storage, "chat-a", "", now);
+  rememberOfferAnswered(storage, "chat-a", now);
   assert.equal(wasOfferAnswered(storage, "chat-a", now), true);
   forgetOfferAnswered(storage, "chat-a", now + 1000);
   assert.equal(wasOfferAnswered(storage, "chat-a", now + 1000), false);
-  assert.equal(wasChatHandedOff(storage, "chat-a", now + 1000), false);
   // Clearing one chat leaves the others alone, and an unknown chat or a
   // storage that refuses writes never throws.
-  rememberOfferAnswered(storage, "chat-b", "work-1", now);
+  rememberOfferAnswered(storage, "chat-b", now);
   forgetOfferAnswered(storage, "chat-a", now + 2000);
-  assert.equal(wasChatHandedOff(storage, "chat-b", now + 2000), true);
+  assert.equal(wasOfferAnswered(storage, "chat-b", now + 2000), true);
   forgetOfferAnswered(storage, "chat-missing", now + 2000);
   forgetOfferAnswered(storage, null, now);
   const broken = {

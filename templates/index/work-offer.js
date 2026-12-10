@@ -4,9 +4,9 @@
 // card and supplies the callbacks.
 export const WORK_OFFER_SECONDS = 30;
 // The answer to the offer must outlive one render: the saved message carries
-// only the deadline, so opening the chat again used to ask a second time and a
-// second accept carried the same chat into work mode twice. The answer is kept
-// per chat conversation in this browser for the life of the offer.
+// only the deadline, so opening the chat again used to ask a second time. This
+// browser keeps the answer per chat conversation; the move itself is marked in
+// the chat record by the server, which stops a second copy from any device.
 export const WORK_OFFER_ANSWERED_STORAGE_KEY = "ai-control-center-answered-work-offers";
 export const WORK_OFFER_ANSWERED_TTL_MS = 5 * 60 * 1000;
 const WORK_OFFER_ANSWERED_LIMIT = 50;
@@ -15,7 +15,7 @@ const WORK_OFFER_ANSWERED_LIMIT = 50;
  * Read the stored answers, dropping entries that expired or lost their shape.
  * @param {Storage} storage
  * @param {number} [now]
- * @returns {Record<string, {work_id: string, at: number}>}
+ * @returns {Record<string, {at: number}>}
  */
 function readAnsweredOffers(storage, now = Date.now()) {
   const kept = {};
@@ -25,10 +25,7 @@ function readAnsweredOffers(storage, now = Date.now()) {
     for (const [conversationId, item] of Object.entries(raw)) {
       const at = Number(item?.at);
       if (!conversationId || !Number.isFinite(at) || now - at > WORK_OFFER_ANSWERED_TTL_MS) continue;
-      kept[conversationId] = {
-        work_id: typeof item.work_id === "string" ? item.work_id : "",
-        at,
-      };
+      kept[conversationId] = { at };
     }
   } catch (error) {
     return {};
@@ -48,20 +45,9 @@ export function wasOfferAnswered(storage, conversationId, now = Date.now()) {
 }
 
 /**
- * @param {Storage} storage
- * @param {string|null} conversationId
- * @param {number} [now]
- * @returns {boolean}
- */
-export function wasChatHandedOff(storage, conversationId, now = Date.now()) {
-  if (!conversationId) return false;
-  return Boolean(readAnsweredOffers(storage, now)[conversationId]?.work_id);
-}
-
-/**
  * Write the answers back, keeping only the newest few.
  * @param {Storage} storage
- * @param {Record<string, {work_id: string, at: number}>} kept
+ * @param {Record<string, {at: number}>} kept
  */
 function writeAnsweredOffers(storage, kept) {
   const newest = Object.keys(kept)
@@ -79,21 +65,15 @@ function writeAnsweredOffers(storage, kept) {
 }
 
 /**
- * Remember that the offer was answered, with the work record it moved to.
+ * Remember that the offer was answered, so this browser does not ask again.
  * @param {Storage} storage
  * @param {string|null} conversationId
- * @param {string} [workId]
  * @param {number} [now]
  */
-export function rememberOfferAnswered(
-  storage,
-  conversationId,
-  workId = "",
-  now = Date.now(),
-) {
+export function rememberOfferAnswered(storage, conversationId, now = Date.now()) {
   if (!conversationId) return;
   const kept = readAnsweredOffers(storage, now);
-  kept[conversationId] = { work_id: String(workId || ""), at: now };
+  kept[conversationId] = { at: now };
   writeAnsweredOffers(storage, kept);
 }
 
