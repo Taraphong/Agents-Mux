@@ -97,22 +97,3 @@ export function resumeCandidate(entries, conversationId, now = Date.now()) {
     .sort((a, b) => a.started_at - b.started_at);
   return candidates[candidates.length - 1] || null;
 }
-
-/**
- * The turn an opened conversation must attach to, if any.
- *
- * Opening a conversation from the history keeps the turn running on the server,
- * exactly like a reload does, so the page has to attach to it again. A page
- * that already owns a turn (busy) must not start a second reader.
- * @param {{entries: unknown, conversationId: string|null, busy?: boolean, now?: number}} input
- * @returns {ActiveTurn|null}
- */
-export function openTurnCandidate({
-  entries,
-  conversationId,
-  busy = false,
-  now = Date.now(),
-}) {
-  if (busy) return null;
-  return resumeCandidate(entries, conversationId, now);
-}

@@ -4,7 +4,7 @@
 import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
-import { forgetActiveTurn, normalizeActiveTurns, openTurnCandidate, rememberActiveTurn } from "./active-turn.js?v=1";
+import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
@@ -3947,11 +3947,8 @@ async function sendChatMessage(
 // starting over: the indicator stays (with the elapsed time from the original
 // send) and the answer is saved when the server finishes.
 async function resumeActiveTurn() {
-  const entry = openTurnCandidate({
-    entries: savedActiveTurns(),
-    conversationId,
-    busy: chatBusy,
-  });
+  if (chatBusy) return;
+  const entry = resumeCandidate(savedActiveTurns(), conversationId);
   if (!entry) return;
   const sessionToken = chatSessionToken;
   const targetConversationId = conversationId;

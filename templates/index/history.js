@@ -27,10 +27,9 @@ export function isAutomaticUserPrompt(content, translations) {
  * @returns {boolean}
  */
 export function isSavedAnswer(messages, answer) {
-  const list = Array.isArray(messages) ? messages : [];
+  const list = messages || [];
   const last = list[list.length - 1];
-  if (!last || last.role !== "assistant") return false;
-  return typeof answer === "string" && last.content === answer;
+  return Boolean(last) && last.role === "assistant" && last.content === answer;
 }
 
 /** @param {string|null|undefined} title */
