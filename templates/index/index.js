@@ -3819,6 +3819,19 @@ async function sendChatMessage(
       throw new Error(data.error || t("chat.error"));
     const assistantMessage = assistantMessageFrom(data);
     if (sessionToken !== chatSessionToken) {
+      // The page may have attached to this same turn again, such as when the
+      // user opened the conversation after starting a new chat. That copy
+      // already showed and saved the answer, so this request must not write it
+      // a second time.
+      const lastMessage = messages[messages.length - 1];
+      if (
+        targetConversationId &&
+        conversationId === targetConversationId &&
+        lastMessage?.role === "assistant" &&
+        lastMessage.content === data.answer
+      ) {
+        return;
+      }
       if (targetConversationId && conversationId === targetConversationId) {
         messages.push(assistantMessage);
         removeTypingIndicator();
@@ -7439,6 +7452,10 @@ async function openConversation(id) {
   rememberOpenConversation(conversationId);
   await loadHistoryList();
   openChatSurface();
+  // A turn that is still running on the server belongs to this conversation,
+  // so browsing to a new chat and back attaches to it again: the waiting
+  // animation comes back and the answer is still collected here.
+  void resumeActiveTurn();
   return true;
 }
 async function restoreOpenConversation() {
