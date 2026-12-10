@@ -851,11 +851,10 @@ def connector_put(service_id: str):
         return jsonify(
             {"error": status_message(request_language(), "connector_not_found")}
         ), 404
-    except ValueError as exc:
-        key = str(exc)
-        if key not in {"connector_token_required", "connector_token_invalid"}:
-            key = "connector_invalid"
-        return jsonify({"error": status_message(request_language(), key)}), 400
+    except ValueError:
+        return jsonify(
+            {"error": status_message(request_language(), "connector_invalid")}
+        ), 400
     return jsonify({"ok": True, "item": item})
 
 
