@@ -4,8 +4,8 @@
 import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
-import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
-import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
+import { forgetActiveTurn, normalizeActiveTurns, openTurnCandidate, rememberActiveTurn } from "./active-turn.js?v=1";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
@@ -3823,12 +3823,10 @@ async function sendChatMessage(
       // user opened the conversation after starting a new chat. That copy
       // already showed and saved the answer, so this request must not write it
       // a second time.
-      const lastMessage = messages[messages.length - 1];
       if (
         targetConversationId &&
         conversationId === targetConversationId &&
-        lastMessage?.role === "assistant" &&
-        lastMessage.content === data.answer
+        isSavedAnswer(messages, data.answer)
       ) {
         return;
       }
@@ -3949,8 +3947,11 @@ async function sendChatMessage(
 // starting over: the indicator stays (with the elapsed time from the original
 // send) and the answer is saved when the server finishes.
 async function resumeActiveTurn() {
-  if (chatBusy) return;
-  const entry = resumeCandidate(savedActiveTurns(), conversationId);
+  const entry = openTurnCandidate({
+    entries: savedActiveTurns(),
+    conversationId,
+    busy: chatBusy,
+  });
   if (!entry) return;
   const sessionToken = chatSessionToken;
   const targetConversationId = conversationId;
@@ -4021,11 +4022,7 @@ async function resumeActiveTurn() {
     // A page that already saved this answer before the reload must not show it
     // twice. Only the end of the transcript can be that answer, so an earlier
     // reply with the same text is still a new turn.
-    const lastMessage = messages[messages.length - 1];
-    const alreadySaved =
-      lastMessage?.role === "assistant" &&
-      lastMessage.content === data.answer;
-    if (alreadySaved) return;
+    if (isSavedAnswer(messages, data.answer)) return;
     if (sessionToken !== chatSessionToken) {
       await appendAssistantToHistory(
         targetConversationId,

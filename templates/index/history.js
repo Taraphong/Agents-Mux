@@ -16,6 +16,23 @@ export function isAutomaticUserPrompt(content, translations) {
   );
 }
 
+/**
+ * Tell whether the end of the transcript already holds this answer.
+ *
+ * A turn that was sent before the user browsed away can finish after the
+ * reopened page attached to the same turn and saved the answer. That late copy
+ * must not add or save the answer a second time.
+ * @param {Record<string, any>[]} messages
+ * @param {unknown} answer
+ * @returns {boolean}
+ */
+export function isSavedAnswer(messages, answer) {
+  const list = Array.isArray(messages) ? messages : [];
+  const last = list[list.length - 1];
+  if (!last || last.role !== "assistant") return false;
+  return typeof answer === "string" && last.content === answer;
+}
+
 /** @param {string|null|undefined} title */
 export function normalizeConversationTitle(title) {
   return (String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) || null);

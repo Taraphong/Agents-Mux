@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
+import { ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, openTurnCandidate, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
 import { installLanguageAwareFetch } from "../../templates/index/api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
-import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
@@ -26,6 +27,52 @@ test("a running turn is stored so a reload can attach to it", () => {
   assert.deepEqual(normalizeActiveTurns(turns, now + ACTIVE_TURN_TTL_MS + 1), []);
   // Remembering the same turn again replaces it instead of duplicating it.
   assert.equal(rememberActiveTurn(turns, { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now }, now).length, 2);
+});
+
+test("opening a conversation attaches to the turn it still has on the server", () => {
+  const now = 2_000_000;
+  const turns = rememberActiveTurn(
+    rememberActiveTurn([], { turn_id: "agent-run", conversation_id: "work-a", kind: "agent", started_at: now - 4000 }, now),
+    { turn_id: "chat-run", conversation_id: "chat-b", kind: "chat", started_at: now - 2000 },
+    now,
+  );
+  // Opening the running conversation gives the page its turn back.
+  assert.equal(openTurnCandidate({ entries: turns, conversationId: "work-a", now })?.turn_id, "agent-run");
+  // A page that already owns a turn must not start a second reader.
+  assert.equal(openTurnCandidate({ entries: turns, conversationId: "work-a", busy: true, now }), null);
+  // A conversation without a running turn, or none on screen, attaches to nothing.
+  assert.equal(openTurnCandidate({ entries: turns, conversationId: "chat-c", now }), null);
+  assert.equal(openTurnCandidate({ entries: turns, conversationId: null, now }), null);
+  assert.equal(openTurnCandidate({ entries: [], conversationId: "work-a", now }), null);
+});
+
+test("a late duplicate answer is not added to a reopened conversation", () => {
+  const saved = [
+    { role: "user", content: "summarise this" },
+    { role: "assistant", content: "A short summary." },
+  ];
+  // The reopened page already saved this answer, so the original request stops.
+  assert.equal(isSavedAnswer(saved, "A short summary."), true);
+  assert.equal(isSavedAnswer(saved, "A different answer."), false);
+  // Only a finished assistant reply can be the saved answer.
+  assert.equal(isSavedAnswer([{ role: "user", content: "A short summary." }], "A short summary."), false);
+  assert.equal(isSavedAnswer([], "A short summary."), false);
+  assert.equal(isSavedAnswer(saved, undefined), false);
+  assert.equal(isSavedAnswer(null, "A short summary."), false);
+});
+
+test("opening a conversation reattaches its running turn", async () => {
+  // openConversation() owns the DOM, so this guards the call that makes an
+  // opened conversation attach again; the decision it takes is covered above.
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const body = source.slice(
+    source.indexOf("async function openConversation("),
+    source.indexOf("async function restoreOpenConversation("),
+  );
+  assert.ok(body.includes("resumeActiveTurn()"), "openConversation must call resumeActiveTurn()");
 });
 
 test("translations switch language and interpolate values", () => {
