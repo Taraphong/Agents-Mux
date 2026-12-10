@@ -21,7 +21,7 @@ const WORK_OFFER_ANSWERED_LIMIT = 50;
  * @returns {Record<string, {at: number}>}
  */
 function readAnsweredOffers(storage, now = Date.now()) {
-  const kept = {};
+  const kept: Record<string, { at: number }> = {};
   try {
     const raw = JSON.parse(storage.getItem(WORK_OFFER_ANSWERED_STORAGE_KEY) || "{}");
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return kept;
@@ -62,7 +62,7 @@ function writeAnsweredOffers(storage, kept) {
   const newest = Object.keys(kept)
     .sort((a, b) => kept[b].at - kept[a].at)
     .slice(0, WORK_OFFER_ANSWERED_LIMIT);
-  const next = {};
+  const next: Record<string, { at: number }> = {};
   newest.forEach((id) => {
     next[id] = kept[id];
   });

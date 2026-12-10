@@ -64,8 +64,8 @@ export function workHandoffPayload({ title = null, messages = [], sourceId = nul
     kind: "agent",
     title: normalizeConversationTitle(title),
     messages: (Array.isArray(messages) ? messages : []).map(historyMessagePayload),
+    ...(typeof sourceId === "string" && sourceId ? { source_id: sourceId } : {}),
   };
-  if (typeof sourceId === "string" && sourceId) payload.source_id = sourceId;
   return payload;
 }
 
