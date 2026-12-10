@@ -239,12 +239,12 @@ def test_key_names_are_preserved_on_the_job(run, monkeypatch):
     )
     run["answers"] = ["รายงาน"]
 
-    job_with_keys = dict(JOB, key_names=["WEATHER_API_KEY", "news_api_key"])
+    job_with_keys = dict(JOB, key_names=["WEATHER_API_KEY"])
     scheduler.execute_schedule(job_with_keys)
 
     system_prompt = run["provider_messages"][0][0]["content"]
     assert "$WEATHER_API_KEY" in system_prompt
-    assert "$NEWS_API_KEY" in system_prompt
+    assert "$NEWS_API_KEY" not in system_prompt
     assert "weather-secret" not in system_prompt
     assert "news-secret" not in system_prompt
 
@@ -256,16 +256,22 @@ def test_invalid_key_names_do_not_appear_in_system_prompt(run, monkeypatch):
         lambda: {
             "provider": "gemini",
             "model": "test",
-            "custom_api_keys": {},
+            "custom_api_keys": {
+                "WEATHER_API_KEY": "weather-secret",
+                "VALID_KEY": "valid-secret",
+            },
         },
     )
     run["answers"] = ["รายงาน"]
 
-    job_with_bad_keys = dict(JOB, key_names=["123_INVALID", "Valid-Key"])
+    job_with_bad_keys = dict(JOB, key_names=["123_INVALID"])
     scheduler.execute_schedule(job_with_bad_keys)
 
     system_prompt = run["provider_messages"][0][0]["content"]
+    assert "$WEATHER_API_KEY" not in system_prompt
     assert "$VALID_KEY" not in system_prompt
+    assert "weather-secret" not in system_prompt
+    assert "valid-secret" not in system_prompt
 
 
 def test_the_system_prompt_tells_the_model_the_machine_time(run):

@@ -14,7 +14,7 @@ from core.config import (
     SCHEDULE_TOOL_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
-from core.settings import stored_custom_api_keys
+from core.settings import normalize_custom_key_name, stored_custom_api_keys
 from core.skills import skills_prompt
 
 
@@ -72,7 +72,9 @@ def agent_profile_prompt(settings: dict[str, Any]) -> str:
     )
 
 
-def service_keys_prompt(settings: dict[str, Any]) -> str:
+def service_keys_prompt(
+    settings: dict[str, Any], key_names: list[str] | None = None
+) -> str:
     """Name the extra API keys the command environment exports, never values.
 
     The keys are injected into the shell environment by
@@ -80,6 +82,9 @@ def service_keys_prompt(settings: dict[str, Any]) -> str:
     names and asks the user for a key it could already use. With machine access
     off ``run_command`` runs the pwd/ls/git allowlist without a shell and
     without the extra environment, so the keys are unusable and stay unnamed.
+    When ``key_names`` is given (a job's declared keys), only names present both
+    in Settings and in ``key_names`` are exposed, so a job can never reach a key
+    it did not declare.
     """
     if not bool(settings.get("machine_access", True)):
         return ""
@@ -87,10 +92,18 @@ def service_keys_prompt(settings: dict[str, Any]) -> str:
     # is imported by the routes and the scheduler early.
     from core.tools import command_custom_key_names
 
-    names = command_custom_key_names(stored_custom_api_keys(settings))
-    if not names:
+    all_names = command_custom_key_names(stored_custom_api_keys(settings))
+    if key_names is not None:
+        wanted: set[str] = set()
+        for name in key_names:
+            try:
+                wanted.add(normalize_custom_key_name(name))
+            except ValueError:
+                continue
+        all_names = [name for name in all_names if name in wanted]
+    if not all_names:
         return ""
-    listed = ", ".join(f"${name}" for name in names)
+    listed = ", ".join(f"${name}" for name in all_names)
     return (
         "API keys saved in Settings are already available to run_command as "
         f"environment variables: {listed}. Reference one by name inside a "

@@ -109,7 +109,6 @@ from core.settings import (
     SETTINGS_LOCK,
     get_discord_token,
     load_settings,
-    normalize_custom_key_name,
     normalize_provider,
     stored_api_keys,
     stored_custom_api_keys,
@@ -129,6 +128,7 @@ from core.tools import (
     consume_tool_approval,
     has_tool_marker,
     machine_access_enabled,
+    normalize_key_names,
     normalize_question_request,
     parse_tool_requests,
     request_tool_approval,
@@ -462,19 +462,7 @@ def schedules_create():
         return jsonify(
             {"error": status_message(request_language(), "schedule_channel_invalid")}
         ), 400
-    raw_key_names = body.get("key_names")
-    if isinstance(raw_key_names, str):
-        key_names = [item.strip() for item in raw_key_names.split(",") if item.strip()]
-    elif isinstance(raw_key_names, list):
-        key_names = [str(item).strip() for item in raw_key_names if str(item).strip()]
-    else:
-        key_names = []
-    validated_key_names: list[str] = []
-    for name in key_names:
-        try:
-            validated_key_names.append(normalize_custom_key_name(name))
-        except ValueError:
-            continue
+    key_names = normalize_key_names(body.get("key_names"))
     job = {
         "id": str(uuid.uuid4()),
         "conversation_id": str(uuid.uuid4()),
@@ -484,7 +472,7 @@ def schedules_create():
         "provider": provider,
         "model": model,
         "discord_channel_id": discord_channel_id,
-        "key_names": validated_key_names,
+        "key_names": key_names,
         "enabled": bool(body.get("enabled", True)),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "last_run_at": None,
@@ -559,24 +547,7 @@ def schedules_update(job_id: str):
                 ), 400
             job["discord_channel_id"] = discord_channel_id
         if "key_names" in body:
-            raw_key_names = body["key_names"]
-            if isinstance(raw_key_names, str):
-                key_names = [
-                    item.strip() for item in raw_key_names.split(",") if item.strip()
-                ]
-            elif isinstance(raw_key_names, list):
-                key_names = [
-                    str(item).strip() for item in raw_key_names if str(item).strip()
-                ]
-            else:
-                key_names = []
-            validated_key_names: list[str] = []
-            for name in key_names:
-                try:
-                    validated_key_names.append(normalize_custom_key_name(name))
-                except ValueError:
-                    continue
-            job["key_names"] = validated_key_names
+            job["key_names"] = normalize_key_names(body["key_names"])
         if "enabled" in body:
             job["enabled"] = bool(body["enabled"])
         save_schedules(jobs)

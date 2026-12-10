@@ -467,6 +467,23 @@ def _handle_create_skill(arguments: dict[str, Any], approved: bool) -> dict[str,
     return result
 
 
+def normalize_key_names(raw: Any) -> list[str]:
+    """Parse and validate key_names input: split strings, trim items, drop invalid."""
+    if isinstance(raw, str):
+        key_names = [item.strip() for item in raw.split(",") if item.strip()]
+    elif isinstance(raw, list):
+        key_names = [str(item).strip() for item in raw if str(item).strip()]
+    else:
+        key_names = []
+    validated_key_names: list[str] = []
+    for name in key_names:
+        try:
+            validated_key_names.append(normalize_custom_key_name(name))
+        except ValueError:
+            continue
+    return validated_key_names
+
+
 def _handle_create_schedule(
     arguments: dict[str, Any], approved: bool
 ) -> dict[str, Any]:
@@ -486,19 +503,7 @@ def _handle_create_schedule(
     discord_channel_id = str(arguments.get("discord_channel_id", "")).strip()[:30]
     if discord_channel_id and not discord_channel_id.isdigit():
         raise ValueError("The Discord Channel ID must be a number")
-    raw_key_names = arguments.get("key_names")
-    if isinstance(raw_key_names, str):
-        key_names = [item.strip() for item in raw_key_names.split(",") if item.strip()]
-    elif isinstance(raw_key_names, list):
-        key_names = [str(item).strip() for item in raw_key_names if str(item).strip()]
-    else:
-        key_names = []
-    validated_key_names: list[str] = []
-    for name in key_names:
-        try:
-            validated_key_names.append(normalize_custom_key_name(name))
-        except ValueError:
-            continue
+    key_names = normalize_key_names(arguments.get("key_names"))
     job = {
         "id": str(uuid.uuid4()),
         "conversation_id": str(uuid.uuid4()),
@@ -508,7 +513,7 @@ def _handle_create_schedule(
         "provider": provider,
         "model": model,
         "discord_channel_id": discord_channel_id,
-        "key_names": validated_key_names,
+        "key_names": key_names,
         "enabled": bool(arguments.get("enabled", True)),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "last_run_at": None,
@@ -642,24 +647,7 @@ def _handle_update_schedule(
                 raise ValueError("The Discord Channel ID must be a number")
             job["discord_channel_id"] = channel_id
         if "key_names" in arguments:
-            raw_key_names = arguments["key_names"]
-            if isinstance(raw_key_names, str):
-                key_names = [
-                    item.strip() for item in raw_key_names.split(",") if item.strip()
-                ]
-            elif isinstance(raw_key_names, list):
-                key_names = [
-                    str(item).strip() for item in raw_key_names if str(item).strip()
-                ]
-            else:
-                key_names = []
-            validated_key_names: list[str] = []
-            for name in key_names:
-                try:
-                    validated_key_names.append(normalize_custom_key_name(name))
-                except ValueError:
-                    continue
-            job["key_names"] = validated_key_names
+            job["key_names"] = normalize_key_names(arguments["key_names"])
         if "enabled" in arguments:
             job["enabled"] = bool(arguments["enabled"])
         save_schedules(jobs)
