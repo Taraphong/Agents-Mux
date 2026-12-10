@@ -107,6 +107,12 @@ test("a chat handoff becomes an agent record with a durable copy of the context"
   messages.push({ role: "user", content: "later turn" });
   assert.equal(payload.messages.length, 2);
   assert.deepEqual(workHandoffPayload(), { kind: "agent", title: null, messages: [] });
+  // The source chat is named so the server can mark it as moved, and a payload
+  // without a source carries no field at all.
+  const moved = workHandoffPayload({ title: "Plan", messages, sourceId: "chat-1" });
+  assert.equal(moved.source_id, "chat-1");
+  assert.equal("source_id" in workHandoffPayload({ title: "Plan", messages }), false);
+  assert.equal("source_id" in workHandoffPayload({ title: "Plan", messages, sourceId: "" }), false);
 });
 
 test("old page-written continuation prompts stay hidden", () => {

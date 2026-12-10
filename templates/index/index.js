@@ -248,6 +248,10 @@ window.addEventListener("pageshow", () => {
   pageUnloading = false;
 });
 let conversationCreatedAt = null;
+// Set when the opened chat record says it already moved to work mode. The mark
+// lives on the server, so every device sees it, not only the browser that
+// accepted the question.
+let conversationHandoffId = "";
 let conversationTitle = null;
 let persistedMessageCount = 0;
 // Context-window meter. The briefing produced by a compaction sits beside the
@@ -441,15 +445,17 @@ function chatWorkCanMove() {
 async function performChatHandoff() {
   if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
   const chatConversationId = conversationId;
-  // A second accept, such as from a tab that still shows the card, must not
-  // carry the same chat into work mode again.
+  // A second accept, from this browser or from the mark the server keeps, must
+  // not carry the same chat into work mode again.
   if (wasChatHandedOff(localStorage, chatConversationId)) return;
+  if (conversationHandoffId) return;
   const firstUser = messages.find((message) => message.role === "user");
   // One snapshot of the open chat only: older records in the sidebar are never
   // merged into the new work conversation.
   const carried = workHandoffPayload({
     title: conversationTitle || firstUser?.content || "",
     messages: messages.slice(),
+    sourceId: chatConversationId,
   });
   let saved;
   chatHandoffInFlight = true;
@@ -463,6 +469,15 @@ async function performChatHandoff() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(carried),
     });
+    if (response.status === 409) {
+      // Another device already carried this chat. The server sends the work
+      // record it made, so this page can point there instead of copying again.
+      const conflict = await response.json().catch(() => ({}));
+      rememberOfferAnswered(localStorage, chatConversationId, conflict.work_id);
+      conversationHandoffId = conflict.work_id || "";
+      showNotice(t("chat.handoffExists"), true);
+      return;
+    }
     if (!response.ok) throw new Error(t("chat.handoffFailed"));
     saved = await response.json();
     // Recorded before the page switches, so a reopen cannot offer this chat
@@ -490,6 +505,8 @@ async function performChatHandoff() {
   conversationId = saved.id;
   conversationCreatedAt = saved.created_at;
   conversationGeneration = saved.generation || null;
+  // The work record is a new conversation; the source mark belongs to the chat.
+  conversationHandoffId = "";
   persistedMessageCount = carried.messages.length;
   temporaryChat = false;
   rememberOpenConversation(saved.id);
@@ -562,6 +579,7 @@ function renderWorkOfferCard(meta) {
   if (
     meta.work_offer_closed ||
     available <= 0 ||
+    conversationHandoffId ||
     wasOfferAnswered(localStorage, conversationId)
   ) {
     return null;
@@ -1175,6 +1193,7 @@ function startNewChat(mode = "new", temporary = false) {
   forgetOpenConversation();
   conversationId = null;
   conversationCreatedAt = null;
+  conversationHandoffId = "";
   conversationTitle = null;
   persistedMessageCount = 0;
   failedSend = null;
@@ -7426,6 +7445,10 @@ async function openConversation(id) {
   conversationId = record.id;
   conversationCreatedAt = record.created_at;
   conversationGeneration = record.generation || record.created_at;
+  // The record says whether this chat was already carried into work mode, on
+  // any device, so the question is not asked a second time here.
+  conversationHandoffId =
+    typeof record.handoff?.work_id === "string" ? record.handoff.work_id : "";
   setConversationTitle(
     record.title ||
       record.messages?.find((message) => message.role === "user")
@@ -7515,6 +7538,7 @@ async function deleteHistory(id) {
     conversationId = null;
     conversationCreatedAt = null;
     conversationGeneration = null;
+    conversationHandoffId = "";
     persistedMessageCount = 0;
     contextCompaction = null;
     compactionCount = 0;

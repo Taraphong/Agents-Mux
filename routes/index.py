@@ -61,12 +61,14 @@ from core.context import (
 from core.history import (
     HISTORY_LOCK,
     HistoryConflict,
+    HistoryHandoffExists,
     HistoryLocked,
     _write_history_record,
     append_history_messages,
     find_history_file,
     read_history_file,
     save_history,
+    save_work_handoff,
 )
 from core.http_cache import compress_response
 from core.log import APP_LOGS, APP_LOG_LOCK, log_event
@@ -1290,14 +1292,36 @@ def history_append(conversation_id: str):
 
 @index_bp.post("/api/history")
 def history_save():
-    """Store a conversation payload sent by the web UI."""
+    """Store a conversation payload sent by the web UI.
+
+    A work conversation made from a chat names that chat in ``source_id``. The
+    chat is then marked with the work record it moved to, and a second request
+    for the same chat is refused, whichever device sends it.
+    """
     body = request.get_json(silent=True) or {}
     if not isinstance(body.get("messages"), list):
         return jsonify(
             {"error": status_message(request_language(), "history_invalid")}
         ), 400
+    source_id = body.get("source_id")
+    handoff = (
+        isinstance(source_id, str)
+        and bool(source_id)
+        and body.get("kind") == "agent"
+    )
     try:
+        if handoff:
+            return jsonify(save_work_handoff(body, source_id))
         return jsonify(save_history(body))
+    except HistoryHandoffExists as moved_to:
+        return jsonify(
+            {
+                "error": status_message(
+                    request_language(), "history_handoff_exists"
+                ),
+                "work_id": str(moved_to),
+            }
+        ), 409
     except HistoryLocked:
         return jsonify(
             {"error": status_message(request_language(), "history_locked_save")}
