@@ -1362,9 +1362,7 @@ def history_save():
         ), 400
     source_id = body.get("source_id")
     handoff = (
-        isinstance(source_id, str)
-        and bool(source_id)
-        and body.get("kind") == "agent"
+        isinstance(source_id, str) and bool(source_id) and body.get("kind") == "agent"
     )
     try:
         if handoff:

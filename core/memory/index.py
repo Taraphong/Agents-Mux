@@ -24,6 +24,19 @@ _VEC_STATE: dict[str, Any] = {"checked": False, "ready": False, "error": ""}
 VECTOR_LOAD_ERROR = "sqlite-vec could not be loaded"
 
 
+def _vec_error_detail(exc: Exception) -> str:
+    """Return a redacted load error that names the file the engine tried.
+
+    Windows reports "The specified module could not be found" without the
+    path, so the diagnostic log would not say which extension failed.
+    """
+    detail = _redact(str(exc)).strip()
+    path = str(VEC_EXTENSION_FILE)
+    if path and path not in detail:
+        detail = f"{detail} ({path})" if detail else path
+    return detail[:300]
+
+
 def _connect() -> sqlite3.Connection:
     """Open the index database with the pragmas a small device needs."""
     DATABASE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +87,7 @@ def _vec_state(connection: sqlite3.Connection) -> dict[str, Any]:
                     log(
                         "memory.vector",
                         "Could not load the sqlite-vec extension",
-                        error=_redact(str(exc))[:200],
+                        error=_vec_error_detail(exc),
                     )
                     state["error"] = VECTOR_LOAD_ERROR
                 finally:
@@ -95,7 +108,7 @@ def _vec_state(connection: sqlite3.Connection) -> dict[str, Any]:
         log(
             "memory.vector",
             "Could not load the sqlite-vec extension",
-            error=_redact(str(exc))[:200],
+            error=_vec_error_detail(exc),
         )
         return {"checked": True, "ready": False, "error": VECTOR_LOAD_ERROR}
     finally:
