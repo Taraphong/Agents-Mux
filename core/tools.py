@@ -52,6 +52,7 @@ from core.redaction import (
     redact_command_output,
     redact_secrets,
 )
+from core.connectors import connector_environment
 from core.schedule_store import (
     SCHEDULE_LOCK,
     load_schedules,
@@ -88,6 +89,11 @@ TOOL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
 # command instead of waiting for the deadline.
 TOOL_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar(
     "tool_cancel", default=None
+)
+# A scheduled job may use only the Settings keys it declared. None means the
+# caller did not restrict the environment (an interactive chat turn).
+COMMAND_KEY_ALLOWLIST: contextvars.ContextVar[frozenset[str] | None] = (
+    contextvars.ContextVar("command_key_allowlist", default=None)
 )
 
 
@@ -1415,9 +1421,18 @@ def command_environment() -> tuple[dict[str, str], list[str]]:
     }
     # Extra keys saved in Settings are exposed by name so a skill or command
     # can use e.g. "$WEATHER_API_KEY" without the value ever reaching the chat.
+    # Connector tokens follow the same rule under their service env name.
     injected: list[str] = []
+    allowlist = COMMAND_KEY_ALLOWLIST.get()
     try:
-        for name, value in stored_custom_api_keys(load_settings()).items():
+        settings = load_settings()
+        extra = {
+            **stored_custom_api_keys(settings),
+            **connector_environment(settings),
+        }
+        for name, value in extra.items():
+            if allowlist is not None and name not in allowlist:
+                continue
             if name in env:
                 continue
             env[name] = value

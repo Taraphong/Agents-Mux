@@ -71,6 +71,9 @@ DEFAULT_SETTINGS = {
     ],
     "machine_access": True,
     "custom_api_keys": {},
+    # Linked services: id -> {"token": str, "enabled": bool}. Tokens are
+    # exported to tool commands as environment variables.
+    "connectors": {},
     # Default deadline for one tool call, with optional per-tool overrides.
     "agent_tool_timeout": AGENT_TOOL_TIMEOUT_SECONDS,
     "agent_tool_timeouts": {},
@@ -252,6 +255,29 @@ def normalize_custom_key_name(value: Any) -> str:
     return name
 
 
+CONNECTOR_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+CONNECTOR_TOKEN_LIMIT = 4096
+
+
+def normalize_connectors(value: Any) -> dict[str, dict[str, Any]]:
+    """Keep only well-formed connectors: a known-shape id and a usable token."""
+    raw = value if isinstance(value, dict) else {}
+    cleaned: dict[str, dict[str, Any]] = {}
+    for name, item in raw.items():
+        if not isinstance(name, str) or not CONNECTOR_ID_PATTERN.fullmatch(name):
+            continue
+        if not isinstance(item, dict):
+            continue
+        token = str(item.get("token") or "").strip()[:CONNECTOR_TOKEN_LIMIT]
+        if not token or "\x00" in token:
+            continue
+        cleaned[name] = {
+            "token": token,
+            "enabled": bool(item.get("enabled", True)),
+        }
+    return cleaned
+
+
 def stored_custom_api_keys(settings: dict[str, Any]) -> dict[str, str]:
     """Return the extra named API keys, dropping invalid or empty entries."""
     raw = settings.get("custom_api_keys")
@@ -318,6 +344,7 @@ def load_settings() -> dict[str, Any]:
             settings.get("agent_tool_timeouts")
         )
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
+        settings["connectors"] = normalize_connectors(settings.get("connectors"))
         settings["visible_models"] = normalize_visible_models(
             settings.get("visible_models")
         )
@@ -384,6 +411,10 @@ def secret_values(extra: list[str] | None = None) -> list[str]:
     settings = load_settings()
     values = {value for value in stored_api_keys(settings).values() if value}
     values.update(stored_custom_api_keys(settings).values())
+    values.update(
+        item["token"]
+        for item in normalize_connectors(settings.get("connectors")).values()
+    )
     if extra:
         values.update(value for value in extra if value)
     discord_token = get_discord_token(settings)

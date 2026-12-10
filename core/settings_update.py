@@ -24,6 +24,7 @@ from core.settings import (
     DEFAULT_SETTINGS,
     SETTINGS_LOCK,
     load_settings,
+    normalize_connectors,
     normalize_custom_key_name,
     normalize_provider,
     normalize_tool_timeout,
@@ -85,6 +86,7 @@ SECRET_SETTING_KEYS = {
     "custom_api_keys",
     "delete_custom_api_key",
     "discord_token",
+    "connectors",
 }
 # The endpoint a stored key travels to. get_base_url() hands the provider key to
 # whatever `base_url` names, so an agent-writable Base URL would turn one tool
@@ -399,6 +401,10 @@ def settings_snapshot(settings: dict[str, Any] | None = None) -> dict[str, Any]:
     snapshot["provider"] = provider
     snapshot["has_api_key"] = bool(stored_api_keys(settings).get(provider))
     snapshot["custom_api_keys"] = sorted(stored_custom_api_keys(settings))
+    snapshot["connectors"] = [
+        {"id": name, "enabled": bool(item.get("enabled", True))}
+        for name, item in normalize_connectors(settings.get("connectors")).items()
+    ]
     snapshot["has_discord_token"] = bool(
         str(settings.get("discord_token") or "").strip()
         or os.getenv("DISCORD_BOT_TOKEN", "").strip()

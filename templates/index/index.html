@@ -574,6 +574,17 @@
                 <button
                   type="button"
                   role="tab"
+                  id="settings-tab-connectors"
+                  aria-controls="settings-panel-connectors"
+                  aria-selected="false"
+                  data-settings-section="connectors"
+                  data-i18n="settings.group.connectors"
+                >
+                  ตัวเชื่อมบริการ
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   id="settings-tab-memory"
                   aria-controls="settings-panel-memory"
                   aria-selected="false"
@@ -1494,6 +1505,34 @@
                         ></label
                       >
                     </div>
+                  </div>
+                </div>
+                <div
+                  class="settings-panel"
+                  id="settings-panel-connectors"
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-connectors"
+                  data-settings-panel="connectors"
+                >
+                  <div class="settings-panel-head">
+                    <h2 data-i18n="settings.group.connectors">
+                      ตัวเชื่อมบริการ
+                    </h2>
+                    <p
+                      class="hint"
+                      data-i18n="settings.group.connectorsDesc"
+                    >
+                      เชื่อมบริการภายนอกด้วยโทเคน แล้วให้ Agent
+                      ใช้ผ่านตัวแปรสภาพแวดล้อม
+                    </p>
+                  </div>
+                  <div class="card">
+                    <h2 data-i18n="connectors.title">บริการที่เชื่อมต่อได้</h2>
+                    <p class="hint" data-i18n="connectors.hint">
+                      โทเคนเก็บไว้ในเครื่องนี้เท่านั้น หน้านี้ไม่แสดงค่าที่บันทึกไว้
+                      Agent จะใช้โทเคนผ่านตัวแปรสภาพแวดล้อม
+                    </p>
+                    <div id="connector-grid" class="connector-grid"></div>
                   </div>
                 </div>
                 <div

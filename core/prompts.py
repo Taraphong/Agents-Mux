@@ -83,8 +83,8 @@ def service_keys_prompt(
     off ``run_command`` runs the pwd/ls/git allowlist without a shell and
     without the extra environment, so the keys are unusable and stay unnamed.
     When ``key_names`` is given (a job's declared keys), only names present both
-    in Settings and in ``key_names`` are exposed, so a job can never reach a key
-    it did not declare.
+    in Settings and in ``key_names`` are named here, and the scheduler also sets
+    ``COMMAND_KEY_ALLOWLIST`` so the command environment exports nothing else.
     """
     if not bool(settings.get("machine_access", True)):
         return ""
@@ -93,6 +93,13 @@ def service_keys_prompt(
     from core.tools import command_custom_key_names
 
     all_names = command_custom_key_names(stored_custom_api_keys(settings))
+    if key_names is None:
+        # Connector tokens are exported under their service name too. A
+        # scheduled job only sees the keys it declared, so they stay out of a
+        # restricted prompt.
+        from core.connectors import connector_environment
+
+        all_names = sorted(set(all_names) | set(connector_environment(settings)))
     if key_names is not None:
         wanted: set[str] = set()
         for name in key_names:
@@ -105,10 +112,10 @@ def service_keys_prompt(
         return ""
     listed = ", ".join(f"${name}" for name in all_names)
     return (
-        "API keys saved in Settings are already available to run_command as "
-        f"environment variables: {listed}. Reference one by name inside a "
-        "command instead of asking for the value, and never print or copy it: "
-        "the tool output redacts it."
+        "API keys and connector tokens saved in Settings are already available "
+        f"to run_command as environment variables: {listed}. Reference one by "
+        "name inside a command instead of asking for the value, and never "
+        "print or copy it: the tool output redacts it."
     )
 
 

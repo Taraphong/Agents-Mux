@@ -50,6 +50,11 @@ from core.config import (
     TOOL_MAX_WRITE_BYTES,
 )
 from core.env import env_int
+from core.connectors import (
+    connector_payload,
+    remove_connector,
+    save_connector,
+)
 from core.context import (
     COMPACT_KEEP_RECENT,
     COMPACT_SUMMARY_MAX_CHARS,
@@ -777,7 +782,14 @@ def settings_get():
     safe = {
         key_: value
         for key_, value in settings.items()
-        if key_ not in {"api_keys", "api_key", "discord_token", "custom_api_keys"}
+        if key_
+        not in {
+            "api_keys",
+            "api_key",
+            "discord_token",
+            "custom_api_keys",
+            "connectors",
+        }
     }
     # A Base URL can carry credentials (https://user:token@host/v1); the page
     # only needs the endpoint, so the userinfo stays on the server.
@@ -812,6 +824,51 @@ def settings_get():
         for item in list_skills()
     ]
     return jsonify(safe)
+
+
+@index_bp.get("/api/connectors")
+def connectors_get():
+    """List the connector catalog and the connection state of each service."""
+    return jsonify({"items": connector_payload()})
+
+
+@index_bp.put("/api/connectors/<service_id>")
+def connector_put(service_id: str):
+    """Save a service token, or update its enable flag, without returning it."""
+    body = request.get_json(silent=True) or {}
+    token = body.get("token")
+    enabled = body.get("enabled")
+    if token is not None and not isinstance(token, str):
+        return jsonify(
+            {"error": status_message(request_language(), "connector_invalid")}
+        ), 400
+    if enabled is not None and not isinstance(enabled, bool):
+        return jsonify(
+            {"error": status_message(request_language(), "connector_invalid")}
+        ), 400
+    try:
+        item = save_connector(service_id, token=token, enabled=enabled)
+    except LookupError:
+        return jsonify(
+            {"error": status_message(request_language(), "connector_not_found")}
+        ), 404
+    except ValueError:
+        return jsonify(
+            {"error": status_message(request_language(), "connector_invalid")}
+        ), 400
+    return jsonify({"ok": True, "item": item})
+
+
+@index_bp.delete("/api/connectors/<service_id>")
+def connector_delete(service_id: str):
+    """Disconnect a service and delete its stored token."""
+    try:
+        remove_connector(service_id)
+    except LookupError:
+        return jsonify(
+            {"error": status_message(request_language(), "connector_not_found")}
+        ), 404
+    return jsonify({"ok": True})
 
 
 @index_bp.get("/api/usage")
