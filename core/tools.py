@@ -52,6 +52,7 @@ from core.redaction import (
     redact_command_output,
     redact_secrets,
 )
+from core.connectors import connector_environment
 from core.schedule_store import (
     SCHEDULE_LOCK,
     load_schedules,
@@ -1415,9 +1416,15 @@ def command_environment() -> tuple[dict[str, str], list[str]]:
     }
     # Extra keys saved in Settings are exposed by name so a skill or command
     # can use e.g. "$WEATHER_API_KEY" without the value ever reaching the chat.
+    # Connector tokens follow the same rule under their service env name.
     injected: list[str] = []
     try:
-        for name, value in stored_custom_api_keys(load_settings()).items():
+        settings = load_settings()
+        extra = {
+            **stored_custom_api_keys(settings),
+            **connector_environment(settings),
+        }
+        for name, value in extra.items():
             if name in env:
                 continue
             env[name] = value

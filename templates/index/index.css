@@ -1705,6 +1705,72 @@ body.light-theme .auth-session-row {
 body.light-theme .custom-key-row {
   border-color: #e2e8f0;
 }
+/* Settings: connectors between the Agent and outside services */
+.connector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.connector-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #24304a;
+  border-radius: 12px;
+}
+.connector-card.connected {
+  border-color: #2f6f4f;
+}
+.connector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.connector-head strong {
+  display: block;
+}
+.connector-status {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+.connector-status.connected {
+  color: #34d399;
+}
+.connector-head a {
+  font-size: 0.78rem;
+  color: #7dd3fc;
+}
+.connector-desc {
+  margin: 0;
+}
+.connector-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.connector-form .actions {
+  margin: 0;
+}
+body.light-theme .connector-card {
+  border-color: #e2e8f0;
+}
+body.light-theme .connector-card.connected {
+  border-color: #86efac;
+}
+body.light-theme .connector-status {
+  color: #64748b;
+}
+body.light-theme .connector-status.connected {
+  color: #15803d;
+}
+body.light-theme .connector-head a {
+  color: #0369a1;
+}
 /* Settings: model shortlist (provider, search, checked rows) */
 .models-controls {
   display: grid;

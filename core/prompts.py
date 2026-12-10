@@ -93,6 +93,13 @@ def service_keys_prompt(
     from core.tools import command_custom_key_names
 
     all_names = command_custom_key_names(stored_custom_api_keys(settings))
+    if key_names is None:
+        # Connector tokens are exported under their service name too. A
+        # scheduled job only sees the keys it declared, so they stay out of a
+        # restricted prompt.
+        from core.connectors import connector_environment
+
+        all_names = sorted(set(all_names) | set(connector_environment(settings)))
     if key_names is not None:
         wanted: set[str] = set()
         for name in key_names:
@@ -105,10 +112,10 @@ def service_keys_prompt(
         return ""
     listed = ", ".join(f"${name}" for name in all_names)
     return (
-        "API keys saved in Settings are already available to run_command as "
-        f"environment variables: {listed}. Reference one by name inside a "
-        "command instead of asking for the value, and never print or copy it: "
-        "the tool output redacts it."
+        "API keys and connector tokens saved in Settings are already available "
+        f"to run_command as environment variables: {listed}. Reference one by "
+        "name inside a command instead of asking for the value, and never "
+        "print or copy it: the tool output redacts it."
     )
 
 
