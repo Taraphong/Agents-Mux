@@ -59,6 +59,26 @@ export function wasChatHandedOff(storage, conversationId, now = Date.now()) {
 }
 
 /**
+ * Write the answers back, keeping only the newest few.
+ * @param {Storage} storage
+ * @param {Record<string, {work_id: string, at: number}>} kept
+ */
+function writeAnsweredOffers(storage, kept) {
+  const newest = Object.keys(kept)
+    .sort((a, b) => kept[b].at - kept[a].at)
+    .slice(0, WORK_OFFER_ANSWERED_LIMIT);
+  const next = {};
+  newest.forEach((id) => {
+    next[id] = kept[id];
+  });
+  try {
+    storage.setItem(WORK_OFFER_ANSWERED_STORAGE_KEY, JSON.stringify(next));
+  } catch (error) {
+    /* Private mode can refuse storage; this page still hides the card. */
+  }
+}
+
+/**
  * Remember that the offer was answered, with the work record it moved to.
  * @param {Storage} storage
  * @param {string|null} conversationId
@@ -74,18 +94,22 @@ export function rememberOfferAnswered(
   if (!conversationId) return;
   const kept = readAnsweredOffers(storage, now);
   kept[conversationId] = { work_id: String(workId || ""), at: now };
-  const newest = Object.keys(kept)
-    .sort((a, b) => kept[b].at - kept[a].at)
-    .slice(0, WORK_OFFER_ANSWERED_LIMIT);
-  const next = {};
-  newest.forEach((id) => {
-    next[id] = kept[id];
-  });
-  try {
-    storage.setItem(WORK_OFFER_ANSWERED_STORAGE_KEY, JSON.stringify(next));
-  } catch (error) {
-    /* Private mode can refuse storage; this page still hides the card. */
-  }
+  writeAnsweredOffers(storage, kept);
+}
+
+/**
+ * Drop the answer again. A move to work mode that failed did not answer the
+ * question, so the user has to be able to accept once more.
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {number} [now]
+ */
+export function forgetOfferAnswered(storage, conversationId, now = Date.now()) {
+  if (!conversationId) return;
+  const kept = readAnsweredOffers(storage, now);
+  if (!kept[conversationId]) return;
+  delete kept[conversationId];
+  writeAnsweredOffers(storage, kept);
 }
 
 /**

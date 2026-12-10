@@ -6,7 +6,7 @@ import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
-import { WORK_OFFER_SECONDS, createWorkOffer, rememberOfferAnswered, wasChatHandedOff, wasOfferAnswered } from "./work-offer.js?v=1";
+import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasChatHandedOff, wasOfferAnswered } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
@@ -444,10 +444,6 @@ async function performChatHandoff() {
   // A second accept, such as from a tab that still shows the card, must not
   // carry the same chat into work mode again.
   if (wasChatHandedOff(localStorage, chatConversationId)) return;
-  if (conversationId && pendingHistoryAppends.has(conversationId)) {
-    // The carried transcript must include every turn already written.
-    await flushPendingAppends(conversationId);
-  }
   const firstUser = messages.find((message) => message.role === "user");
   // One snapshot of the open chat only: older records in the sidebar are never
   // merged into the new work conversation.
@@ -458,6 +454,10 @@ async function performChatHandoff() {
   let saved;
   chatHandoffInFlight = true;
   try {
+    if (chatConversationId && pendingHistoryAppends.has(chatConversationId)) {
+      // The carried transcript must include every turn already written.
+      await flushPendingAppends(chatConversationId);
+    }
     const response = await fetch("/api/history", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -469,7 +469,16 @@ async function performChatHandoff() {
     // again and a retry cannot create a second work record.
     rememberOfferAnswered(localStorage, chatConversationId, saved.id);
   } catch (error) {
+    // The chat did not move, so the answer did not count: clear it and let the
+    // card come back instead of blocking the user from trying again.
+    forgetOfferAnswered(localStorage, chatConversationId);
     showNotice(error.message || t("chat.handoffFailed"), true);
+    if (chatConversationId === conversationId) {
+      messages.forEach((message) => {
+        if (message.work_offer) message.work_offer_closed = false;
+      });
+      renderMessages();
+    }
     return;
   } finally {
     chatHandoffInFlight = false;

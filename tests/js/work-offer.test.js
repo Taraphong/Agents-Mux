@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
   WORK_OFFER_ANSWERED_TTL_MS,
   WORK_OFFER_SECONDS,
   createWorkOffer,
+  forgetOfferAnswered,
   rememberOfferAnswered,
   wasChatHandedOff,
   wasOfferAnswered,
@@ -145,6 +147,52 @@ test("a chat that already moved to work is not carried over twice", () => {
   assert.equal(wasOfferAnswered(storage, "chat-c", now + 1000), true);
   assert.equal(wasChatHandedOff(storage, "chat-c", now + 1000), false);
   assert.equal(wasChatHandedOff(storage, null, now), false);
+});
+
+test("a failed move to work mode lets the user accept again", () => {
+  const storage = memoryStorage();
+  const now = 7_000_000;
+
+  rememberOfferAnswered(storage, "chat-a", "", now);
+  assert.equal(wasOfferAnswered(storage, "chat-a", now), true);
+  forgetOfferAnswered(storage, "chat-a", now + 1000);
+  assert.equal(wasOfferAnswered(storage, "chat-a", now + 1000), false);
+  assert.equal(wasChatHandedOff(storage, "chat-a", now + 1000), false);
+  // Clearing one chat leaves the others alone, and an unknown chat or a
+  // storage that refuses writes never throws.
+  rememberOfferAnswered(storage, "chat-b", "work-1", now);
+  forgetOfferAnswered(storage, "chat-a", now + 2000);
+  assert.equal(wasChatHandedOff(storage, "chat-b", now + 2000), true);
+  forgetOfferAnswered(storage, "chat-missing", now + 2000);
+  forgetOfferAnswered(storage, null, now);
+  const broken = {
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  forgetOfferAnswered(broken, "chat-a", now);
+});
+
+test("the page clears the answer when the move fails", async () => {
+  // performChatHandoff() owns the DOM, so this guards the step that releases a
+  // chat whose move failed; without it the chat stayed closed for good.
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const start = source.indexOf("async function performChatHandoff(");
+  const body = source.slice(start, source.indexOf("\nasync function ", start + 1));
+  const failure = body.slice(
+    body.indexOf("} catch (error) {"),
+    body.indexOf("} finally {"),
+  );
+  assert.ok(
+    failure.includes("forgetOfferAnswered("),
+    "a failed handoff must clear the answer",
+  );
 });
 
 test("the countdown reports the seconds left", () => {
