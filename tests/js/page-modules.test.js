@@ -1,12 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
 import { installLanguageAwareFetch } from "../../templates/index/api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
+
+test("a running turn is stored so a reload can attach to it", () => {
+  const now = 1_000_000;
+  let turns = rememberActiveTurn([], { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now - 5000 }, now);
+  turns = rememberActiveTurn(turns, { turn_id: "second", conversation_id: "chat-b", kind: "chat", started_at: now - 1000 }, now);
+  // Each conversation only resumes its own turn, newest first when several exist.
+  assert.deepEqual(resumeCandidate(turns, "chat-a", now), { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now - 5000 });
+  assert.equal(resumeCandidate(turns, "chat-c", now), null);
+  assert.equal(resumeCandidate(turns, null, now), null);
+  assert.deepEqual(forgetActiveTurn(turns, "first", now).map((turn) => turn.turn_id), ["second"]);
+  // A finished turn is forgotten; an entry without a turn id is not trusted.
+  assert.deepEqual(normalizeActiveTurns([{ conversation_id: "chat-a" }, { turn_id: "kept", started_at: now }], now), [
+    { turn_id: "kept", conversation_id: null, kind: "chat", started_at: now },
+  ]);
+  // Entries expire so a server restart cannot leave the page waiting forever.
+  assert.deepEqual(normalizeActiveTurns(turns, now + ACTIVE_TURN_TTL_MS + 1), []);
+  // Remembering the same turn again replaces it instead of duplicating it.
+  assert.equal(rememberActiveTurn(turns, { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now }, now).length, 2);
+});
 
 test("translations switch language and interpolate values", () => {
   const storage = { value: "", getItem() { return this.value; }, setItem(_key, value) { this.value = value; } };

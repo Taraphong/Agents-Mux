@@ -4,6 +4,7 @@
 import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
+import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
@@ -203,6 +204,49 @@ let conversationId = null;
 // The open conversation is remembered so a page reload does not throw the
 // transcript away while an agent turn is still running.
 const OPEN_CONVERSATION_STORAGE_KEY = "ai-control-center-open-conversation";
+// Turns run on the server even when the page goes away. The ids of the turns
+// still waiting for an answer are kept here so a reload can attach again.
+const ACTIVE_TURNS_STORAGE_KEY = "ai-control-center-active-turns";
+function savedActiveTurns() {
+  try {
+    return normalizeActiveTurns(
+      JSON.parse(localStorage.getItem(ACTIVE_TURNS_STORAGE_KEY) || "[]"),
+    );
+  } catch (error) {
+    return [];
+  }
+}
+function storeActiveTurns(entries) {
+  try {
+    if (entries.length) {
+      localStorage.setItem(ACTIVE_TURNS_STORAGE_KEY, JSON.stringify(entries));
+    } else {
+      localStorage.removeItem(ACTIVE_TURNS_STORAGE_KEY);
+    }
+  } catch (error) {
+    /* Private mode can refuse storage; the live turn still works. */
+  }
+}
+function rememberRunningTurn(entry) {
+  storeActiveTurns(rememberActiveTurn(savedActiveTurns(), entry));
+}
+function forgetRunningTurn(turnId) {
+  if (!turnId) return;
+  storeActiveTurns(forgetActiveTurn(savedActiveTurns(), turnId));
+}
+// A fetch aborted by a reload is not a failed answer. Remember that the page is
+// going away so the handler leaves the stored turn for the next page instead of
+// saving an error into the conversation.
+let pageUnloading = false;
+window.addEventListener("pagehide", () => {
+  pageUnloading = true;
+});
+window.addEventListener("beforeunload", () => {
+  pageUnloading = true;
+});
+window.addEventListener("pageshow", () => {
+  pageUnloading = false;
+});
 let conversationCreatedAt = null;
 let conversationTitle = null;
 let persistedMessageCount = 0;
@@ -1947,7 +1991,7 @@ $("message-modal-confirm").addEventListener("click", saveMessageEdit);
 $("message-modal").addEventListener("click", (event) => {
   if (event.target === $("message-modal")) closeMessageEditor();
 });
-function addTypingIndicator() {
+function addTypingIndicator(startedAt = null) {
   removeTypingIndicator();
   const el = document.createElement("div");
   el.className = "message assistant typing-indicator";
@@ -1981,10 +2025,12 @@ function addTypingIndicator() {
   $("messages").setAttribute("aria-busy", "true");
   $("send").classList.add("is-loading");
 
-  const started = performance.now();
+  // Wall-clock time, not performance.now(): a reload restores the same turn
+  // and its elapsed time from the stored start.
+  const started = Number(startedAt) || Date.now();
   el.dataset.startedAt = String(started);
   const update = () => {
-    const seconds = Math.round((performance.now() - started) / 1000);
+    const seconds = Math.max(0, Math.round((Date.now() - started) / 1000));
     const key =
       seconds >= 25
         ? "chat.typingStillWorking"
@@ -3057,6 +3103,9 @@ async function saveConversation(sessionToken = null, { skipTitle = false } = {})
         conversationCreatedAt = saved.created_at;
         conversationGeneration = saved.generation || conversationGeneration;
         persistedMessageCount = snapshot.length;
+        // The first save creates the record, so a reload now has something to
+        // reopen (and a still-running turn has a conversation to attach to).
+        rememberOpenConversation(saved.id);
         await loadHistoryList();
       }
       if (generatedTitle) {
@@ -3518,37 +3567,30 @@ async function requestAgentTurn(url, payload, onEvent, signal) {
   return { status: response.status, data };
 }
 
-async function runAgentChain(payload, progress, signal) {
-  // An agent turn can hand back a continuation instead of a final answer; the
-  // page owns the transcript, so it posts the returned messages straight back.
-  let current = payload;
-  let last = { status: 500, data: { error: t("chat.error") } };
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const result = await requestAgentTurn(
-      attempt === 0 ? "/api/chat" : "/api/agent/continue",
-      current,
-      (name, event) => {
-        if (name === "tool_result") appendAgentToolResult(progress, event);
-      },
-      signal,
-    );
-    last = result;
-    if (
-      result.status === 202 &&
-      result.data?.continue_needed &&
-      Array.isArray(result.data.new_messages)
-    ) {
-      // The server returns only this turn's new messages, so attachment bytes
-      // stay in the transcript the page already holds.
-      current = {
-        ...current,
-        messages: [...current.messages, ...result.data.new_messages],
-      };
-      continue;
-    }
-    return result;
-  }
-  return last;
+// The metadata a finished turn carries into the transcript. Both a live reply
+// and one collected after a reload build the message the same way, so whichever
+// page saves it writes the same record.
+function assistantMessageFrom(data) {
+  const assistantMessage = {
+    role: "assistant",
+    content: data.answer,
+    message_id: newMessageId(),
+    duration_ms: data.duration_ms,
+    usage: data.usage,
+    reasoning: data.reasoning,
+    model: data.model,
+    work_offer: Boolean(data.work_offer),
+    work_offer_until: data.work_offer
+      ? Date.now() + WORK_OFFER_SECONDS * 1000
+      : 0,
+    tool_request: data.tool_request,
+    question_request: data.question_request,
+    approval_id: data.approval_id,
+    approval_expires_at: data.approval_expires_at,
+    fallback_used: data.fallback_used,
+  };
+  stampApprovalDeadline(assistantMessage, data.server_time);
+  return assistantMessage;
 }
 
 function cancelActiveTurn() {
@@ -3691,6 +3733,10 @@ async function sendChatMessage(
   let agentProgress = null;
   // Kept outside the try so the catch knows which turn was stopped.
   let runningTurnId = null;
+  // A turn whose answer reached this page is settled: the stored marker can go.
+  // A request that failed before any answer keeps the marker so a reload can
+  // collect the result the server may still be producing.
+  let turnSettled = false;
   try {
     const savedConversation = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) return;
@@ -3742,45 +3788,36 @@ async function sendChatMessage(
     payload.agent_mode = agentMode;
     // A temporary chat hides the handoff, so the server must not offer it.
     payload.temporary = !agentMode && temporaryChat;
+    // Both modes stream, so the server can keep the turn running and a reload
+    // can replay its events; the conversation id lets the restored page find
+    // the turn it owns.
+    payload.conversation_id = targetConversationId;
+    rememberRunningTurn({
+      turn_id: turnId,
+      conversation_id: targetConversationId,
+      kind: agentMode ? "agent" : "chat",
+      started_at: Date.now(),
+    });
     let data;
     let responseStatus;
-    if (agentMode) {
-      agentProgress = createAgentProgressCard();
-      const result = await runAgentChain(payload, agentProgress, turn.abort.signal);
-      responseStatus = result.status;
-      data = result.data;
-      finishAgentProgress(agentProgress, responseStatus);
-    } else {
-      const r = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: turn.abort.signal,
-      });
-      responseStatus = r.status;
-      data = await r.json();
-    }
+    if (agentMode) agentProgress = createAgentProgressCard();
+    const result = await requestAgentTurn(
+      "/api/chat",
+      payload,
+      (name, event) => {
+        if (agentMode && name === "tool_result" && agentProgress) {
+          appendAgentToolResult(agentProgress, event);
+        }
+      },
+      turn.abort.signal,
+    );
+    turnSettled = true;
+    responseStatus = result.status;
+    data = result.data;
+    if (agentProgress) finishAgentProgress(agentProgress, responseStatus);
     if (responseStatus < 200 || responseStatus >= 300)
       throw new Error(data.error || t("chat.error"));
-    const assistantMessage = {
-      role: "assistant",
-      content: data.answer,
-      message_id: newMessageId(),
-      duration_ms: data.duration_ms,
-      usage: data.usage,
-      reasoning: data.reasoning,
-      model: data.model,
-      work_offer: Boolean(data.work_offer),
-      work_offer_until: data.work_offer
-        ? Date.now() + WORK_OFFER_SECONDS * 1000
-        : 0,
-      tool_request: data.tool_request,
-      question_request: data.question_request,
-      approval_id: data.approval_id,
-      approval_expires_at: data.approval_expires_at,
-      fallback_used: data.fallback_used,
-    };
-    stampApprovalDeadline(assistantMessage, data.server_time);
+    const assistantMessage = assistantMessageFrom(data);
     if (sessionToken !== chatSessionToken) {
       if (targetConversationId && conversationId === targetConversationId) {
         messages.push(assistantMessage);
@@ -3810,10 +3847,14 @@ async function sendChatMessage(
       showNotice(t("chat.saveWarning"), true);
     }
   } catch (e) {
+    // A reload aborts the request but the turn keeps running on the server.
+    // Leave its marker in place so the reloaded page collects the real answer.
+    if (pageUnloading) return;
     // The user pressed Stop and the server confirmed the cancellation: show a
     // divider instead of an error bubble (the turn did what was asked).
     if (userStopTurnId && userStopTurnId === runningTurnId) {
       userStopTurnId = null;
+      turnSettled = true;
       addUserStopDivider();
       messages.push({
         role: "divider",
@@ -3872,6 +3913,7 @@ async function sendChatMessage(
     }
     await refreshConnectionState();
   } finally {
+    if (turnSettled) forgetRunningTurn(runningTurnId);
     discardAgentProgress(agentProgress);
     if (chatBusyOwner === busyOwner) {
       // Only the turn that owns the composer may release it, whichever session
@@ -3885,6 +3927,166 @@ async function sendChatMessage(
       updateSendState();
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
+      refreshContextReport();
+    }
+  }
+}
+
+// A page that reloads while a turn runs attaches to the same turn instead of
+// starting over: the indicator stays (with the elapsed time from the original
+// send) and the answer is saved when the server finishes.
+async function resumeActiveTurn() {
+  if (chatBusy) return;
+  const entry = resumeCandidate(savedActiveTurns(), conversationId);
+  if (!entry) return;
+  const sessionToken = chatSessionToken;
+  const targetConversationId = conversationId;
+  const targetGeneration = conversationGeneration;
+  const busyOwner = ++sendSequence;
+  chatBusyOwner = busyOwner;
+  chatBusy = true;
+  const turn = { id: entry.turn_id, abort: new AbortController() };
+  activeTurn = turn;
+  addTypingIndicator(entry.started_at);
+  updateSendState();
+  const agentMode = entry.kind === "agent";
+  let agentProgress = agentMode ? createAgentProgressCard() : null;
+  let settled = false;
+  try {
+    const turnUrl = `/api/chat/turn/${encodeURIComponent(entry.turn_id)}`;
+    const openTurn = () =>
+      fetch(turnUrl, {
+        headers: { Accept: "text/event-stream" },
+        signal: turn.abort.signal,
+      });
+    let response = await openTurn();
+    if (response.status === 404) {
+      // A reload can beat the request that registers the turn by a moment.
+      // Retry once before deciding the server never had it.
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      if (pageUnloading) return;
+      response = await openTurn();
+    }
+    if (response.status === 404) {
+      // The server no longer holds the turn (a restart, or it aged out):
+      // nothing left to collect.
+      settled = true;
+      return;
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/event-stream")) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || t("chat.error"));
+    }
+    const final = await readAgentEventStream(response, (name, event) => {
+      if (agentMode && name === "tool_result" && agentProgress) {
+        appendAgentToolResult(agentProgress, event);
+      }
+    });
+    if (!final) throw new Error(t("chat.error"));
+    settled = true;
+    const status = Number(final.status) || 0;
+    if (agentProgress) finishAgentProgress(agentProgress, status);
+    const data = final.payload || {};
+    // The turn may have been cancelled (Stop, or another page): the divider is
+    // the whole result, so no error bubble is added for it.
+    if (data.cancelled) {
+      if (!messages.some((message) => message.content === USER_STOP_DIVIDER)) {
+        addUserStopDivider();
+        messages.push({
+          role: "divider",
+          content: USER_STOP_DIVIDER,
+          message_id: newMessageId(),
+        });
+        await saveConversation(sessionToken, { skipTitle: true });
+      }
+      return;
+    }
+    if (status < 200 || status >= 300)
+      throw new Error(data.error || t("chat.error"));
+    const assistantMessage = assistantMessageFrom(data);
+    // A page that already saved this answer before the reload must not show it
+    // twice. Only the end of the transcript can be that answer, so an earlier
+    // reply with the same text is still a new turn.
+    const lastMessage = messages[messages.length - 1];
+    const alreadySaved =
+      lastMessage?.role === "assistant" &&
+      lastMessage.content === data.answer;
+    if (alreadySaved) return;
+    if (sessionToken !== chatSessionToken) {
+      await appendAssistantToHistory(
+        targetConversationId,
+        assistantMessage,
+        targetGeneration,
+      );
+      return;
+    }
+    messages.push(assistantMessage);
+    removeTypingIndicator();
+    addMessage("assistant", data.answer, assistantMessage, messages.length - 1);
+    setChatModelFallback(data.fallback_used || "");
+    const saved = await saveConversation(sessionToken);
+    if (!saved) {
+      queuePendingAppend(
+        targetConversationId,
+        [assistantMessage],
+        targetGeneration,
+      );
+      showNotice(t("chat.saveWarning"), true);
+    }
+  } catch (e) {
+    // The page is leaving again: keep the marker for the next reload instead of
+    // writing an error for a turn that may still be running.
+    if (pageUnloading) return;
+    if (userStopTurnId && userStopTurnId === entry.turn_id) {
+      userStopTurnId = null;
+      settled = true;
+      addUserStopDivider();
+      messages.push({
+        role: "divider",
+        content: USER_STOP_DIVIDER,
+        message_id: newMessageId(),
+      });
+      await saveConversation(sessionToken, { skipTitle: true });
+      return;
+    }
+    if (!settled) return; // the server may still be working; retry on reload
+    const errorMessage = {
+      role: "assistant",
+      content: t("chat.errorPrefix", { message: e.message }),
+      message_id: newMessageId(),
+    };
+    if (sessionToken !== chatSessionToken) {
+      await appendAssistantToHistory(
+        targetConversationId,
+        errorMessage,
+        targetGeneration,
+      );
+      return;
+    }
+    messages.push(errorMessage);
+    addMessage("assistant", errorMessage.content, null, messages.length - 1);
+    const saved = targetConversationId
+      ? await saveConversation(sessionToken)
+      : null;
+    if (!saved && targetConversationId) {
+      queuePendingAppend(
+        targetConversationId,
+        [errorMessage],
+        targetGeneration,
+      );
+      showNotice(t("chat.saveWarning"), true);
+    }
+  } finally {
+    if (settled) forgetRunningTurn(entry.turn_id);
+    discardAgentProgress(agentProgress);
+    if (chatBusyOwner === busyOwner) {
+      removeTypingIndicator();
+      activeTurn = null;
+      chatBusy = false;
+      chatBusyOwner = 0;
+      updateSendState();
+      $("input").focus();
       refreshContextReport();
     }
   }
@@ -7742,7 +7944,10 @@ function renderMessages(keepTyping = false) {
     const elapsed = indicator.querySelector(".typing-elapsed");
     const startedAt = Number(indicator.dataset.startedAt || 0);
     if (elapsed && startedAt) {
-      const seconds = Math.round((performance.now() - startedAt) / 1000);
+      const seconds = Math.max(
+        0,
+        Math.round((Date.now() - startedAt) / 1000),
+      );
       elapsed.textContent =
         seconds >= 2 ? t("chat.typingElapsed", { seconds }) : "";
     }
@@ -8553,6 +8758,12 @@ new MutationObserver(updateTemporaryIndicator).observe($("messages"), {
 applyTranslations();
 loadChatMeta();
 loadHistoryList();
-restoreOpenConversation();
+// The transcript is back before a still-running turn is attached again, so the
+// indicator sits under the message that started it.
+restoreOpenConversation()
+  .catch(() => {})
+  .finally(() => {
+    void resumeActiveTurn();
+  });
 loadSchedules();
 loadAuthSessions();
