@@ -256,7 +256,7 @@ def test_streaming_reports_each_tool_result_before_the_final_answer(
     assert index_routes._agent_turn_cancelled("turn-stream") is False
 
 
-def test_closing_the_stream_cancels_the_running_turn(engine, monkeypatch):
+def test_a_closed_stream_leaves_the_turn_running(engine, monkeypatch):
     import app as app_module
     from routes import index as index_routes
 
@@ -264,25 +264,115 @@ def test_closing_the_stream_cancels_the_running_turn(engine, monkeypatch):
         if emit:
             emit("tool_result", {"tool": "run_command", "ok": True})
         # Still running when the client closes the stream below.
-        time.sleep(1.0)
+        time.sleep(0.5)
         return {"answer": "late", "turn_id": body.get("turn_id")}, 200
 
     monkeypatch.setattr(index_routes, "_run_agent_turn", slow_turn)
     body = {
         "messages": [{"role": "user", "content": "go"}],
         "stream": True,
+        "agent_mode": True,
+        "conversation_id": "conversation-open",
         "turn_id": "turn-disconnect",
     }
     with app_module.app.test_request_context("/api/chat", method="POST", json=body):
         response = index_routes._stream_agent_response(body)
         iterator = iter(response.response)
         first = next(iterator)
-        assert "tool_result" in first
+        while "tool_result" not in first:
+            first = next(iterator)
         # Closing the SSE iterator is what Werkzeug does when the tab goes away.
+        # A reload must not cancel the turn: it keeps running and a new reader
+        # collects the same events and the final answer.
         iterator.close()
+        assert index_routes._agent_turn_cancelled("turn-disconnect") is False
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            with index_routes.ACTIVE_AGENT_TURNS_LOCK:
+                state = index_routes.ACTIVE_AGENT_TURNS.get("turn-disconnect")
+            if state and state.get("done"):
+                break
+            time.sleep(0.02)
+        resumed = index_routes._turn_event_response("turn-disconnect")
+        text = b"".join(
+            part if isinstance(part, bytes) else part.encode("utf-8")
+            for part in resumed.response
+        ).decode("utf-8")
 
-    assert index_routes._agent_turn_cancelled("turn-disconnect") is True
+    assert "event: final" in text
+    assert '"answer": "late"' in text
+    # The reload replays the buffered tool result instead of running the turn
+    # again.
+    assert text.count("event: tool_result") == 1
     index_routes.ACTIVE_AGENT_TURNS.pop("turn-disconnect", None)
+
+
+def test_a_stream_finishes_its_continuation_without_the_page(engine, monkeypatch):
+    import app as app_module
+    from routes import index as index_routes
+
+    calls = []
+
+    def continuing_turn(body, emit=None, continuation=False):
+        calls.append(continuation)
+        if len(calls) == 1:
+            return {
+                "answer": "",
+                "continue_needed": True,
+                "new_messages": [
+                    {"role": "assistant", "tool_calls": [{"name": "read_file"}]},
+                    {"role": "tool", "tool_call_id": "call_0", "content": "ok"},
+                ],
+            }, 202
+        return {"answer": "done", "turn_id": body.get("turn_id")}, 200
+
+    monkeypatch.setattr(index_routes, "_run_agent_turn", continuing_turn)
+    body = {
+        "messages": [{"role": "user", "content": "go"}],
+        "stream": True,
+        "agent_mode": True,
+        "turn_id": "turn-continuation",
+    }
+    with app_module.app.test_request_context("/api/chat", method="POST", json=body):
+        text = b"".join(
+            part if isinstance(part, bytes) else part.encode("utf-8")
+            for part in index_routes._stream_agent_response(body).response
+        ).decode("utf-8")
+
+    assert calls == [False, True]
+    assert text.count("event: final") == 1
+    assert '"answer": "done"' in text
+    index_routes.ACTIVE_AGENT_TURNS.pop("turn-continuation", None)
+
+
+def test_an_unknown_turn_cannot_be_resumed(engine):
+    import app as app_module
+    from routes import index as index_routes
+
+    with app_module.app.test_request_context("/api/chat/turn/missing"):
+        response = index_routes.chat_turn_stream("missing")
+
+    assert response.status_code == 404
+
+
+def test_a_cancel_before_the_turn_starts_keeps_a_readable_state(engine):
+    import app as app_module
+    from routes import index as index_routes
+
+    # Stop can reach the server before the request that starts the turn. The
+    # state it creates must still have the buffer a stream reader expects,
+    # instead of raising a KeyError once the worker registers itself.
+    index_routes._cancel_agent_turn("turn-early-cancel")
+    with app_module.app.test_request_context("/api/chat/turn/turn-early-cancel"):
+        response = index_routes.chat_turn_stream("turn-early-cancel")
+    assert response.status_code == 200
+
+    with index_routes.AGENT_TURN_CHANGED:
+        state = index_routes.ACTIVE_AGENT_TURNS["turn-early-cancel"]
+        assert state["cancelled"] is True
+        assert state["events"] == []
+        assert state["final"] is None
+    index_routes.ACTIVE_AGENT_TURNS.pop("turn-early-cancel", None)
 
 
 def test_per_tool_timeout_overrides_the_default():

@@ -113,6 +113,112 @@ def test_a_conversation_saved_without_a_kind_belongs_to_plain_chat(page_client):
     assert listed_titles(page_client, "agent") == []
 
 
+def move_chat_to_work(page_client, chat_id: str, title: str = "Move me"):
+    """Ask the server to carry one chat into work mode, as the page does."""
+    return page_client.post(
+        "/api/history",
+        json={
+            "title": title,
+            "kind": "agent",
+            "source_id": chat_id,
+            "messages": [{"role": "user", "content": "build it"}],
+        },
+    )
+
+
+def test_a_chat_moves_to_work_mode_only_once(page_client):
+    """The mark lives in the chat record, so every device sees it."""
+    created = save_conversation(page_client, "Move me", "chat", "build it")
+    chat_id = created.get_json()["id"]
+
+    first = move_chat_to_work(page_client, chat_id)
+    assert first.status_code == 200
+    work_id = first.get_json()["id"]
+    stored = page_client.get(f"/api/history/{chat_id}").get_json()
+    assert stored["handoff"]["work_id"] == work_id
+
+    # A second device that still shows the question is refused, and no second
+    # work conversation is written.
+    second = move_chat_to_work(page_client, chat_id)
+    assert second.status_code == 409
+    assert second.get_json()["work_id"] == work_id
+    assert listed_titles(page_client, "agent") == ["Move me"]
+
+
+def test_a_move_without_a_saved_chat_is_refused(page_client):
+    """A missing source must not make an unmarked work record."""
+    response = move_chat_to_work(page_client, "00000000-0000-0000-0000-000000000000")
+
+    assert response.status_code == 400
+    assert listed_titles(page_client, "agent") == []
+
+
+def test_a_work_conversation_cannot_be_its_own_source(page_client):
+    created = save_conversation(page_client, "Work turn", "agent", "build it")
+    work_id = created.get_json()["id"]
+
+    own = page_client.post(
+        "/api/history",
+        json={
+            "id": work_id,
+            "title": "Work turn",
+            "kind": "agent",
+            "source_id": work_id,
+            "messages": [{"role": "user", "content": "build it"}],
+        },
+    )
+    assert own.status_code == 400
+    stored = page_client.get(f"/api/history/{work_id}").get_json()
+    assert "handoff" not in stored
+
+
+def test_only_a_chat_can_be_moved_to_work_mode(page_client):
+    created = save_conversation(page_client, "Work turn", "agent", "build it")
+    work_id = created.get_json()["id"]
+
+    response = move_chat_to_work(page_client, work_id)
+    assert response.status_code == 400
+    assert listed_titles(page_client, "agent") == ["Work turn"]
+
+
+def test_a_later_save_of_the_chat_keeps_the_move_mark(page_client):
+    created = save_conversation(page_client, "Move me", "chat", "build it")
+    chat_id = created.get_json()["id"]
+    work_id = move_chat_to_work(page_client, chat_id).get_json()["id"]
+
+    # The chat keeps being saved while the work runs; the mark must survive so
+    # the question is not offered again later.
+    saved = page_client.post(
+        "/api/history",
+        json={
+            "id": chat_id,
+            "title": "Move me",
+            "kind": "chat",
+            "messages": [
+                {"role": "user", "content": "build it"},
+                {"role": "assistant", "content": "Work mode can do this."},
+            ],
+        },
+    )
+    assert saved.status_code == 200
+    stored = page_client.get(f"/api/history/{chat_id}").get_json()
+    assert stored["handoff"]["work_id"] == work_id
+    assert len(stored["messages"]) == 2
+
+
+def test_a_deleted_work_record_lets_the_chat_move_again(page_client):
+    created = save_conversation(page_client, "Move me", "chat", "build it")
+    chat_id = created.get_json()["id"]
+    work_id = move_chat_to_work(page_client, chat_id).get_json()["id"]
+
+    # Deleting the work conversation frees the chat, so the user is not stuck
+    # with a mark that points at nothing.
+    assert page_client.delete(f"/api/history/{work_id}").status_code == 200
+    again = move_chat_to_work(page_client, chat_id)
+    assert again.status_code == 200
+    assert again.get_json()["id"] != work_id
+
+
 def test_an_automatic_turn_stays_hidden_in_history(page_client):
     """The continuation after the work offer is stored but never drawn."""
     created = page_client.post(

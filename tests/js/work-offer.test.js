@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { WORK_OFFER_SECONDS, createWorkOffer } from "../../templates/index/work-offer.js";
+import {
+  WORK_OFFER_ANSWERED_TTL_MS,
+  WORK_OFFER_SECONDS,
+  createWorkOffer,
+  forgetOfferAnswered,
+  rememberOfferAnswered,
+  wasOfferAnswered,
+} from "../../templates/index/work-offer.js";
+
+function memoryStorage() {
+  let value = "";
+  return {
+    getItem: () => value,
+    setItem: (_key, next) => {
+      value = next;
+    },
+  };
+}
 
 function offerHarness(overrides = {}) {
   let time = 1000;
@@ -83,6 +101,87 @@ test("accepting runs the move once and the timeout can no longer fire", () => {
   offer.accept();
   advance(WORK_OFFER_SECONDS * 1000 + 5000);
   assert.deepEqual(events, ["accept"]);
+});
+
+test("an answered offer stays closed when the chat is opened again", () => {
+  const storage = memoryStorage();
+  const now = 5_000_000;
+
+  assert.equal(wasOfferAnswered(storage, "chat-a", now), false);
+  rememberOfferAnswered(storage, "chat-a", now);
+  // Opening the same chat again, even after a reload, finds the answer.
+  assert.equal(wasOfferAnswered(storage, "chat-a", now + 2000), true);
+  // Another conversation keeps its own question.
+  assert.equal(wasOfferAnswered(storage, "chat-b", now + 2000), false);
+  // The record expires, so nothing blocks later work on that chat forever.
+  assert.equal(
+    wasOfferAnswered(storage, "chat-a", now + WORK_OFFER_ANSWERED_TTL_MS + 1),
+    false,
+  );
+  // An answer stamped in the future would never expire, so it is dropped.
+  const future = memoryStorage();
+  rememberOfferAnswered(future, "chat-a", now);
+  assert.equal(wasOfferAnswered(future, "chat-a", now - 2 * 60 * 1000), false);
+  // A little clock skew is still trusted.
+  assert.equal(wasOfferAnswered(future, "chat-a", now - 1000), true);
+  // No conversation, and a storage that refuses writes, ask again or fail safely.
+  assert.equal(wasOfferAnswered(storage, null, now), false);
+  const broken = {
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  assert.equal(wasOfferAnswered(broken, "chat-a", now), false);
+  rememberOfferAnswered(broken, "chat-a", now);
+  assert.equal(wasOfferAnswered(broken, "chat-a", now), false);
+});
+
+test("a failed move to work mode lets the user accept again", () => {
+  const storage = memoryStorage();
+  const now = 7_000_000;
+
+  rememberOfferAnswered(storage, "chat-a", now);
+  assert.equal(wasOfferAnswered(storage, "chat-a", now), true);
+  forgetOfferAnswered(storage, "chat-a", now + 1000);
+  assert.equal(wasOfferAnswered(storage, "chat-a", now + 1000), false);
+  // Clearing one chat leaves the others alone, and an unknown chat or a
+  // storage that refuses writes never throws.
+  rememberOfferAnswered(storage, "chat-b", now);
+  forgetOfferAnswered(storage, "chat-a", now + 2000);
+  assert.equal(wasOfferAnswered(storage, "chat-b", now + 2000), true);
+  forgetOfferAnswered(storage, "chat-missing", now + 2000);
+  forgetOfferAnswered(storage, null, now);
+  const broken = {
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  forgetOfferAnswered(broken, "chat-a", now);
+});
+
+test("the page clears the answer when the move fails", async () => {
+  // performChatHandoff() owns the DOM, so this guards the step that releases a
+  // chat whose move failed; without it the chat stayed closed for good.
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const start = source.indexOf("async function performChatHandoff(");
+  const body = source.slice(start, source.indexOf("\nasync function ", start + 1));
+  const failure = body.slice(
+    body.indexOf("} catch (error) {"),
+    body.indexOf("} finally {"),
+  );
+  assert.ok(
+    failure.includes("forgetOfferAnswered("),
+    "a failed handoff must clear the answer",
+  );
 });
 
 test("the countdown reports the seconds left", () => {

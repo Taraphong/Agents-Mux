@@ -3,6 +3,103 @@
 // kept free of the DOM so it can be tested without a page; index.js draws the
 // card and supplies the callbacks.
 export const WORK_OFFER_SECONDS = 30;
+// The answer to the offer must outlive one render: the saved message carries
+// only the deadline, so opening the chat again used to ask a second time. This
+// browser keeps the answer per chat conversation; the move itself is marked in
+// the chat record by the server, which stops a second copy from any device.
+export const WORK_OFFER_ANSWERED_STORAGE_KEY = "ai-control-center-answered-work-offers";
+export const WORK_OFFER_ANSWERED_TTL_MS = 5 * 60 * 1000;
+// An answer stamped in the future would never expire and would sort first in
+// the cap, so only a minute of clock skew is trusted.
+const WORK_OFFER_ANSWERED_FUTURE_TOLERANCE_MS = 60 * 1000;
+const WORK_OFFER_ANSWERED_LIMIT = 50;
+
+/**
+ * Read the stored answers, dropping entries that expired or lost their shape.
+ * @param {Storage} storage
+ * @param {number} [now]
+ * @returns {Record<string, {at: number}>}
+ */
+function readAnsweredOffers(storage, now = Date.now()) {
+  const kept = {};
+  try {
+    const raw = JSON.parse(storage.getItem(WORK_OFFER_ANSWERED_STORAGE_KEY) || "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return kept;
+    for (const [conversationId, item] of Object.entries(raw)) {
+      const at = Number(item?.at);
+      if (
+        !conversationId ||
+        !Number.isFinite(at) ||
+        at - now > WORK_OFFER_ANSWERED_FUTURE_TOLERANCE_MS ||
+        now - at > WORK_OFFER_ANSWERED_TTL_MS
+      )
+        continue;
+      kept[conversationId] = { at };
+    }
+  } catch (error) {
+    return {};
+  }
+  return kept;
+}
+
+/**
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+export function wasOfferAnswered(storage, conversationId, now = Date.now()) {
+  if (!conversationId) return false;
+  return Boolean(readAnsweredOffers(storage, now)[conversationId]);
+}
+
+/**
+ * Write the answers back, keeping only the newest few.
+ * @param {Storage} storage
+ * @param {Record<string, {at: number}>} kept
+ */
+function writeAnsweredOffers(storage, kept) {
+  const newest = Object.keys(kept)
+    .sort((a, b) => kept[b].at - kept[a].at)
+    .slice(0, WORK_OFFER_ANSWERED_LIMIT);
+  const next = {};
+  newest.forEach((id) => {
+    next[id] = kept[id];
+  });
+  try {
+    storage.setItem(WORK_OFFER_ANSWERED_STORAGE_KEY, JSON.stringify(next));
+  } catch (error) {
+    /* Private mode can refuse storage; this page still hides the card. */
+  }
+}
+
+/**
+ * Remember that the offer was answered, so this browser does not ask again.
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {number} [now]
+ */
+export function rememberOfferAnswered(storage, conversationId, now = Date.now()) {
+  if (!conversationId) return;
+  const kept = readAnsweredOffers(storage, now);
+  kept[conversationId] = { at: now };
+  writeAnsweredOffers(storage, kept);
+}
+
+/**
+ * Drop the answer again. A move to work mode that failed did not answer the
+ * question, so the user has to be able to accept once more.
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {number} [now]
+ */
+export function forgetOfferAnswered(storage, conversationId, now = Date.now()) {
+  if (!conversationId) return;
+  const kept = readAnsweredOffers(storage, now);
+  if (!kept[conversationId]) return;
+  delete kept[conversationId];
+  writeAnsweredOffers(storage, kept);
+}
 
 /**
  * @typedef {Object} WorkOfferOptions

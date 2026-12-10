@@ -16,6 +16,22 @@ export function isAutomaticUserPrompt(content, translations) {
   );
 }
 
+/**
+ * Tell whether the end of the transcript already holds this answer.
+ *
+ * A turn that was sent before the user browsed away can finish after the
+ * reopened page attached to the same turn and saved the answer. That late copy
+ * must not add or save the answer a second time.
+ * @param {Record<string, any>[]} messages
+ * @param {unknown} answer
+ * @returns {boolean}
+ */
+export function isSavedAnswer(messages, answer) {
+  const list = messages || [];
+  const last = list[list.length - 1];
+  return Boolean(last) && last.role === "assistant" && last.content === answer;
+}
+
 /** @param {string|null|undefined} title */
 export function normalizeConversationTitle(title) {
   return (String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) || null);
@@ -38,15 +54,19 @@ export function historyMessagePayload(message = {}) {
  * The payload is a new agent conversation, so the original chat record keeps
  * its own kind and history; the messages are copied through the same durable
  * payload filter a normal save uses.
- * @param {{title?: string|null, messages?: Record<string, any>[]}} [conversation]
- * @returns {{kind: "agent", title: string|null, messages: Record<string, any>[]}}
+ * The source chat is named so the server can mark it as moved: that mark is
+ * what stops a second device from carrying the same chat again.
+ * @param {{title?: string|null, messages?: Record<string, any>[], sourceId?: string|null}} [conversation]
+ * @returns {{kind: "agent", title: string|null, messages: Record<string, any>[], source_id?: string}}
  */
-export function workHandoffPayload({ title = null, messages = [] } = {}) {
-  return {
+export function workHandoffPayload({ title = null, messages = [], sourceId = null } = {}) {
+  const payload = {
     kind: "agent",
     title: normalizeConversationTitle(title),
     messages: (Array.isArray(messages) ? messages : []).map(historyMessagePayload),
   };
+  if (typeof sourceId === "string" && sourceId) payload.source_id = sourceId;
+  return payload;
 }
 
 /** Build title operations with page state supplied by the entry module. */

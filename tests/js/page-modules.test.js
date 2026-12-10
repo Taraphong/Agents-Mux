@@ -1,12 +1,62 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { ACTIVE_TURN_FUTURE_TOLERANCE_MS, ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
 import { installLanguageAwareFetch } from "../../templates/index/api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
-import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
+
+test("a running turn is stored so a reload can attach to it", () => {
+  const now = 1_000_000;
+  let turns = rememberActiveTurn([], { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now - 5000 }, now);
+  turns = rememberActiveTurn(turns, { turn_id: "second", conversation_id: "chat-b", kind: "chat", started_at: now - 1000 }, now);
+  // Each conversation only resumes its own turn, newest first when several exist.
+  assert.deepEqual(resumeCandidate(turns, "chat-a", now), { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now - 5000 });
+  assert.equal(resumeCandidate(turns, "chat-c", now), null);
+  assert.equal(resumeCandidate(turns, null, now), null);
+  assert.deepEqual(forgetActiveTurn(turns, "first", now).map((turn) => turn.turn_id), ["second"]);
+  // A finished turn is forgotten; an entry without a turn id is not trusted.
+  assert.deepEqual(normalizeActiveTurns([{ conversation_id: "chat-a" }, { turn_id: "kept", started_at: now }], now), [
+    { turn_id: "kept", conversation_id: null, kind: "chat", started_at: now },
+  ]);
+  // Entries expire so a server restart cannot leave the page waiting forever.
+  assert.deepEqual(normalizeActiveTurns(turns, now + ACTIVE_TURN_TTL_MS + 1), []);
+  // A marker stamped in the future would never expire, so it is dropped.
+  assert.deepEqual(normalizeActiveTurns([{ turn_id: "ahead", started_at: now + ACTIVE_TURN_FUTURE_TOLERANCE_MS + 1 }], now), []);
+  // A little clock skew is still trusted.
+  assert.equal(normalizeActiveTurns([{ turn_id: "skew", started_at: now + 1000 }], now).length, 1);
+  // Remembering the same turn again replaces it instead of duplicating it.
+  assert.equal(rememberActiveTurn(turns, { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now }, now).length, 2);
+});
+
+test("a late duplicate answer is not added to a reopened conversation", () => {
+  const saved = [
+    { role: "user", content: "summarise this" },
+    { role: "assistant", content: "A short summary." },
+  ];
+  // The reopened page already saved this answer, so the original request stops.
+  assert.equal(isSavedAnswer(saved, "A short summary."), true);
+  assert.equal(isSavedAnswer(saved, "A different answer."), false);
+  // Only a finished assistant reply counts, and an empty transcript has none.
+  assert.equal(isSavedAnswer([{ role: "user", content: "A short summary." }], "A short summary."), false);
+  assert.equal(isSavedAnswer([], "A short summary."), false);
+});
+
+test("opening a conversation reattaches its running turn", async () => {
+  // openConversation() owns the DOM, so this guards the call that made the
+  // waiting animation come back; the rest of the page code is not testable here.
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const start = source.indexOf("async function openConversation(");
+  const body = source.slice(start, source.indexOf("\nasync function ", start + 1));
+  assert.ok(body.includes("resumeActiveTurn()"), "openConversation must call resumeActiveTurn()");
+});
 
 test("translations switch language and interpolate values", () => {
   const storage = { value: "", getItem() { return this.value; }, setItem(_key, value) { this.value = value; } };
@@ -61,6 +111,12 @@ test("a chat handoff becomes an agent record with a durable copy of the context"
   messages.push({ role: "user", content: "later turn" });
   assert.equal(payload.messages.length, 2);
   assert.deepEqual(workHandoffPayload(), { kind: "agent", title: null, messages: [] });
+  // The source chat is named so the server can mark it as moved, and a payload
+  // without a source carries no field at all.
+  const moved = workHandoffPayload({ title: "Plan", messages, sourceId: "chat-1" });
+  assert.equal(moved.source_id, "chat-1");
+  assert.equal("source_id" in workHandoffPayload({ title: "Plan", messages }), false);
+  assert.equal("source_id" in workHandoffPayload({ title: "Plan", messages, sourceId: "" }), false);
 });
 
 test("old page-written continuation prompts stay hidden", () => {

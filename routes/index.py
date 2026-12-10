@@ -61,12 +61,14 @@ from core.context import (
 from core.history import (
     HISTORY_LOCK,
     HistoryConflict,
+    HistoryInvalidSource,
     HistoryLocked,
     _write_history_record,
     append_history_messages,
     find_history_file,
     read_history_file,
     save_history,
+    save_work_handoff,
 )
 from core.http_cache import compress_response
 from core.log import APP_LOGS, APP_LOG_LOCK, log_event
@@ -152,7 +154,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
 import os
-import queue
 import uuid
 from pathlib import Path
 import re
@@ -1291,14 +1292,41 @@ def history_append(conversation_id: str):
 
 @index_bp.post("/api/history")
 def history_save():
-    """Store a conversation payload sent by the web UI."""
+    """Store a conversation payload sent by the web UI.
+
+    A work conversation made from a chat names that chat in ``source_id``. The
+    chat is then marked with the work record it moved to, and a second request
+    for the same chat is refused, whichever device sends it.
+    """
     body = request.get_json(silent=True) or {}
     if not isinstance(body.get("messages"), list):
         return jsonify(
             {"error": status_message(request_language(), "history_invalid")}
         ), 400
+    source_id = body.get("source_id")
+    handoff = (
+        isinstance(source_id, str)
+        and bool(source_id)
+        and body.get("kind") == "agent"
+    )
     try:
+        if handoff:
+            record, moved_to = save_work_handoff(body, source_id)
+            if record is None:
+                return jsonify(
+                    {
+                        "error": status_message(
+                            request_language(), "history_handoff_exists"
+                        ),
+                        "work_id": moved_to,
+                    }
+                ), 409
+            return jsonify(record)
         return jsonify(save_history(body))
+    except HistoryInvalidSource:
+        return jsonify(
+            {"error": status_message(request_language(), "history_source_invalid")}
+        ), 400
     except HistoryLocked:
         return jsonify(
             {"error": status_message(request_language(), "history_locked_save")}
@@ -2431,39 +2459,103 @@ def chat_compact():
 # so a continuation can never rewrite a saved history file.
 # ---------------------------------------------------------------------------
 
+# A stored conversation id is a 36-character UUID.
+HISTORY_ID_LENGTH = 36
 AGENT_TURN_TTL_SECONDS = 3600
+# A finished turn waits this long for the page to collect its answer, so a
+# reload that outlives the request can still show the reply. It matches the
+# running-turn TTL because the page keeps its own marker for the same hour: a
+# shorter server TTL made a reload after 15 minutes ask for a dropped turn.
+AGENT_TURN_RESULT_TTL_SECONDS = AGENT_TURN_TTL_SECONDS
 ACTIVE_AGENT_TURNS: dict[str, dict[str, Any]] = {}
 ACTIVE_AGENT_TURNS_LOCK = threading.Lock()
+# Readers of a running turn wait for the next event instead of polling.
+AGENT_TURN_CHANGED = threading.Condition(ACTIVE_AGENT_TURNS_LOCK)
 
 
 def _prune_agent_turns(now: float) -> None:
-    """Drop turns nothing has touched for an hour (caller holds the lock)."""
+    """Drop turns nothing has touched for their TTL (caller holds the lock)."""
     for key, item in list(ACTIVE_AGENT_TURNS.items()):
-        if now - float(item.get("seen_at", 0)) > AGENT_TURN_TTL_SECONDS:
+        ttl = (
+            AGENT_TURN_RESULT_TTL_SECONDS
+            if item.get("done")
+            else AGENT_TURN_TTL_SECONDS
+        )
+        if now - float(item.get("seen_at", 0)) > ttl:
             ACTIVE_AGENT_TURNS.pop(key, None)
 
 
-def _register_agent_turn(turn_id: str) -> None:
+def _new_agent_turn_state(now: float) -> dict[str, Any]:
+    return {
+        "cancelled": False,
+        "seen_at": now,
+        "resumable": False,
+        "conversation_id": "",
+        "kind": "chat",
+        "started_at": now,
+        # A reload replays these before it follows the live turn.
+        "events": [],
+        "final": None,
+        "done": False,
+    }
+
+
+def _register_agent_turn(
+    turn_id: str,
+    *,
+    resumable: bool = False,
+    conversation_id: str = "",
+    kind: str = "chat",
+) -> None:
     """Mark a turn as running, keeping a cancel flag set before it started."""
     now = time.time()
-    with ACTIVE_AGENT_TURNS_LOCK:
+    with AGENT_TURN_CHANGED:
         _prune_agent_turns(now)
-        state = ACTIVE_AGENT_TURNS.setdefault(
-            turn_id, {"cancelled": False, "seen_at": now}
-        )
+        state = ACTIVE_AGENT_TURNS.setdefault(turn_id, _new_agent_turn_state(now))
         state["seen_at"] = now
+        if resumable:
+            # A streaming turn outlives the request that started it: keep its
+            # events and final answer so a reload can attach again.
+            state["resumable"] = True
+            state["conversation_id"] = conversation_id[:HISTORY_ID_LENGTH]
+            state["kind"] = "agent" if kind == "agent" else "chat"
+            state["started_at"] = now
+        AGENT_TURN_CHANGED.notify_all()
 
 
 def _finish_agent_turn(turn_id: str) -> None:
-    """Forget a finished turn, but keep a cancelled marker for its TTL."""
-    with ACTIVE_AGENT_TURNS_LOCK:
+    """Forget a one-shot turn; keep a resumable or cancelled turn for its TTL."""
+    with AGENT_TURN_CHANGED:
         state = ACTIVE_AGENT_TURNS.get(turn_id)
         if state is None:
             return
-        if state.get("cancelled"):
-            state["seen_at"] = time.time()
-        else:
-            ACTIVE_AGENT_TURNS.pop(turn_id, None)
+        state["seen_at"] = time.time()
+        if state.get("resumable") or state.get("cancelled"):
+            return
+        ACTIVE_AGENT_TURNS.pop(turn_id, None)
+
+
+def _publish_agent_event(turn_id: str, name: str, data: Any) -> None:
+    """Buffer one stream event for every reader, present and future."""
+    with AGENT_TURN_CHANGED:
+        state = ACTIVE_AGENT_TURNS.get(turn_id)
+        if state is None or state.get("done"):
+            return
+        state["events"].append((name, data))
+        state["seen_at"] = time.time()
+        AGENT_TURN_CHANGED.notify_all()
+
+
+def _publish_agent_final(turn_id: str, payload: dict[str, Any], status: int) -> None:
+    """Store the end of a turn so a reload can still collect it."""
+    with AGENT_TURN_CHANGED:
+        state = ACTIVE_AGENT_TURNS.get(turn_id)
+        if state is None:
+            return
+        state["final"] = {"payload": payload, "status": status}
+        state["done"] = True
+        state["seen_at"] = time.time()
+        AGENT_TURN_CHANGED.notify_all()
 
 
 def _cancel_agent_turn(turn_id: str) -> None:
@@ -2471,9 +2563,9 @@ def _cancel_agent_turn(turn_id: str) -> None:
     now = time.time()
     with ACTIVE_AGENT_TURNS_LOCK:
         _prune_agent_turns(now)
-        state = ACTIVE_AGENT_TURNS.setdefault(
-            turn_id, {"cancelled": False, "seen_at": now}
-        )
+        # A cancel can arrive before the request-registering the turn, so the
+        # state must already have the shape a stream reader expects.
+        state = ACTIVE_AGENT_TURNS.setdefault(turn_id, _new_agent_turn_state(now))
         state["cancelled"] = True
         state["seen_at"] = now
 
@@ -3348,6 +3440,58 @@ def _wants_stream(body: dict[str, Any]) -> bool:
     return body.get("stream") is True
 
 
+# One stream can end while the turn still has rounds to run; the worker keeps
+# going and the page can attach again after a reload.
+MAX_STREAM_CONTINUATIONS = 6
+
+
+def _turn_event_response(turn_id: str, after: int = 0) -> Response:
+    """Stream a turn's buffered events, then follow it live until it finishes.
+
+    The same reader serves the request that started the turn and a page that
+    reattached after a reload, so buffered events are replayed from *after* and
+    every listener can reach the final answer.
+    """
+
+    def generate():
+        position = max(0, after)
+        # An immediate comment flushes the headers through a reverse proxy.
+        yield ": connected\n\n"
+        while True:
+            with AGENT_TURN_CHANGED:
+                state = ACTIVE_AGENT_TURNS.get(turn_id)
+                if state is None:
+                    return
+                pending = state["events"][position:]
+                final = state.get("final")
+                if not pending and final is None:
+                    AGENT_TURN_CHANGED.wait(timeout=15)
+                    state = ACTIVE_AGENT_TURNS.get(turn_id)
+                    if state is None:
+                        return
+                    pending = state["events"][position:]
+                    final = state.get("final")
+                # Copy under the lock; a slow client must not block the worker.
+                position += len(pending)
+            for name, data in pending:
+                yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+            if final is not None:
+                yield (
+                    f"event: final\ndata: {json.dumps(final, ensure_ascii=False)}\n\n"
+                )
+                return
+            if not pending:
+                # Keep the connection alive while the model or a tool works.
+                yield ": still working\n\n"
+
+    response = Response(stream_with_context(generate()), mimetype="text/event-stream")
+    response.headers["Cache-Control"] = "no-store"
+    # A reverse proxy must not buffer the stream, or tool results arrive at the
+    # end and streaming has no effect.
+    response.headers["X-Accel-Buffering"] = "no"
+    return response
+
+
 def _stream_agent_response(
     body: dict[str, Any],
     continuation: bool = False,
@@ -3356,73 +3500,67 @@ def _stream_agent_response(
 
     The page reads ``tool_result`` events while the turn runs and the final
     ``final`` event carries the same payload a non-streaming request returns.
-    If the client drops the stream, the turn is cancelled at its next checkpoint
-    so a closed tab does not keep running commands.
+    The worker is not tied to the connection: a reload or a closed tab must not
+    stop the work or lose the answer, so the turn runs to its end and a later
+    page can read the buffered events and final payload with
+    ``/api/chat/turn/<turn_id>``. Only ``/api/agent/cancel`` stops a turn.
     """
     turn_id = str(body.get("turn_id") or "").strip()[:100] or uuid.uuid4().hex
     body = {**body, "turn_id": turn_id}
-    events: "queue.Queue[tuple[str, Any] | None]" = queue.Queue()
-    delivered_final = threading.Event()
-    worker_done = threading.Event()
+    _register_agent_turn(
+        turn_id,
+        resumable=True,
+        conversation_id=str(body.get("conversation_id") or ""),
+        kind="agent" if body.get("agent_mode") else "chat",
+    )
 
     @copy_current_request_context
     def work() -> None:
+        payload: dict[str, Any] = {}
+        status = 500
         try:
-            payload, status = _run_agent_turn(
-                body,
-                emit=lambda name, data: events.put((name, data)),
-                continuation=continuation,
-            )
-            events.put(("final", {"payload": payload, "status": status}))
+            current = body
+            for attempt in range(MAX_STREAM_CONTINUATIONS):
+                payload, status = _run_agent_turn(
+                    current,
+                    emit=lambda name, data: _publish_agent_event(turn_id, name, data),
+                    continuation=continuation or attempt > 0,
+                )
+                # The turn's tool-call budget ran out: keep going on the server
+                # so the answer does not depend on the page staying connected.
+                if (
+                    status == 202
+                    and payload.get("continue_needed")
+                    and isinstance(payload.get("new_messages"), list)
+                ):
+                    current = {
+                        **current,
+                        "messages": [
+                            *(current.get("messages") or []),
+                            *payload["new_messages"],
+                        ],
+                    }
+                    continue
+                break
+            if status == 202 and payload.get("continue_needed"):
+                # The turn ran out of rounds, so the answer is partial. Tell the
+                # log instead of stopping without a trace.
+                log_event(
+                    "chat.stream_limit",
+                    "The agent turn reached its continuation limit",
+                    attempts=MAX_STREAM_CONTINUATIONS,
+                )
         except Exception as exc:  # a stream must always end with an event
             log_event(
                 "chat.stream_failed", "The agent stream failed", error=str(exc)[:300]
             )
-            events.put(
-                (
-                    "final",
-                    {
-                        "payload": {
-                            "error": status_message(request_language(), "chat_failed")
-                        },
-                        "status": 500,
-                    },
-                )
-            )
+            payload = {"error": status_message(request_language(), "chat_failed")}
+            status = 500
         finally:
-            worker_done.set()
-            events.put(None)
+            _publish_agent_final(turn_id, payload, status)
 
     threading.Thread(target=work, daemon=True).start()
-
-    def generate():
-        try:
-            while True:
-                item = events.get()
-                if item is None:
-                    return
-                name, data = item
-                if name == "final":
-                    delivered_final.set()
-                yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-        finally:
-            # GeneratorExit means the client went away (closed tab, aborted
-            # fetch). Stop the turn instead of letting it run for a listener
-            # that no longer exists.
-            if not delivered_final.is_set() and not worker_done.is_set():
-                _cancel_agent_turn(turn_id)
-                log_event(
-                    "agent.client_disconnected",
-                    "Stream client disconnected; cancelling the turn",
-                    turn_id=turn_id,
-                )
-
-    response = Response(stream_with_context(generate()), mimetype="text/event-stream")
-    response.headers["Cache-Control"] = "no-store"
-    # A reverse proxy must not buffer the stream, or tool results arrive at the
-    # end and streaming has no effect.
-    response.headers["X-Accel-Buffering"] = "no"
-    return response
+    return _turn_event_response(turn_id)
 
 
 def _json_status(payload: dict[str, Any], status: int) -> Response:
@@ -3454,6 +3592,25 @@ def chat():
         return _stream_agent_response(body)
     payload, status = _run_agent_turn(body)
     return _json_status(payload, status)
+
+
+@index_bp.get("/api/chat/turn/<turn_id>")
+def chat_turn_stream(turn_id: str):
+    """Attach to a turn this browser started, such as after a reload.
+
+    A turn is not tied to its first connection, so the page stores its turn id
+    and reads the buffered events and final answer here when it comes back.
+    """
+    turn_id = turn_id.strip()[:100]
+    after = request.args.get("after", type=int) or 0
+    # Check and attach under one lock: a turn pruned between the two calls would
+    # otherwise answer a page that was told the turn still exists.
+    with ACTIVE_AGENT_TURNS_LOCK:
+        if turn_id not in ACTIVE_AGENT_TURNS:
+            return _json_status(
+                {"error": status_message(request_language(), "turn_not_found")}, 404
+            )
+        return _turn_event_response(turn_id, after=max(0, after))
 
 
 @index_bp.post("/api/agent/continue")
