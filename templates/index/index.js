@@ -6,7 +6,7 @@ import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
-import { WORK_OFFER_SECONDS, createWorkOffer } from "./work-offer.js?v=1";
+import { WORK_OFFER_SECONDS, createWorkOffer, rememberOfferAnswered, wasChatHandedOff, wasOfferAnswered } from "./work-offer.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
@@ -440,6 +440,10 @@ function chatWorkCanMove() {
 // declined or failed move leaves the chat exactly as it was.
 async function performChatHandoff() {
   if (!chatWorkCanMove() || chatBusy || chatHandoffInFlight) return;
+  const chatConversationId = conversationId;
+  // A second accept, such as from a tab that still shows the card, must not
+  // carry the same chat into work mode again.
+  if (wasChatHandedOff(localStorage, chatConversationId)) return;
   if (conversationId && pendingHistoryAppends.has(conversationId)) {
     // The carried transcript must include every turn already written.
     await flushPendingAppends(conversationId);
@@ -461,6 +465,9 @@ async function performChatHandoff() {
     });
     if (!response.ok) throw new Error(t("chat.handoffFailed"));
     saved = await response.json();
+    // Recorded before the page switches, so a reopen cannot offer this chat
+    // again and a retry cannot create a second work record.
+    rememberOfferAnswered(localStorage, chatConversationId, saved.id);
   } catch (error) {
     showNotice(error.message || t("chat.handoffFailed"), true);
     return;
@@ -540,8 +547,16 @@ function continueChatAfterWorkOffer() {
 // page.
 function renderWorkOfferCard(meta) {
   const available = Number(meta.work_offer_until || 0) - Date.now();
-  // A re-render must not bring the question back after its answer or timeout.
-  if (meta.work_offer_closed || available <= 0) return null;
+  // A re-render must not bring the question back after its answer or timeout,
+  // and the saved answer outlives the page: opening the chat again in this
+  // browser must not ask a second time.
+  if (
+    meta.work_offer_closed ||
+    available <= 0 ||
+    wasOfferAnswered(localStorage, conversationId)
+  ) {
+    return null;
+  }
   const card = document.createElement("div");
   card.className = "work-offer";
   card.setAttribute("role", "group");
@@ -563,10 +578,16 @@ function renderWorkOfferCard(meta) {
   decline.textContent = t("chat.workOfferNo");
   actions.append(accept, decline);
   card.append(question, note, actions);
+  // Held so a timer that fires after a conversation switch cannot mark the
+  // conversation now on screen as answered.
+  const offerConversationId = conversationId;
   let offer = null;
   // Declared before the offer so its callbacks can close the same card.
   function close() {
     meta.work_offer_closed = true;
+    // Every answer counts, including a decline or the timeout, so the card
+    // never comes back for this conversation.
+    rememberOfferAnswered(localStorage, offerConversationId);
     if (offer) offer.stop();
     card.remove();
   }

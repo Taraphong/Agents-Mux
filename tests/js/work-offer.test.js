@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { WORK_OFFER_SECONDS, createWorkOffer } from "../../templates/index/work-offer.js";
+import {
+  WORK_OFFER_ANSWERED_TTL_MS,
+  WORK_OFFER_SECONDS,
+  createWorkOffer,
+  rememberOfferAnswered,
+  wasChatHandedOff,
+  wasOfferAnswered,
+} from "../../templates/index/work-offer.js";
+
+function memoryStorage() {
+  let value = "";
+  return {
+    getItem: () => value,
+    setItem: (_key, next) => {
+      value = next;
+    },
+  };
+}
 
 function offerHarness(overrides = {}) {
   let time = 1000;
@@ -83,6 +100,51 @@ test("accepting runs the move once and the timeout can no longer fire", () => {
   offer.accept();
   advance(WORK_OFFER_SECONDS * 1000 + 5000);
   assert.deepEqual(events, ["accept"]);
+});
+
+test("an answered offer stays closed when the chat is opened again", () => {
+  const storage = memoryStorage();
+  const now = 5_000_000;
+
+  assert.equal(wasOfferAnswered(storage, "chat-a", now), false);
+  rememberOfferAnswered(storage, "chat-a", "", now);
+  // Opening the same chat again, even after a reload, finds the answer.
+  assert.equal(wasOfferAnswered(storage, "chat-a", now + 2000), true);
+  // Another conversation keeps its own question.
+  assert.equal(wasOfferAnswered(storage, "chat-b", now + 2000), false);
+  // The record expires, so nothing blocks later work on that chat forever.
+  assert.equal(
+    wasOfferAnswered(storage, "chat-a", now + WORK_OFFER_ANSWERED_TTL_MS + 1),
+    false,
+  );
+  // No conversation, and a storage that refuses writes, ask again or fail safely.
+  assert.equal(wasOfferAnswered(storage, null, now), false);
+  const broken = {
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  assert.equal(wasOfferAnswered(broken, "chat-a", now), false);
+  rememberOfferAnswered(broken, "chat-a", "work-1", now);
+  assert.equal(wasChatHandedOff(broken, "chat-a", now), false);
+});
+
+test("a chat that already moved to work is not carried over twice", () => {
+  const storage = memoryStorage();
+  const now = 6_000_000;
+
+  rememberOfferAnswered(storage, "chat-a", "work-1", now);
+  assert.equal(wasChatHandedOff(storage, "chat-a", now + 1000), true);
+  assert.equal(wasChatHandedOff(storage, "chat-b", now + 1000), false);
+  // A declined or timed-out offer is answered but never moved, so it may not
+  // block a later accept.
+  rememberOfferAnswered(storage, "chat-c", "", now);
+  assert.equal(wasOfferAnswered(storage, "chat-c", now + 1000), true);
+  assert.equal(wasChatHandedOff(storage, "chat-c", now + 1000), false);
+  assert.equal(wasChatHandedOff(storage, null, now), false);
 });
 
 test("the countdown reports the seconds left", () => {

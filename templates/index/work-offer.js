@@ -3,6 +3,90 @@
 // kept free of the DOM so it can be tested without a page; index.js draws the
 // card and supplies the callbacks.
 export const WORK_OFFER_SECONDS = 30;
+// The answer to the offer must outlive one render: the saved message carries
+// only the deadline, so opening the chat again used to ask a second time and a
+// second accept carried the same chat into work mode twice. The answer is kept
+// per chat conversation in this browser for the life of the offer.
+export const WORK_OFFER_ANSWERED_STORAGE_KEY = "ai-control-center-answered-work-offers";
+export const WORK_OFFER_ANSWERED_TTL_MS = 5 * 60 * 1000;
+const WORK_OFFER_ANSWERED_LIMIT = 50;
+
+/**
+ * Read the stored answers, dropping entries that expired or lost their shape.
+ * @param {Storage} storage
+ * @param {number} [now]
+ * @returns {Record<string, {work_id: string, at: number}>}
+ */
+function readAnsweredOffers(storage, now = Date.now()) {
+  const kept = {};
+  try {
+    const raw = JSON.parse(storage.getItem(WORK_OFFER_ANSWERED_STORAGE_KEY) || "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return kept;
+    for (const [conversationId, item] of Object.entries(raw)) {
+      const at = Number(item?.at);
+      if (!conversationId || !Number.isFinite(at) || now - at > WORK_OFFER_ANSWERED_TTL_MS) continue;
+      kept[conversationId] = {
+        work_id: typeof item.work_id === "string" ? item.work_id : "",
+        at,
+      };
+    }
+  } catch (error) {
+    return {};
+  }
+  return kept;
+}
+
+/**
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+export function wasOfferAnswered(storage, conversationId, now = Date.now()) {
+  if (!conversationId) return false;
+  return Boolean(readAnsweredOffers(storage, now)[conversationId]);
+}
+
+/**
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+export function wasChatHandedOff(storage, conversationId, now = Date.now()) {
+  if (!conversationId) return false;
+  return Boolean(readAnsweredOffers(storage, now)[conversationId]?.work_id);
+}
+
+/**
+ * Remember that the offer was answered, with the work record it moved to.
+ * @param {Storage} storage
+ * @param {string|null} conversationId
+ * @param {string} [workId]
+ * @param {number} [now]
+ */
+export function rememberOfferAnswered(
+  storage,
+  conversationId,
+  workId = "",
+  now = Date.now(),
+) {
+  if (!conversationId) return;
+  const kept = readAnsweredOffers(storage, now);
+  kept[conversationId] = { work_id: String(workId || ""), at: now };
+  const newest = Object.keys(kept)
+    .sort((a, b) => kept[b].at - kept[a].at)
+    .slice(0, WORK_OFFER_ANSWERED_LIMIT);
+  const next = {};
+  newest.forEach((id) => {
+    next[id] = kept[id];
+  });
+  try {
+    storage.setItem(WORK_OFFER_ANSWERED_STORAGE_KEY, JSON.stringify(next));
+  } catch (error) {
+    /* Private mode can refuse storage; this page still hides the card. */
+  }
+}
 
 /**
  * @typedef {Object} WorkOfferOptions
