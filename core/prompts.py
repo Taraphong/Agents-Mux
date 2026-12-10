@@ -83,8 +83,8 @@ def service_keys_prompt(
     off ``run_command`` runs the pwd/ls/git allowlist without a shell and
     without the extra environment, so the keys are unusable and stay unnamed.
     When ``key_names`` is given (a job's declared keys), only names present both
-    in Settings and in ``key_names`` are exposed, so a job can never reach a key
-    it did not declare.
+    in Settings and in ``key_names`` are named here, and the scheduler also sets
+    ``COMMAND_KEY_ALLOWLIST`` so the command environment exports nothing else.
     """
     if not bool(settings.get("machine_access", True)):
         return ""

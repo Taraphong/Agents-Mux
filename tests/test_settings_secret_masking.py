@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 
+import core.connectors as connectors_module
 import core.settings_update as settings_update_module
 import routes.index as index_routes
 import routes.shared as shared_routes
@@ -29,13 +30,14 @@ def settings_app(monkeypatch):
         "memory": {"base_url": MEMORY_URL},
         "discord_enabled": False,
         "skills": [],
+        "connectors": {"github": {"token": "ghp_secret", "enabled": True}},
     }
     saved = {}
 
     def fresh():
         return {**stored, "memory": dict(stored["memory"])}
 
-    for module in (index_routes, shared_routes):
+    for module in (index_routes, shared_routes, connectors_module):
         monkeypatch.setattr(module, "load_settings", fresh)
     monkeypatch.setattr(
         index_routes, "get_api_key", lambda provider, settings=None: "k"
@@ -74,6 +76,20 @@ def test_settings_response_masks_credentials_in_both_base_urls(settings_app):
     assert body["memory"]["base_url"] == "https://memory:••••••••@local.example/v1"
     assert "s3cret" not in str(body)
     assert "memsecret" not in str(body)
+
+
+def test_settings_response_never_returns_connector_tokens(settings_app):
+    body = settings_app.client.get("/api/settings").get_json()
+    assert "connectors" not in body
+    assert "ghp_secret" not in str(body)
+
+
+def test_connector_api_returns_state_without_the_token(settings_app):
+    body = settings_app.client.get("/api/connectors").get_json()
+    github = next(item for item in body["items"] if item["id"] == "github")
+    assert github["connected"] is True
+    assert github["enabled"] is True
+    assert "ghp_secret" not in str(body)
 
 
 def test_saving_the_masked_urls_keeps_the_stored_urls(settings_app):

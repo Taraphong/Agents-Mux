@@ -51,7 +51,6 @@ from core.config import (
 )
 from core.env import env_int
 from core.connectors import (
-    CONNECTOR_IDS,
     connector_payload,
     remove_connector,
     save_connector,
@@ -846,12 +845,12 @@ def connector_put(service_id: str):
         return jsonify(
             {"error": status_message(request_language(), "connector_invalid")}
         ), 400
-    if service_id not in CONNECTOR_IDS:
+    try:
+        item = save_connector(service_id, token=token, enabled=enabled)
+    except LookupError:
         return jsonify(
             {"error": status_message(request_language(), "connector_not_found")}
         ), 404
-    try:
-        item = save_connector(service_id, token=token, enabled=enabled)
     except ValueError as exc:
         key = str(exc)
         if key not in {"connector_token_required", "connector_token_invalid"}:

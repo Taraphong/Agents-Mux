@@ -54,6 +54,62 @@ def test_a_sensitive_named_variable_is_not_inherited(monkeypatch):
     ]
 
 
+def test_a_connector_token_is_injected_when_enabled(monkeypatch):
+    monkeypatch.setattr(
+        tools,
+        "load_settings",
+        lambda: {
+            "custom_api_keys": {},
+            "connectors": {"github": {"token": "ghp_secret", "enabled": True}},
+        },
+    )
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    env, injected = tools.command_environment()
+
+    assert env["GITHUB_TOKEN"] == "ghp_secret"
+    assert injected == ["ghp_secret"]
+
+
+def test_a_disabled_connector_is_not_injected(monkeypatch):
+    monkeypatch.setattr(
+        tools,
+        "load_settings",
+        lambda: {
+            "custom_api_keys": {},
+            "connectors": {"github": {"token": "ghp_secret", "enabled": False}},
+        },
+    )
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    env, injected = tools.command_environment()
+
+    assert "GITHUB_TOKEN" not in env
+    assert injected == []
+
+
+def test_a_scheduled_job_gets_only_the_keys_it_declared(monkeypatch):
+    monkeypatch.setattr(
+        tools,
+        "load_settings",
+        lambda: {
+            "custom_api_keys": {"WEATHER": "weather"},
+            "connectors": {"github": {"token": "ghp_secret", "enabled": True}},
+        },
+    )
+    monkeypatch.delenv("WEATHER", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    token = tools.COMMAND_KEY_ALLOWLIST.set(frozenset({"WEATHER"}))
+    try:
+        env, injected = tools.command_environment()
+    finally:
+        tools.COMMAND_KEY_ALLOWLIST.reset(token)
+
+    assert env["WEATHER"] == "weather"
+    assert "GITHUB_TOKEN" not in env
+    assert injected == ["weather"]
+
+
 def test_a_variable_set_by_the_runner_is_not_listed(monkeypatch):
     keys = {"PYTHONUNBUFFERED": "saved"}
     monkeypatch.setattr(tools, "load_settings", lambda: settings_with(keys))

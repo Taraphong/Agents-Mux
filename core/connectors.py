@@ -14,13 +14,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.settings import (
+    CONNECTOR_TOKEN_LIMIT,
     SETTINGS_LOCK,
     load_settings,
     normalize_connectors,
     save_settings,
 )
-
-MAX_CONNECTOR_TOKEN_LENGTH = 4096
 
 
 @dataclass(frozen=True)
@@ -87,14 +86,6 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
 CONNECTOR_IDS = {spec.id for spec in CONNECTOR_CATALOG}
 
 
-def connector_spec(service_id: str) -> ConnectorSpec | None:
-    """Return the catalog entry for *service_id*, or None when unknown."""
-    return next(
-        (spec for spec in CONNECTOR_CATALOG if spec.id == service_id),
-        None,
-    )
-
-
 def stored_connectors(
     settings: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
@@ -148,8 +139,7 @@ def save_connector(
     ``LookupError`` for an unknown service and ``ValueError`` with a localizable
     key when there is nothing safe to store.
     """
-    spec = connector_spec(service_id)
-    if spec is None:
+    if service_id not in CONNECTOR_IDS:
         raise LookupError(service_id)
     with SETTINGS_LOCK:
         current = load_settings()
@@ -158,7 +148,7 @@ def save_connector(
         new_token = str(token or "").strip()
         if "\x00" in new_token:
             raise ValueError("connector_token_invalid")
-        if len(new_token) > MAX_CONNECTOR_TOKEN_LENGTH:
+        if len(new_token) > CONNECTOR_TOKEN_LIMIT:
             raise ValueError("connector_token_invalid")
         if not new_token:
             new_token = str(previous.get("token") or "")

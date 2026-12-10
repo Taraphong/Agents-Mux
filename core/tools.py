@@ -90,6 +90,11 @@ TOOL_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
 TOOL_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar(
     "tool_cancel", default=None
 )
+# A scheduled job may use only the Settings keys it declared. None means the
+# caller did not restrict the environment (an interactive chat turn).
+COMMAND_KEY_ALLOWLIST: contextvars.ContextVar[frozenset[str] | None] = (
+    contextvars.ContextVar("command_key_allowlist", default=None)
+)
 
 
 def tool_cancel_requested() -> bool:
@@ -1418,6 +1423,7 @@ def command_environment() -> tuple[dict[str, str], list[str]]:
     # can use e.g. "$WEATHER_API_KEY" without the value ever reaching the chat.
     # Connector tokens follow the same rule under their service env name.
     injected: list[str] = []
+    allowlist = COMMAND_KEY_ALLOWLIST.get()
     try:
         settings = load_settings()
         extra = {
@@ -1425,6 +1431,8 @@ def command_environment() -> tuple[dict[str, str], list[str]]:
             **connector_environment(settings),
         }
         for name, value in extra.items():
+            if allowlist is not None and name not in allowlist:
+                continue
             if name in env:
                 continue
             env[name] = value

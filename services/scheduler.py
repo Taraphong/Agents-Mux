@@ -36,6 +36,7 @@ from core.schedule_store import cron_matches, load_schedules, update_schedule
 from core.settings import load_settings, normalize_provider
 from core.skills import skills_prompt
 from core.tools import (
+    COMMAND_KEY_ALLOWLIST,
     has_tool_marker,
     parse_tool_requests,
     run_local_tool,
@@ -299,7 +300,19 @@ def execute_schedule(job: dict[str, Any]) -> None:
         }
         messages = clean_messages(context_messages + [prompt_message], settings)
         started_at = time.perf_counter()
-        raw_answer, usage = run_schedule_turn(messages, settings, job)
+        # The job's commands may read only the keys it declared: without this
+        # gate a job could print any saved key or connector token.
+        declared = job.get("key_names")
+        allowed = (
+            frozenset(str(name) for name in declared)
+            if isinstance(declared, list)
+            else frozenset()
+        )
+        allowlist_token = COMMAND_KEY_ALLOWLIST.set(allowed)
+        try:
+            raw_answer, usage = run_schedule_turn(messages, settings, job)
+        finally:
+            COMMAND_KEY_ALLOWLIST.reset(allowlist_token)
         answer = strip_tool_markers(str(raw_answer or "")).strip()
         duration_ms = round((time.perf_counter() - started_at) * 1000)
         problem = schedule_answer_problem(raw_answer)
