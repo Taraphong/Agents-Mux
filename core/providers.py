@@ -1611,8 +1611,8 @@ def provider_cancel_requested() -> bool:
     return bool(check and check())
 
 
-def _abort_response(response: requests.Response) -> None:
-    """Unblock a body read that is still waiting on the provider.
+def _shutdown_response_socket(response: requests.Response) -> None:
+    """Ask the provider connection to end, without touching its read buffer.
 
     requests and urllib3 cannot cancel a response that is already being read,
     so the socket is shut down through the ``http.client`` response urllib3
@@ -1620,6 +1620,9 @@ def _abort_response(response: requests.Response) -> None:
     stops exposing them, only ``response.close()`` is left and the read ends
     when the provider answers, so the change is a slower Stop, not a broken
     page. ``tests/test_provider_cancel.py`` fails if that happens.
+
+    This call does not close the response: closing waits for the buffer lock a
+    reader thread may hold, which would block the caller for the whole answer.
     """
     socket_io = getattr(
         getattr(getattr(response.raw, "_fp", None), "fp", None), "raw", None
@@ -1644,8 +1647,12 @@ def _abort_response(response: requests.Response) -> None:
             "Could not shut the provider socket down",
             error=str(exc)[:200],
         )
-    finally:
-        response.close()
+
+
+def _abort_response(response: requests.Response) -> None:
+    """Shut a response down and close it, for callers with no reader thread."""
+    _shutdown_response_socket(response)
+    response.close()
 
 
 def provider_post(
@@ -1658,11 +1665,12 @@ def provider_post(
 ) -> requests.Response:
     """POST to a provider, keeping the body interruptible while the turn runs.
 
-    The body is consumed in chunks while a watchdog honours the turn's cancel
-    check. A cancelled turn shuts the connection down, so the provider sees the
-    client go away instead of answering into nothing, and the body is cached on
-    the response so ``raise_for_status()``, ``.text`` and ``.json()`` keep
-    working exactly as they did with a blocking ``requests.post``.
+    The body is read in chunks on a worker thread, while this thread watches
+    the turn's cancel check. A cancelled turn shuts the connection down, so the
+    provider sees the client go away instead of answering into nothing, and the
+    body is cached on the response so ``raise_for_status()``, ``.text`` and
+    ``.json()`` keep working exactly as they did with a blocking
+    ``requests.post``.
     """
     if provider_cancel_requested():
         raise ProviderCancelled("The provider request was cancelled before sending")
@@ -1675,47 +1683,71 @@ def provider_post(
         allow_redirects=False,
         stream=True,
     )
-    cancel_check = PROVIDER_CANCEL.get()
-    finished = threading.Event()
-
-    def watch() -> None:
-        while not finished.wait(PROVIDER_CANCEL_POLL_SECONDS):
-            if cancel_check and cancel_check():
-                _abort_response(response)
-                return
-
-    watcher = threading.Thread(target=watch, daemon=True)
-    watcher.start()
     raw = response.raw
     read1 = getattr(raw, "read1", None)
+    cancel_check = PROVIDER_CANCEL.get()
     chunks: list[bytes] = []
-    try:
-        while True:
-            chunk = (
-                read1(PROVIDER_READ_BYTES, decode_content=True)
-                if read1 is not None
-                else raw.read(PROVIDER_READ_BYTES, decode_content=True)
-            )
-            if not chunk:
-                break
-            chunks.append(chunk)
-            # Checked per chunk as well as in the watchdog: this is what ends a
-            # streamed answer as soon as the provider sends its next event.
-            if provider_cancel_requested():
-                break
-    except Exception:
-        # Shutting the socket down breaks the read on purpose; only a real
-        # provider or network failure is reported as one.
-        if not provider_cancel_requested():
-            raise
-    finally:
-        finished.set()
-        watcher.join(timeout=1)
+    reader_failure: list[BaseException] = []
+    finished = threading.Event()
+    arrived = threading.Event()
+
+    def read_body() -> None:
+        """Read the body off the turn's thread so a blocked read can be left."""
+        try:
+            while True:
+                chunk = (
+                    read1(PROVIDER_READ_BYTES, decode_content=True)
+                    if read1 is not None
+                    else raw.read(PROVIDER_READ_BYTES, decode_content=True)
+                )
+                if not chunk:
+                    return
+                chunks.append(chunk)
+                arrived.set()
+                # A streamed answer ends here as soon as the provider sends
+                # its next event, without waiting for the caller to poll.
+                # The check is passed in: a context variable does not follow
+                # the work into a new thread.
+                if cancel_check and cancel_check():
+                    return
+        except BaseException as exc:  # noqa: BLE001 - reported to the caller
+            reader_failure.append(exc)
+        finally:
+            finished.set()
+            arrived.set()
+
+    def stop_request() -> None:
+        """Tell the provider to stop, then close the body in the background.
+
+        ``response.close()`` waits for the read buffer lock, which the reader
+        thread holds while it is blocked on the socket. Closing in this thread
+        would hold the turn for the whole answer, so only the socket shutdown
+        runs here and the close waits in its own daemon thread.
+        """
+        _shutdown_response_socket(response)
+        threading.Thread(target=response.close, daemon=True).start()
+
+    reader = threading.Thread(target=read_body, daemon=True)
+    reader.start()
+    # The reader owns the blocking read. This thread only waits for chunks, so
+    # Stop can act even on a platform where shutting the socket down from
+    # another thread does not interrupt a blocked receive (Windows).
+    while not finished.is_set():
+        if arrived.wait(PROVIDER_CANCEL_POLL_SECONDS):
+            arrived.clear()
+            continue
+        # No chunk arrived for a whole poll window, so the read is blocked and
+        # this thread is the one that must notice the stop.
+        if provider_cancel_requested():
+            stop_request()
+            raise ProviderCancelled("The provider request was cancelled")
     if provider_cancel_requested():
         # Best effort: let the provider see the client go away, so it stops
         # generating instead of streaming into nothing.
-        _abort_response(response)
+        stop_request()
         raise ProviderCancelled("The provider request was cancelled")
+    if reader_failure:
+        raise reader_failure[0]
     # Hand the body to the response so the caller parses it as before.
     response._content = b"".join(chunks)
     response.close()
