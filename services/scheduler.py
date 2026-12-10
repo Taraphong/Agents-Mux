@@ -277,7 +277,7 @@ def execute_schedule(job: dict[str, Any]) -> None:
                 settings.get("system_prompt", ""),
                 agent_profile_prompt(settings),
                 skills_prompt(settings),
-                service_keys_prompt(settings),
+                service_keys_prompt(settings, job.get("key_names")),
                 JOB_RUN_GUIDANCE,
                 schedule_time_note(datetime.now().astimezone()),
                 TOOL_INSTRUCTIONS,

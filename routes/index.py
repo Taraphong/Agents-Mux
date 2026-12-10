@@ -128,6 +128,7 @@ from core.tools import (
     consume_tool_approval,
     has_tool_marker,
     machine_access_enabled,
+    normalize_key_names,
     normalize_question_request,
     parse_tool_requests,
     request_tool_approval,
@@ -461,6 +462,7 @@ def schedules_create():
         return jsonify(
             {"error": status_message(request_language(), "schedule_channel_invalid")}
         ), 400
+    key_names = normalize_key_names(body.get("key_names"))
     job = {
         "id": str(uuid.uuid4()),
         "conversation_id": str(uuid.uuid4()),
@@ -470,6 +472,7 @@ def schedules_create():
         "provider": provider,
         "model": model,
         "discord_channel_id": discord_channel_id,
+        "key_names": key_names,
         "enabled": bool(body.get("enabled", True)),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "last_run_at": None,
@@ -543,6 +546,8 @@ def schedules_update(job_id: str):
                     }
                 ), 400
             job["discord_channel_id"] = discord_channel_id
+        if "key_names" in body:
+            job["key_names"] = normalize_key_names(body["key_names"])
         if "enabled" in body:
             job["enabled"] = bool(body["enabled"])
         save_schedules(jobs)

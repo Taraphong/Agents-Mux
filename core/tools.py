@@ -61,6 +61,7 @@ from core.schedule_store import (
 from core.settings import (
     SETTINGS_LOCK,
     load_settings,
+    normalize_custom_key_name,
     normalize_tool_timeout,
     secret_values,
     stored_custom_api_keys,
@@ -466,6 +467,23 @@ def _handle_create_skill(arguments: dict[str, Any], approved: bool) -> dict[str,
     return result
 
 
+def normalize_key_names(raw: Any) -> list[str]:
+    """Parse and validate key_names input: split strings, trim items, drop invalid."""
+    if isinstance(raw, str):
+        key_names = [item.strip() for item in raw.split(",") if item.strip()]
+    elif isinstance(raw, list):
+        key_names = [str(item).strip() for item in raw if str(item).strip()]
+    else:
+        key_names = []
+    validated_key_names: list[str] = []
+    for name in key_names:
+        try:
+            validated_key_names.append(normalize_custom_key_name(name))
+        except ValueError:
+            continue
+    return validated_key_names
+
+
 def _handle_create_schedule(
     arguments: dict[str, Any], approved: bool
 ) -> dict[str, Any]:
@@ -485,6 +503,7 @@ def _handle_create_schedule(
     discord_channel_id = str(arguments.get("discord_channel_id", "")).strip()[:30]
     if discord_channel_id and not discord_channel_id.isdigit():
         raise ValueError("The Discord Channel ID must be a number")
+    key_names = normalize_key_names(arguments.get("key_names"))
     job = {
         "id": str(uuid.uuid4()),
         "conversation_id": str(uuid.uuid4()),
@@ -494,6 +513,7 @@ def _handle_create_schedule(
         "provider": provider,
         "model": model,
         "discord_channel_id": discord_channel_id,
+        "key_names": key_names,
         "enabled": bool(arguments.get("enabled", True)),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "last_run_at": None,
@@ -527,6 +547,7 @@ def _handle_list_schedules(arguments: dict[str, Any], approved: bool) -> dict[st
             "provider": job.get("provider", ""),
             "model": job.get("model", ""),
             "discord_channel_id": job.get("discord_channel_id", ""),
+            "key_names": job.get("key_names", []),
             "enabled": bool(job.get("enabled", True)),
             "last_status": job.get("last_status", ""),
             "last_run_at": job.get("last_run_at"),
@@ -625,6 +646,8 @@ def _handle_update_schedule(
             if channel_id and not channel_id.isdigit():
                 raise ValueError("The Discord Channel ID must be a number")
             job["discord_channel_id"] = channel_id
+        if "key_names" in arguments:
+            job["key_names"] = normalize_key_names(arguments["key_names"])
         if "enabled" in arguments:
             job["enabled"] = bool(arguments["enabled"])
         save_schedules(jobs)
@@ -1011,6 +1034,10 @@ TOOL_REGISTRY.register(
                     "type": "string",
                     "description": "ไอดีห้อง Discord (ตัวเลือก)",
                 },
+                "key_names": {
+                    "type": "string",
+                    "description": "ชื่อคีย์ API ที่งานนี้ต้องการ คั่นด้วยเครื่องหมายจุลภาค เช่น WEATHER_API_KEY,NEWS_API_KEY (ตัวเลือก)",
+                },
                 "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
             },
             "required": ["name", "schedule", "prompt"],
@@ -1058,6 +1085,10 @@ TOOL_REGISTRY.register(
                 "discord_channel_id": {
                     "type": "string",
                     "description": "ไอดีห้อง Discord ใหม่ (ตัวเลือก)",
+                },
+                "key_names": {
+                    "type": "string",
+                    "description": "ชื่อคีย์ API ที่งานนี้ต้องการ คั่นด้วยเครื่องหมายจุลภาค เช่น WEATHER_API_KEY,NEWS_API_KEY (ตัวเลือก)",
                 },
                 "enabled": {"type": "boolean", "description": "เปิดใช้งานหรือไม่ (ตัวเลือก)"},
             },

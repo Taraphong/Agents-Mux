@@ -4341,6 +4341,10 @@ $("schedule-form").addEventListener("submit", async (event) => {
       provider,
       model,
       discord_channel_id: $("schedule-discord-channel").value.trim(),
+      key_names: $("schedule-key-names").value
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
       prompt: $("schedule-prompt").value.trim(),
       enabled: $("schedule-enabled").checked,
     }),
@@ -4366,6 +4370,7 @@ $("schedule-list").addEventListener("click", async (event) => {
     currentScheduleProvider = $("schedule-provider").value;
     await refreshScheduleModels(job.provider || "", job.model || "");
     $("schedule-discord-channel").value = job.discord_channel_id || "";
+    $("schedule-key-names").value = (job.key_names || []).join(", ");
     $("schedule-prompt").value = job.prompt || "";
     $("schedule-enabled").checked = job.enabled !== false;
     updateScheduleFormMode();
