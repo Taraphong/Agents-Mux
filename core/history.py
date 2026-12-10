@@ -63,8 +63,8 @@ class HistoryLocked(Exception):
     """Raised when a write tries to replace a locked conversation record."""
 
 
-class HistoryHandoffExists(Exception):
-    """Raised when a chat that already moved to work mode is carried again."""
+class HistoryInvalidSource(Exception):
+    """Raised when a work record names a chat that cannot be its source."""
 
 
 @contextmanager
@@ -96,30 +96,52 @@ def save_history(payload: dict[str, Any]) -> dict[str, Any]:
         return _save_history_unlocked(payload)
 
 
-def save_work_handoff(payload: dict[str, Any], source_id: str) -> dict[str, Any]:
+def save_work_handoff(
+    payload: dict[str, Any], source_id: str
+) -> tuple[dict[str, Any] | None, str]:
     """Store one work conversation for a chat, and mark the chat it came from.
 
-    The mark lives in the chat record, not in the browser that asked, so a
+    Returns the new record, or ``None`` and the work id the chat already moved
+    to. The mark lives in the chat record, not in the browser that asked, so a
     second device that still shows the work question cannot carry the same chat
     into work mode again. Deleting the work record lets the chat move once more.
+
+    The mark is written before the work record, so a crash in between leaves a
+    mark that names no record; the check below only counts a mark whose work
+    record still exists, so that chat can move again.
     """
     with history_mutation_lock():
         source_path = find_history_file(source_id) if source_id else None
         source_record = read_history_file(source_path) if source_path else None
-        handoff = (
-            source_record.get("handoff") if isinstance(source_record, dict) else None
-        )
+        if (
+            not isinstance(source_record, dict)
+            or source_record.get("kind") not in {None, "chat"}
+            or payload.get("id") == source_id
+        ):
+            raise HistoryInvalidSource(source_id)
+        handoff = source_record.get("handoff")
         moved_to = handoff.get("work_id") if isinstance(handoff, dict) else ""
         if isinstance(moved_to, str) and moved_to and find_history_file(moved_to):
-            raise HistoryHandoffExists(moved_to)
-        record = _save_history_unlocked(payload)
-        if source_path and isinstance(source_record, dict):
-            source_record["handoff"] = {
-                "work_id": record["id"],
-                "at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            }
+            return None, moved_to
+        previous = handoff if isinstance(handoff, dict) else None
+        work_id = payload.get("id")
+        if not isinstance(work_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", work_id):
+            work_id = str(uuid.uuid4())
+        source_record["handoff"] = {
+            "work_id": work_id,
+            "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+        _write_history_record(source_path, source_record)
+        try:
+            return _save_history_unlocked({**payload, "id": work_id}), ""
+        except Exception:
+            # The work record was not written, so the chat did not move.
+            if previous is None:
+                source_record.pop("handoff", None)
+            else:
+                source_record["handoff"] = previous
             _write_history_record(source_path, source_record)
-        return record
+            raise
 
 
 def history_record_path(path: Path) -> Path:

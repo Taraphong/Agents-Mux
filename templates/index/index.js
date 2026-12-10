@@ -3866,8 +3866,11 @@ async function sendChatMessage(
       // The page may have attached to this same turn again, such as when the
       // user opened the conversation after starting a new chat. That copy
       // already showed and saved the answer, so this request must not write it
-      // a second time.
+      // a second time. Its marker is gone by then, and a marker still present
+      // means nothing collected this turn yet: the answer is new even when an
+      // earlier reply said the same words.
       if (
+        !savedActiveTurns().some((item) => item.turn_id === turnId) &&
         targetConversationId &&
         conversationId === targetConversationId &&
         isSavedAnswer(messages, data.answer)
@@ -4101,7 +4104,12 @@ async function resumeActiveTurn() {
       await saveConversation(sessionToken, { skipTitle: true });
       return;
     }
-    if (!settled) return; // the server may still be working; retry on reload
+    if (!settled) {
+      // The server may still be working, and the marker stays for the next
+      // reload; say so instead of leaving the page silent about the error.
+      showNotice(t("chat.stillRunning"), true);
+      return;
+    }
     const errorMessage = {
       role: "assistant",
       content: t("chat.errorPrefix", { message: e.message }),
@@ -7417,6 +7425,17 @@ async function loadHistoryList() {
     showNotice(t("history.loadFailed", { error: error.message }), true);
   }
 }
+// The chat record names the work conversation it moved to. Only a record that
+// still exists counts as a move; any other answer keeps the mark rather than
+// asking the question again.
+async function handoffWorkExists(workId) {
+  try {
+    const response = await fetch(`/api/history/${encodeURIComponent(workId)}`);
+    return response.ok;
+  } catch (error) {
+    return true;
+  }
+}
 async function openConversation(id) {
   const loadToken = ++historyLoadToken;
   if (pendingHistoryAppends.has(id)) await flushPendingAppends(id);
@@ -7441,9 +7460,18 @@ async function openConversation(id) {
   conversationCreatedAt = record.created_at;
   conversationGeneration = record.generation || record.created_at;
   // The record says whether this chat was already carried into work mode, on
-  // any device, so the question is not asked a second time here.
-  conversationHandoffId =
+  // any device, so the question is not asked a second time here. A mark that
+  // points at a deleted work record did not move anything, so that chat can
+  // still be carried and its question comes back.
+  const handoffWorkId =
     typeof record.handoff?.work_id === "string" ? record.handoff.work_id : "";
+  conversationHandoffId =
+    handoffWorkId && (await handoffWorkExists(handoffWorkId))
+      ? handoffWorkId
+      : "";
+  if (handoffWorkId && !conversationHandoffId) {
+    forgetOfferAnswered(localStorage, record.id);
+  }
   setConversationTitle(
     record.title ||
       record.messages?.find((message) => message.role === "user")
@@ -7497,7 +7525,9 @@ async function openConversation(id) {
   // A turn that is still running on the server belongs to this conversation,
   // so browsing to a new chat and back attaches to it again: the waiting
   // animation comes back and the answer is still collected here.
-  void resumeActiveTurn();
+  void resumeActiveTurn().catch((error) =>
+    showNotice(error.message || t("chat.error"), true),
+  );
   return true;
 }
 async function restoreOpenConversation() {
@@ -8823,7 +8853,9 @@ loadHistoryList();
 restoreOpenConversation()
   .catch(() => {})
   .finally(() => {
-    void resumeActiveTurn();
+    void resumeActiveTurn().catch((error) =>
+      showNotice(error.message || t("chat.error"), true),
+    );
   });
 loadSchedules();
 loadAuthSessions();

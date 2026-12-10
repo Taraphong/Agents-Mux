@@ -61,7 +61,7 @@ from core.context import (
 from core.history import (
     HISTORY_LOCK,
     HistoryConflict,
-    HistoryHandoffExists,
+    HistoryInvalidSource,
     HistoryLocked,
     _write_history_record,
     append_history_messages,
@@ -1311,17 +1311,22 @@ def history_save():
     )
     try:
         if handoff:
-            return jsonify(save_work_handoff(body, source_id))
+            record, moved_to = save_work_handoff(body, source_id)
+            if record is None:
+                return jsonify(
+                    {
+                        "error": status_message(
+                            request_language(), "history_handoff_exists"
+                        ),
+                        "work_id": moved_to,
+                    }
+                ), 409
+            return jsonify(record)
         return jsonify(save_history(body))
-    except HistoryHandoffExists as moved_to:
+    except HistoryInvalidSource:
         return jsonify(
-            {
-                "error": status_message(
-                    request_language(), "history_handoff_exists"
-                ),
-                "work_id": str(moved_to),
-            }
-        ), 409
+            {"error": status_message(request_language(), "history_source_invalid")}
+        ), 400
     except HistoryLocked:
         return jsonify(
             {"error": status_message(request_language(), "history_locked_save")}
@@ -2454,10 +2459,14 @@ def chat_compact():
 # so a continuation can never rewrite a saved history file.
 # ---------------------------------------------------------------------------
 
+# A stored conversation id is a 36-character UUID.
+HISTORY_ID_LENGTH = 36
 AGENT_TURN_TTL_SECONDS = 3600
 # A finished turn waits this long for the page to collect its answer, so a
-# reload that outlives the request can still show the reply.
-AGENT_TURN_RESULT_TTL_SECONDS = 900
+# reload that outlives the request can still show the reply. It matches the
+# running-turn TTL because the page keeps its own marker for the same hour: a
+# shorter server TTL made a reload after 15 minutes ask for a dropped turn.
+AGENT_TURN_RESULT_TTL_SECONDS = AGENT_TURN_TTL_SECONDS
 ACTIVE_AGENT_TURNS: dict[str, dict[str, Any]] = {}
 ACTIVE_AGENT_TURNS_LOCK = threading.Lock()
 # Readers of a running turn wait for the next event instead of polling.
@@ -2508,7 +2517,7 @@ def _register_agent_turn(
             # A streaming turn outlives the request that started it: keep its
             # events and final answer so a reload can attach again.
             state["resumable"] = True
-            state["conversation_id"] = conversation_id[:36]
+            state["conversation_id"] = conversation_id[:HISTORY_ID_LENGTH]
             state["kind"] = "agent" if kind == "agent" else "chat"
             state["started_at"] = now
         AGENT_TURN_CHANGED.notify_all()
@@ -3533,6 +3542,14 @@ def _stream_agent_response(
                     }
                     continue
                 break
+            if status == 202 and payload.get("continue_needed"):
+                # The turn ran out of rounds, so the answer is partial. Tell the
+                # log instead of stopping without a trace.
+                log_event(
+                    "chat.stream_limit",
+                    "The agent turn reached its continuation limit",
+                    attempts=MAX_STREAM_CONTINUATIONS,
+                )
         except Exception as exc:  # a stream must always end with an event
             log_event(
                 "chat.stream_failed", "The agent stream failed", error=str(exc)[:300]
@@ -3585,14 +3602,15 @@ def chat_turn_stream(turn_id: str):
     and reads the buffered events and final answer here when it comes back.
     """
     turn_id = turn_id.strip()[:100]
-    with ACTIVE_AGENT_TURNS_LOCK:
-        known = turn_id in ACTIVE_AGENT_TURNS
-    if not known:
-        return _json_status(
-            {"error": status_message(request_language(), "turn_not_found")}, 404
-        )
     after = request.args.get("after", type=int) or 0
-    return _turn_event_response(turn_id, after=max(0, after))
+    # Check and attach under one lock: a turn pruned between the two calls would
+    # otherwise answer a page that was told the turn still exists.
+    with ACTIVE_AGENT_TURNS_LOCK:
+        if turn_id not in ACTIVE_AGENT_TURNS:
+            return _json_status(
+                {"error": status_message(request_language(), "turn_not_found")}, 404
+            )
+        return _turn_event_response(turn_id, after=max(0, after))
 
 
 @index_bp.post("/api/agent/continue")

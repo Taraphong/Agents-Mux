@@ -145,6 +145,42 @@ def test_a_chat_moves_to_work_mode_only_once(page_client):
     assert listed_titles(page_client, "agent") == ["Move me"]
 
 
+def test_a_move_without_a_saved_chat_is_refused(page_client):
+    """A missing source must not make an unmarked work record."""
+    response = move_chat_to_work(page_client, "00000000-0000-0000-0000-000000000000")
+
+    assert response.status_code == 400
+    assert listed_titles(page_client, "agent") == []
+
+
+def test_a_work_conversation_cannot_be_its_own_source(page_client):
+    created = save_conversation(page_client, "Work turn", "agent", "build it")
+    work_id = created.get_json()["id"]
+
+    own = page_client.post(
+        "/api/history",
+        json={
+            "id": work_id,
+            "title": "Work turn",
+            "kind": "agent",
+            "source_id": work_id,
+            "messages": [{"role": "user", "content": "build it"}],
+        },
+    )
+    assert own.status_code == 400
+    stored = page_client.get(f"/api/history/{work_id}").get_json()
+    assert "handoff" not in stored
+
+
+def test_only_a_chat_can_be_moved_to_work_mode(page_client):
+    created = save_conversation(page_client, "Work turn", "agent", "build it")
+    work_id = created.get_json()["id"]
+
+    response = move_chat_to_work(page_client, work_id)
+    assert response.status_code == 400
+    assert listed_titles(page_client, "agent") == ["Work turn"]
+
+
 def test_a_later_save_of_the_chat_keeps_the_move_mark(page_client):
     created = save_conversation(page_client, "Move me", "chat", "build it")
     chat_id = created.get_json()["id"]

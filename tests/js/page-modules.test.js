@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
+import { ACTIVE_TURN_FUTURE_TOLERANCE_MS, ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
 import { installLanguageAwareFetch } from "../../templates/index/api.js";
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
@@ -25,6 +25,10 @@ test("a running turn is stored so a reload can attach to it", () => {
   ]);
   // Entries expire so a server restart cannot leave the page waiting forever.
   assert.deepEqual(normalizeActiveTurns(turns, now + ACTIVE_TURN_TTL_MS + 1), []);
+  // A marker stamped in the future would never expire, so it is dropped.
+  assert.deepEqual(normalizeActiveTurns([{ turn_id: "ahead", started_at: now + ACTIVE_TURN_FUTURE_TOLERANCE_MS + 1 }], now), []);
+  // A little clock skew is still trusted.
+  assert.equal(normalizeActiveTurns([{ turn_id: "skew", started_at: now + 1000 }], now).length, 1);
   // Remembering the same turn again replaces it instead of duplicating it.
   assert.equal(rememberActiveTurn(turns, { turn_id: "first", conversation_id: "chat-a", kind: "agent", started_at: now }, now).length, 2);
 });

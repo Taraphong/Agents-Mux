@@ -3,6 +3,9 @@
 // state and collect the answer instead of losing it. These helpers are pure data
 // operations so the storage rules are testable without a DOM.
 export const ACTIVE_TURN_TTL_MS = 60 * 60 * 1000;
+// A marker stamped in the future (a clock that moved back, or an edited
+// storage value) would never expire, so this much lead is the most trusted.
+export const ACTIVE_TURN_FUTURE_TOLERANCE_MS = 60 * 1000;
 
 /**
  * @typedef {Object} ActiveTurn
@@ -24,7 +27,11 @@ function cleanTurn(entry, now = Date.now()) {
     typeof entry.turn_id === "string" ? entry.turn_id.trim() : "";
   if (!turnId) return null;
   const startedAt = Number(entry.started_at);
-  if (!Number.isFinite(startedAt) || now - startedAt > ACTIVE_TURN_TTL_MS) {
+  if (
+    !Number.isFinite(startedAt) ||
+    startedAt - now > ACTIVE_TURN_FUTURE_TOLERANCE_MS ||
+    now - startedAt > ACTIVE_TURN_TTL_MS
+  ) {
     return null;
   }
   return {

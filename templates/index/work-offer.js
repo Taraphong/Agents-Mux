@@ -9,6 +9,9 @@ export const WORK_OFFER_SECONDS = 30;
 // the chat record by the server, which stops a second copy from any device.
 export const WORK_OFFER_ANSWERED_STORAGE_KEY = "ai-control-center-answered-work-offers";
 export const WORK_OFFER_ANSWERED_TTL_MS = 5 * 60 * 1000;
+// An answer stamped in the future would never expire and would sort first in
+// the cap, so only a minute of clock skew is trusted.
+const WORK_OFFER_ANSWERED_FUTURE_TOLERANCE_MS = 60 * 1000;
 const WORK_OFFER_ANSWERED_LIMIT = 50;
 
 /**
@@ -24,7 +27,13 @@ function readAnsweredOffers(storage, now = Date.now()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return kept;
     for (const [conversationId, item] of Object.entries(raw)) {
       const at = Number(item?.at);
-      if (!conversationId || !Number.isFinite(at) || now - at > WORK_OFFER_ANSWERED_TTL_MS) continue;
+      if (
+        !conversationId ||
+        !Number.isFinite(at) ||
+        at - now > WORK_OFFER_ANSWERED_FUTURE_TOLERANCE_MS ||
+        now - at > WORK_OFFER_ANSWERED_TTL_MS
+      )
+        continue;
       kept[conversationId] = { at };
     }
   } catch (error) {

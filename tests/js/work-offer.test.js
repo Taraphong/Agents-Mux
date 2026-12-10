@@ -118,6 +118,12 @@ test("an answered offer stays closed when the chat is opened again", () => {
     wasOfferAnswered(storage, "chat-a", now + WORK_OFFER_ANSWERED_TTL_MS + 1),
     false,
   );
+  // An answer stamped in the future would never expire, so it is dropped.
+  const future = memoryStorage();
+  rememberOfferAnswered(future, "chat-a", now);
+  assert.equal(wasOfferAnswered(future, "chat-a", now - 2 * 60 * 1000), false);
+  // A little clock skew is still trusted.
+  assert.equal(wasOfferAnswered(future, "chat-a", now - 1000), true);
   // No conversation, and a storage that refuses writes, ask again or fail safely.
   assert.equal(wasOfferAnswered(storage, null, now), false);
   const broken = {
