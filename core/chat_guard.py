@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 
+from core.connectors import CONNECTOR_CATALOG
 from core.messages import status_message
 
 # A past-tense completion about work the chat mode never ran. A denial is not a
@@ -59,8 +60,9 @@ def chat_answer_repair_instruction(*, temporary: bool = False) -> str:
         )
     return (
         "Your last reply broke the chat-mode rules: it either said the work was done, "
-        "created, saved or written, or it named a keyboard shortcut that the page does "
-        "not offer. Nothing runs in chat mode. Rewrite the answer as two short "
+        "created, saved or written, it named a keyboard shortcut that the page does "
+        "not offer, or it left out where the work continues. Nothing runs in chat "
+        "mode. Rewrite the answer as two short "
         'sentences: the first starts with "I would" and says what you would do, '
         f"{next_step}. Add nothing else, and write it in the language the user wrote in."
     )
@@ -135,6 +137,82 @@ _WORK_DECLINE = re.compile(
 )
 
 
+# A request to reach a saved outside service is work too: only work mode has
+# the connector token, so plain chat has to point at the handoff instead of
+# answering "I cannot reach Slack". A service name alone is not enough
+# ("what is Slack" is a question), so an access verb must be present as well.
+# The service names come from the connector catalog, so a connector added in
+# core/connectors.py is covered here without a second list. A label that is
+# also an ordinary English word ("a linear access pattern") is matched by its
+# capital letter only, so it is listed apart from the case-insensitive names.
+_CAPITALIZED_LABELS = {"Linear"}
+# A Thai access verb is unambiguous next to a name that is also an English word.
+_THAI_ACCESS = re.compile(
+    r"เข้าถึง|เชื่อมต่อ|ส่งข้อความ|ส่งเมล|ส่งอีเมล|อ่านข้อความ|ดึงข้อมูล|ดึงข้อความ"
+)
+_LINEAR_ANY = re.compile(r"\blinear\b", re.IGNORECASE)
+
+
+def _label_pattern(labels: list[str]) -> str:
+    """Return one whole-word alternative for each service label."""
+    # Longest first, so "Google Workspace" wins over a shorter prefix.
+    names = sorted(labels, key=len, reverse=True)
+    return "|".join(
+        r"\b" + r"\s+".join(re.escape(part) for part in name.split()) + r"\b"
+        for name in names
+    )
+
+
+# Labels and aliases come from the connector catalog, so one entry there is
+# enough for both the settings page and this guard.
+_SERVICE_NAMES = [
+    name for spec in CONNECTOR_CATALOG for name in (spec.label, *spec.aliases)
+]
+_EXTERNAL_SERVICE = re.compile(
+    _label_pattern([name for name in _SERVICE_NAMES if name not in _CAPITALIZED_LABELS])
+    + r"|\bconnectors?\b|ตัวเชื่อม",
+    re.IGNORECASE,
+)
+_EXACT_SERVICE = re.compile(
+    _label_pattern([name for name in _SERVICE_NAMES if name in _CAPITALIZED_LABELS])
+    or r"(?!)"
+)
+# Only an action the AI would need a token for counts. "read" and "access" also
+# appear in questions ("I read a post about GitHub", "a GitHub access token"),
+# so each is narrowed: no access tokens or keys, and reading only as a request
+# to the AI.
+_SERVICE_ACCESS = re.compile(
+    r"เข้าถึง|เชื่อมต่อ|ส่งข้อความ|ส่งเมล|ส่งอีเมล|อ่านข้อความ|ดึงข้อมูล|ดึงข้อความ"
+    r"|\baccess\b(?!\s+(?:token|tokens|key|keys|level|levels|rights|permissions?))"
+    r"|\bconnect\b|\breach\b|\bsend\b|\bfetch\b"
+    r"|\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:read|post|search)\b",
+    re.IGNORECASE,
+)
+# A how, why or where question about a service is an explanation, not work:
+# "วิธีเชื่อมต่อ Slack" and "Slack ส่งข้อความไม่ได้ เกิดจากอะไร" must keep
+# their answer. The shared how-question list is not enough here because it has
+# no Thai "วิธี" and no "เกิดจาก".
+_SERVICE_QUESTION = re.compile(
+    r"วิธี|ขั้นตอน|อย่างไร|ยังไง|ทำไม|เกิดจาก|แนะนำ"
+    r"|\bhow\b|\bwhy\b|\bwhat\b|\bwhere\b|\bwhich\b|\bexplain\b|\brecommend\b",
+    re.IGNORECASE,
+)
+
+
+def reaches_service(text: str) -> bool:
+    """Return whether a message asks to reach a saved outside service."""
+    text = text or ""
+    if _SERVICE_QUESTION.search(text):
+        return False
+    if not _SERVICE_ACCESS.search(text):
+        return False
+    if _EXTERNAL_SERVICE.search(text) or _EXACT_SERVICE.search(text):
+        return True
+    # "linear" is also an English word, so a Thai request is needed to accept
+    # it in lower case; an English request must spell the service name.
+    return bool(_THAI_ACCESS.search(text) and _LINEAR_ANY.search(text))
+
+
 def declines_work(text: str) -> bool:
     """Return whether the user turned the offered work down."""
     return bool(_WORK_DECLINE.search(text or ""))
@@ -145,7 +223,7 @@ def requests_work(text: str) -> bool:
     text = text or ""
     if not text.strip() or _HOW_QUESTION.search(text) or declines_work(text):
         return False
-    return bool(_WORK_VERBS.search(text))
+    return bool(_WORK_VERBS.search(text) or reaches_service(text))
 
 
 def has_next_step(text: str, *, temporary: bool = False) -> bool:
@@ -166,6 +244,8 @@ def answer_issues(text: str, *, temporary: bool = False) -> list[str]:
         issues.append("completion_claim")
     if _INVENTED_SHORTCUT.search(text or ""):
         issues.append("invented_shortcut")
+    # A missing next step is not checked here: only the caller knows the user's
+    # message, so routes/index.py adds "missing_next_step" itself.
     # A saved chat decides through the question under the answer, so an answer
     # that presses the user toward work mode gives a second, competing order.
     if not temporary and _PRESSES.search(text or "") and mentions_work_mode(text):

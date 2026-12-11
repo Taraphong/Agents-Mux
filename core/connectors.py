@@ -24,12 +24,17 @@ from core.settings import (
 
 @dataclass(frozen=True)
 class ConnectorSpec:
-    """One external service the Agent can reach with a saved token."""
+    """One external service the Agent can reach with a saved token.
+
+    ``aliases`` holds other names a user may type for the same token, so the
+    chat guard covers them without a second list.
+    """
 
     id: str
     label: str
     env_key: str
     docs_url: str = ""
+    aliases: tuple[str, ...] = ()
 
 
 CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
@@ -62,6 +67,7 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
         "Google Workspace",
         "GOOGLE_ACCESS_TOKEN",
         "https://developers.google.com/oauthplayground",
+        aliases=("Gmail", "Google Drive", "Google Calendar"),
     ),
     ConnectorSpec(
         "linear",

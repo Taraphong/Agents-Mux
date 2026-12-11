@@ -129,6 +129,33 @@ def test_an_answer_that_orders_the_handoff_press_is_a_second_order():
     assert answer_issues(answer, temporary=True) == []
 
 
+def test_the_fallback_answer_fits_a_build_request_and_a_service_request():
+    # The fixed answer must not claim that a file was made: the turn may have
+    # asked to reach Slack instead, where nothing is created or saved either.
+    for language in ("th", "en"):
+        text = safe_chat_answer(language)
+        assert "created" not in text.lower()
+        assert "saved" not in text.lower()
+        assert "สร้าง" not in text
+        assert "บันทึก" not in text
+        assert mentions_work_mode(text)
+        assert answer_issues(text) == []
+
+
+def test_a_service_question_that_breaks_the_rules_twice_uses_the_fallback(monkeypatch):
+    # The model answered "I cannot access Slack" twice, so the page showed the
+    # fixed answer, and the question under it was the only way forward.
+    body, calls = post_chat(
+        monkeypatch,
+        ["ฉันไม่สามารถเข้าถึง Slack ได้", "ฉันไม่สามารถเข้าถึง Slack ได้"],
+        {"messages": [{"role": "user", "content": "เข้าถึง slack ได้ไหม"}], "lang": "th"},
+    )
+
+    assert body["answer"] == safe_chat_answer("th")
+    assert body["work_offer"] is True
+    assert len(calls) == 2
+
+
 def test_the_fallback_answer_follows_its_own_mode_rules():
     # A temporary fallback names New chat, which is right there and a competing
     # order only in a saved chat, where the question decides.
@@ -272,6 +299,65 @@ def test_a_work_request_is_told_apart_from_a_question():
         "why does this test fail",
     ):
         assert not requests_work(text), text
+
+
+def test_a_request_to_reach_a_saved_service_is_work():
+    # Plain chat has no connector token, so reaching Slack has to point at the
+    # handoff instead of answering "I cannot reach Slack".
+    for text in (
+        "เข้าถึง slack ได้ไหม",
+        "เชื่อมต่อ GitHub ให้หน่อย",
+        "ส่งข้อความใน slack",
+        "can you access Slack",
+        "can you read my Slack messages",
+        "fetch my Notion pages",
+        "Linear เข้าถึงได้ไหม",
+        # A Thai request is clear even when the name is lower case, and the
+        # Google aliases share the Google Workspace token.
+        "linear เข้าถึงได้ไหม",
+        "อ่านข้อความใน Gmail ให้หน่อย",
+        "ดึงข้อมูลจาก Google Drive",
+    ):
+        assert requests_work(text), text
+    # A question about a service is an explanation, not work.
+    for text in (
+        "Slack คืออะไร",
+        "what is Slack",
+        "how do I use Slack",
+        # The service name plus a common word is not a request: these were
+        # rewritten into a work offer before the patterns were narrowed.
+        "I read a post about GitHub Actions",
+        "where can I find a GitHub access token",
+        "วิธีเชื่อมต่อ Slack กับ Notion",
+        "Slack ส่งข้อความไม่ได้ เกิดจากอะไร",
+        "a linear access pattern for the cache",
+    ):
+        assert not requests_work(text), text
+
+
+def test_every_catalog_connector_counts_without_a_second_list():
+    # The names come from CONNECTOR_CATALOG, so a connector added there is
+    # covered here too.
+    from core.connectors import CONNECTOR_CATALOG
+
+    for spec in CONNECTOR_CATALOG:
+        for name in (spec.label, *spec.aliases):
+            assert requests_work(f"เข้าถึง {name} ได้ไหม"), name
+
+
+def test_a_service_question_without_a_handoff_is_rewritten(monkeypatch):
+    # The live host answered "ฉันไม่สามารถเข้าถึง Slack ได้" and showed no
+    # work-mode question under it.
+    rewritten = "ฉันจะใช้ Slack ในโหมดงาน. งานนี้ต้องทำต่อในโหมดงาน"
+    body, calls = post_chat(
+        monkeypatch,
+        ["ฉันไม่สามารถเข้าถึง Slack ได้ หากต้องการความช่วยเหลืออื่น ๆ โปรดบอก", rewritten],
+        {"messages": [{"role": "user", "content": "เข้าถึง slack ได้ไหม"}], "lang": "th"},
+    )
+
+    assert body["answer"] == rewritten
+    assert body["work_offer"] is True
+    assert len(calls) == 2
 
 
 def test_a_declined_offer_is_not_a_work_request():

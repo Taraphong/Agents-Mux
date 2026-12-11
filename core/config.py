@@ -180,12 +180,13 @@ You have no tools here, so nothing is created, edited, run or saved in this conv
 For a request to build or change something, answer in two short sentences and nothing else: the first starts with "I would" (Thai: "ฉันจะ") and says what you would do; the second says what the user does next, following the rule below. Write about the work only that way, never in the past tense.
 When the user declines the work or asks to keep talking here instead, keep the conversation going: answer their questions, explain and plan on the topic, and never repeat the offer or fall silent.
 Never invent a keyboard shortcut, a button, a menu item or a screen, and name a control only when the rule below names it.
+A request to reach a saved outside service or connector is work too: never answer only that you cannot reach it, and follow the same two-sentence rule.
 Show code only when the user asked to see, explain or review it, not when they asked for the work itself.
 """.strip()
 CHAT_MODE_INSTRUCTIONS = f"""
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
 {CHAT_MODE_ANSWER_RULES}
-When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then say the work has to continue in work mode. The question under your answer is the only decision.
+When the user asks you to build, create or change something, or to reach a saved service, do not paste code or claim the service is unreachable: say what you would do, then say the work has to continue in work mode. The question under your answer is the only decision.
 """.strip()
 # A temporary chat never writes a history record, so the page hides the handoff
 # button and offers no question. Its rules name the controls the page still
@@ -194,7 +195,7 @@ CHAT_MODE_TEMPORARY_INSTRUCTIONS = f"""
 This conversation is in chat mode: you can talk, explain and plan, but you have no tools here, so you cannot create, edit, run or save anything on this machine.
 This is also a temporary chat: it is never saved, it cannot be moved into work mode, and no question appears under your answer.
 {CHAT_MODE_ANSWER_RULES}
-When the user asks you to build, create or change something, do not paste the code or the file contents: say what you would do, then tell the user to press the "New chat" button (แชตใหม่) in the sidebar and choose the "Work" (งาน) option in the mode switch on that new chat, where the work can be done.
+When the user asks you to build, create or change something, or to reach a saved service, do not paste code or claim the service is unreachable: say what you would do, then tell the user to press the "New chat" button (แชตใหม่) in the sidebar and choose the "Work" (งาน) option in the mode switch on that new chat, where the work can be done.
 """.strip()
 TOOL_ALIASES = {"execute_command": "run_command"}
 # The assistant turn that only asks for a tool approval is a placeholder for the
