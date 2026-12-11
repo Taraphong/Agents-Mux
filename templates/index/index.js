@@ -5960,18 +5960,27 @@ async function deleteCustomApiKey(name) {
   }
 }
 let connectorItems = [];
+const expandedConnectors = new Set();
 function connectorCardElement(item) {
   const card = document.createElement("div");
   card.className = item.connected
     ? "connector-card connected"
     : "connector-card";
   card.dataset.connector = item.id;
+  const open = expandedConnectors.has(item.id);
+  card.classList.toggle("open", open);
 
-  const head = document.createElement("div");
-  head.className = "connector-head";
-  const titleWrap = document.createElement("div");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "connector-toggle";
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-controls", `connector-body-${item.id}`);
+  toggle.title = t("connectors.toggle");
+
   const title = document.createElement("strong");
+  title.className = "connector-name";
   title.textContent = item.label;
+
   const status = document.createElement("span");
   status.className = item.connected
     ? "connector-status connected"
@@ -5979,20 +5988,38 @@ function connectorCardElement(item) {
   status.textContent = item.connected
     ? t("connectors.connected")
     : t("connectors.notConnected");
-  titleWrap.append(title, status);
-  head.appendChild(titleWrap);
-  if (item.docs_url) {
-    const docs = document.createElement("a");
-    docs.href = item.docs_url;
-    docs.target = "_blank";
-    docs.rel = "noopener noreferrer";
-    docs.textContent = t("connectors.docs");
-    head.appendChild(docs);
-  }
+
+  const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chevron.setAttribute("viewBox", "0 0 24 24");
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.classList.add("connector-chevron");
+  const chevronPath = document.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "path",
+  );
+  chevronPath.setAttribute("d", "M6 9l6 6 6-6");
+  chevron.appendChild(chevronPath);
+
+  toggle.append(title, status, chevron);
+
+  const body = document.createElement("div");
+  body.className = "connector-body";
+  body.id = `connector-body-${item.id}`;
+  body.hidden = !open;
 
   const desc = document.createElement("p");
   desc.className = "hint connector-desc";
   desc.textContent = t(`connectors.desc.${item.id}`);
+  body.appendChild(desc);
+  if (item.docs_url) {
+    const docs = document.createElement("a");
+    docs.className = "connector-docs";
+    docs.href = item.docs_url;
+    docs.target = "_blank";
+    docs.rel = "noopener noreferrer";
+    docs.textContent = t("connectors.docs");
+    body.appendChild(docs);
+  }
 
   const form = document.createElement("div");
   form.className = "connector-form";
@@ -6039,7 +6066,18 @@ function connectorCardElement(item) {
   }
 
   form.append(tokenLabel, enableLabel, envHint, actions);
-  card.append(head, desc, form);
+  body.appendChild(form);
+
+  toggle.addEventListener("click", () => {
+    const next = !card.classList.contains("open");
+    card.classList.toggle("open", next);
+    body.hidden = !next;
+    toggle.setAttribute("aria-expanded", String(next));
+    if (next) expandedConnectors.add(item.id);
+    else expandedConnectors.delete(item.id);
+  });
+
+  card.append(toggle, body);
   return card;
 }
 function renderConnectors() {
