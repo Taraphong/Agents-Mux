@@ -29,7 +29,9 @@ class ConnectorSpec:
     """One external service the Agent can reach with a saved token.
 
     ``aliases`` holds other names a user may type for the same token, so the
-    chat guard covers them without a second list.
+    chat guard covers them without a second list. ``commands`` holds the
+    executables of the service, so a failed command is credited to the right
+    card without guessing from any mention of the name.
     """
 
     id: str
@@ -37,6 +39,7 @@ class ConnectorSpec:
     env_key: str
     docs_url: str = ""
     aliases: tuple[str, ...] = ()
+    commands: tuple[str, ...] = ()
 
 
 CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
@@ -45,24 +48,28 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
         "GitHub",
         "GITHUB_TOKEN",
         "https://github.com/settings/tokens",
+        commands=("gh", "github"),
     ),
     ConnectorSpec(
         "notion",
         "Notion",
         "NOTION_TOKEN",
         "https://www.notion.so/my-integrations",
+        commands=("notion",),
     ),
     ConnectorSpec(
         "slack",
         "Slack",
         "SLACK_BOT_TOKEN",
         "https://api.slack.com/apps",
+        commands=("slack",),
     ),
     ConnectorSpec(
         "telegram",
         "Telegram",
         "TELEGRAM_BOT_TOKEN",
         "https://core.telegram.org/bots#botfather",
+        commands=("telegram",),
     ),
     ConnectorSpec(
         "google",
@@ -70,70 +77,76 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
         "GOOGLE_ACCESS_TOKEN",
         "https://developers.google.com/oauthplayground",
         aliases=("Gmail", "Google Drive", "Google Calendar"),
+        commands=("gmail", "gdrive"),
     ),
     ConnectorSpec(
         "linear",
         "Linear",
         "LINEAR_API_KEY",
         "https://linear.app/settings/api",
+        commands=("linear",),
     ),
     ConnectorSpec(
         "jira",
         "Jira",
         "JIRA_API_TOKEN",
         "https://id.atlassian.com/manage-profile/security/api-tokens",
+        commands=("jira",),
     ),
     ConnectorSpec(
         "airtable",
         "Airtable",
         "AIRTABLE_API_KEY",
         "https://airtable.com/create/tokens",
+        commands=("airtable",),
     ),
 )
 
 CONNECTOR_IDS = {spec.id for spec in CONNECTOR_CATALOG}
 
 # A connector has no tool of its own: the Agent reaches a service by running a
-# command with the token in the environment. A command that names the service
-# is therefore the only sign of which token the Agent tried to use, so a failed
-# one marks that service in memory for the page. Values stay out of this: only
-# the service id is kept, and a restart clears it.
+# command with the token in the environment. Only two signs show that a command
+# really used one service: it reads that service's token variable, or it runs
+# that service's own command. A bare mention of the name is not enough, because
+# a general command that fails would mark cards the Agent never touched.
 _CONNECTOR_STATE_LOCK = threading.Lock()
 _failed_connectors: set[str] = set()
 
 
-def _service_pattern(spec: ConnectorSpec) -> re.Pattern[str]:
-    """Return one whole-word pattern for a service label, alias and env name."""
-    names = sorted(
-        (spec.label, *spec.aliases, spec.env_key), key=len, reverse=True
-    )
-    return re.compile(
-        "|".join(
-            r"(?<!\w)"
-            + r"\s+".join(re.escape(part) for part in name.split())
-            + r"(?!\w)"
-            for name in names
-        ),
-        re.IGNORECASE,
-    )
+def _use_pattern(spec: ConnectorSpec) -> re.Pattern[str]:
+    """Return one pattern for a token use and for the service's own command."""
+    env = re.escape(spec.env_key)
+    # "$NAME", "${NAME}" and "%NAME%" cover every way a shell reads a token.
+    parts = [rf"\$\{{?{env}\}}?", rf"%{env}%"]
+    if spec.commands:
+        # The name must start a command: at the start of the text, after a
+        # separator such as ";" or "&&", or after a prefix like "sudo". A
+        # mention later in the line is an argument, not a call.
+        names = "|".join(
+            re.escape(name) for name in sorted(spec.commands, key=len, reverse=True)
+        )
+        parts.append(
+            rf"(?:^|[;&|(\n`]|\$\()\s*"
+            rf"(?:sudo\s+|env\s+|time\s+|command\s+|nohup\s+)*"
+            rf"(?:[\w.~+/\-]*/)*{names}(?![\w])"
+        )
+    return re.compile("|".join(parts), re.IGNORECASE)
 
 
-_CONNECTOR_PATTERNS = {
-    spec.id: _service_pattern(spec) for spec in CONNECTOR_CATALOG
-}
+_CONNECTOR_USE_PATTERNS = {spec.id: _use_pattern(spec) for spec in CONNECTOR_CATALOG}
 
 
 def record_command_result(command: str, ok: bool) -> None:
-    """Mark, or clear, each connector that a finished command named.
+    """Mark, or clear, each connector that a finished command used.
 
-    A successful command clears the service it names, so the red frame goes
+    A successful command clears the service it used, so the red frame goes
     away once the Agent reaches it again.
     """
     text = command or ""
     if not text:
         return
     with _CONNECTOR_STATE_LOCK:
-        for service_id, pattern in _CONNECTOR_PATTERNS.items():
+        for service_id, pattern in _CONNECTOR_USE_PATTERNS.items():
             if not pattern.search(text):
                 continue
             if ok:
