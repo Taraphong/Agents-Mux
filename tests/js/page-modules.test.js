@@ -8,7 +8,8 @@ import { attachmentExtension, attachmentKind, attachmentSize } from "../../templ
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
-import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
+import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
+import { createViewRefresh } from "../../templates/index/view-refresh.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -157,10 +158,11 @@ test("settings normalizers select safe defaults and keep custom URLs empty", () 
   assert.deepEqual(liveModelChoices([], "", "gemini-old"), ["gemini-old"]);
 });
 
-test("schedule refresh polls only on the visible schedule view", () => {
+test("a view refresh polls only on its own visible view", () => {
   let callback, clears = 0, calls = 0, view = "chat", hidden = false;
-  const refresh = createScheduleRefresh({
-    loadSchedules: () => { calls += 1; }, activeView: () => view, isHidden: () => hidden,
+  const refresh = createViewRefresh({
+    view: "schedule",
+    refresh: () => { calls += 1; }, activeView: () => view, isHidden: () => hidden,
     setIntervalFn: (fn) => { callback = fn; return 7; }, clearIntervalFn: (id) => { assert.equal(id, 7); clears += 1; },
   });
   refresh.start(); callback(); assert.equal(calls, 0);

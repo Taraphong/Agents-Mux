@@ -7,8 +7,10 @@ import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
+import { connectorCardState } from "./connector-card.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
-import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
+import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
+import { createViewRefresh } from "./view-refresh.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.
@@ -2254,7 +2256,12 @@ document.querySelectorAll("nav button").forEach((button) =>
       loadAuthSessions();
       loadServerStatus();
     }
-    if (button.dataset.view === "connectors") loadConnectors();
+    if (button.dataset.view === "connectors") {
+      loadConnectors();
+      connectorRefresh.start();
+    } else {
+      connectorRefresh.stop();
+    }
     if (button.dataset.view === "schedule") {
       loadSchedules();
       startScheduleRefresh();
@@ -4213,14 +4220,28 @@ async function loadSchedules(options = {}) {
     scheduleLoadInFlight = false;
   }
 }
-const scheduleRefresh = createScheduleRefresh({
-  loadSchedules: (options) => loadSchedules(options),
+const scheduleRefresh = createViewRefresh({
+  view: "schedule",
+  refresh: () => loadSchedules({ quiet: true }),
   activeView,
   isHidden: () => document.hidden,
 });
 function stopScheduleRefresh() { scheduleRefresh.stop(); }
 function startScheduleRefresh() { scheduleRefresh.start(); }
 document.addEventListener("visibilitychange", scheduleRefresh.onVisibilityChange);
+// The connector cards show what a running turn did, so they read the state
+// again while their view is open.
+const connectorRefresh = createViewRefresh({
+  view: "connectors",
+  refresh: refreshConnectorStates,
+  activeView,
+  isHidden: () => document.hidden,
+  intervalMs: 10000,
+});
+document.addEventListener(
+  "visibilitychange",
+  connectorRefresh.onVisibilityChange,
+);
 let memoryStatusCache = null;
 let memoryEntriesCache = { items: [], dreams: "" };
 // Two loads can finish out of order; only the newest may update the caches.
@@ -5960,39 +5981,73 @@ async function deleteCustomApiKey(name) {
   }
 }
 let connectorItems = [];
+const expandedConnectors = new Set();
+// The colours come from connector-card.js: green while the Agent may use the
+// token, orange when the user turned it off, red after a failed Agent call.
+function applyConnectorState(card, item) {
+  const state = connectorCardState(item);
+  card.classList.toggle("connected", state.connected);
+  card.classList.toggle("enabled", state.enabled);
+  card.classList.toggle("failed", state.failed);
+  const status = card.querySelector(".connector-status");
+  if (!status) return;
+  status.classList.toggle("connected", state.status === "connected");
+  status.classList.toggle("disabled", state.status === "disabled");
+  status.classList.toggle("failed", state.status === "failed");
+  status.textContent = t(state.statusKey);
+}
 function connectorCardElement(item) {
   const card = document.createElement("div");
-  card.className = item.connected
-    ? "connector-card connected"
-    : "connector-card";
+  card.className = "connector-card";
   card.dataset.connector = item.id;
+  const open = expandedConnectors.has(item.id);
+  card.classList.toggle("open", open);
 
-  const head = document.createElement("div");
-  head.className = "connector-head";
-  const titleWrap = document.createElement("div");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "connector-toggle";
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-controls", `connector-body-${item.id}`);
+  toggle.title = t("connectors.toggle");
+
   const title = document.createElement("strong");
+  title.className = "connector-name";
   title.textContent = item.label;
+
   const status = document.createElement("span");
-  status.className = item.connected
-    ? "connector-status connected"
-    : "connector-status";
-  status.textContent = item.connected
-    ? t("connectors.connected")
-    : t("connectors.notConnected");
-  titleWrap.append(title, status);
-  head.appendChild(titleWrap);
-  if (item.docs_url) {
-    const docs = document.createElement("a");
-    docs.href = item.docs_url;
-    docs.target = "_blank";
-    docs.rel = "noopener noreferrer";
-    docs.textContent = t("connectors.docs");
-    head.appendChild(docs);
-  }
+  status.className = "connector-status";
+
+  const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chevron.setAttribute("viewBox", "0 0 24 24");
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.classList.add("connector-chevron");
+  const chevronPath = document.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "path",
+  );
+  chevronPath.setAttribute("d", "M6 9l6 6 6-6");
+  chevron.appendChild(chevronPath);
+
+  toggle.append(title, status, chevron);
+
+  const body = document.createElement("div");
+  body.className = "connector-body";
+  body.id = `connector-body-${item.id}`;
+  body.hidden = !open;
 
   const desc = document.createElement("p");
   desc.className = "hint connector-desc";
   desc.textContent = t(`connectors.desc.${item.id}`);
+  body.appendChild(desc);
+  if (item.docs_url) {
+    const docs = document.createElement("a");
+    docs.className = "connector-docs";
+    docs.href = item.docs_url;
+    docs.target = "_blank";
+    docs.rel = "noopener noreferrer";
+    docs.textContent = t("connectors.docs");
+    body.appendChild(docs);
+  }
 
   const form = document.createElement("div");
   form.className = "connector-form";
@@ -6039,7 +6094,19 @@ function connectorCardElement(item) {
   }
 
   form.append(tokenLabel, enableLabel, envHint, actions);
-  card.append(head, desc, form);
+  body.appendChild(form);
+
+  toggle.addEventListener("click", () => {
+    const next = !card.classList.contains("open");
+    card.classList.toggle("open", next);
+    body.hidden = !next;
+    toggle.setAttribute("aria-expanded", String(next));
+    if (next) expandedConnectors.add(item.id);
+    else expandedConnectors.delete(item.id);
+  });
+
+  card.append(toggle, body);
+  applyConnectorState(card, item);
   return card;
 }
 function renderConnectors() {
@@ -6048,15 +6115,41 @@ function renderConnectors() {
   grid.innerHTML = "";
   connectorItems.forEach((item) => grid.appendChild(connectorCardElement(item)));
 }
+async function fetchConnectorItems() {
+  const response = await fetch("/api/connectors");
+  if (!response.ok) throw new Error(t("connectors.loadFailed"));
+  const data = await response.json();
+  return Array.isArray(data.items) ? data.items : [];
+}
 async function loadConnectors() {
   try {
-    const response = await fetch("/api/connectors");
-    if (!response.ok) throw new Error(t("connectors.loadFailed"));
-    const data = await response.json();
-    connectorItems = Array.isArray(data.items) ? data.items : [];
+    connectorItems = await fetchConnectorItems();
     renderConnectors();
   } catch (error) {
     showNotice(error.message || t("connectors.loadFailed"), true);
+  }
+}
+// A failed Agent call can happen in another tab or during a chat turn, so the
+// open view reads the state again. Only the colours change: rebuilding the
+// cards would drop a token the user is typing.
+async function refreshConnectorStates() {
+  const grid = $("connector-grid");
+  if (!grid) return;
+  try {
+    const items = await fetchConnectorItems();
+    connectorItems = items;
+    const cards = Array.from(grid.querySelectorAll("[data-connector]"));
+    // A connector added or removed elsewhere needs a full render.
+    if (cards.length !== items.length) {
+      renderConnectors();
+      return;
+    }
+    items.forEach((item) => {
+      const card = grid.querySelector(`[data-connector="${item.id}"]`);
+      if (card) applyConnectorState(card, item);
+    });
+  } catch (error) {
+    // Keep the state that is already shown when the refresh fails.
   }
 }
 async function saveConnector(id) {

@@ -264,7 +264,10 @@ export const I18N = {
     "connectors.hint":
       "โทเคนเก็บไว้ในเครื่องนี้เท่านั้น หน้านี้ไม่แสดงค่าที่บันทึกไว้ Agent จะใช้โทเคนผ่านตัวแปรสภาพแวดล้อม",
     "connectors.connected": "เชื่อมต่อแล้ว",
+    "connectors.toggle": "แสดงหรือซ่อนการตั้งค่า",
     "connectors.notConnected": "ยังไม่เชื่อมต่อ",
+    "connectors.disabled": "ปิดใช้งานอยู่",
+    "connectors.callFailed": "เรียกใช้ไม่สำเร็จ",
     "connectors.tokenLabel": "โทเคนหรือ API key",
     "connectors.tokenPlaceholder": "วางโทเคนของบริการนี้",
     "connectors.tokenKeepPlaceholder": "เว้นว่างเพื่อใช้โทเคนเดิม",
@@ -1199,7 +1202,10 @@ export const I18N = {
     "connectors.hint":
       "Tokens stay on this machine. This page never shows a saved value. The Agent reads each token through an environment variable.",
     "connectors.connected": "Connected",
+    "connectors.toggle": "Show or hide settings",
     "connectors.notConnected": "Not connected",
+    "connectors.disabled": "Disabled",
+    "connectors.callFailed": "Last call failed",
     "connectors.tokenLabel": "Token or API key",
     "connectors.tokenPlaceholder": "Paste this service token",
     "connectors.tokenKeepPlaceholder": "Leave blank to keep the saved token",

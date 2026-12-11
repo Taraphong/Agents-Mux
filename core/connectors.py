@@ -6,10 +6,12 @@ as an environment variable, the same way custom API keys are. This module keeps
 the id, label, environment name and token page in one place, so the settings
 page and the tool environment cannot disagree.
 
-Tokens never leave the server: the page receives ``connected``/``enabled``
-flags only, and the settings snapshot shows names without values.
+Tokens never leave the server: the page receives ``connected``/``enabled`` and
+``failed`` flags only, and the settings snapshot shows names without values.
 """
 
+import re
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,7 +29,9 @@ class ConnectorSpec:
     """One external service the Agent can reach with a saved token.
 
     ``aliases`` holds other names a user may type for the same token, so the
-    chat guard covers them without a second list.
+    chat guard covers them without a second list. ``commands`` holds the
+    executables of the service, so a failed command is credited to the right
+    card without guessing from any mention of the name.
     """
 
     id: str
@@ -35,6 +39,7 @@ class ConnectorSpec:
     env_key: str
     docs_url: str = ""
     aliases: tuple[str, ...] = ()
+    commands: tuple[str, ...] = ()
 
 
 CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
@@ -43,24 +48,28 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
         "GitHub",
         "GITHUB_TOKEN",
         "https://github.com/settings/tokens",
+        commands=("gh", "github"),
     ),
     ConnectorSpec(
         "notion",
         "Notion",
         "NOTION_TOKEN",
         "https://www.notion.so/my-integrations",
+        commands=("notion",),
     ),
     ConnectorSpec(
         "slack",
         "Slack",
         "SLACK_BOT_TOKEN",
         "https://api.slack.com/apps",
+        commands=("slack",),
     ),
     ConnectorSpec(
         "telegram",
         "Telegram",
         "TELEGRAM_BOT_TOKEN",
         "https://core.telegram.org/bots#botfather",
+        commands=("telegram",),
     ),
     ConnectorSpec(
         "google",
@@ -68,28 +77,100 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
         "GOOGLE_ACCESS_TOKEN",
         "https://developers.google.com/oauthplayground",
         aliases=("Gmail", "Google Drive", "Google Calendar"),
+        commands=("gmail", "gdrive"),
     ),
     ConnectorSpec(
         "linear",
         "Linear",
         "LINEAR_API_KEY",
         "https://linear.app/settings/api",
+        commands=("linear",),
     ),
     ConnectorSpec(
         "jira",
         "Jira",
         "JIRA_API_TOKEN",
         "https://id.atlassian.com/manage-profile/security/api-tokens",
+        commands=("jira",),
     ),
     ConnectorSpec(
         "airtable",
         "Airtable",
         "AIRTABLE_API_KEY",
         "https://airtable.com/create/tokens",
+        commands=("airtable",),
     ),
 )
 
 CONNECTOR_IDS = {spec.id for spec in CONNECTOR_CATALOG}
+
+# A connector has no tool of its own: the Agent reaches a service by running a
+# command with the token in the environment. Only two signs show that a command
+# really used one service: it reads that service's token variable, or it runs
+# that service's own command. A bare mention of the name is not enough, because
+# a general command that fails would mark cards the Agent never touched.
+_CONNECTOR_STATE_LOCK = threading.Lock()
+_failed_connectors: set[str] = set()
+
+
+def _use_pattern(spec: ConnectorSpec) -> re.Pattern[str]:
+    """Return one pattern for a token read and for the service's own command."""
+    env = re.escape(spec.env_key)
+    # "$NAME" and "${NAME}" are the two ways the shell reads a token.
+    parts = [rf"\$\{{?{env}\}}?"]
+    if spec.commands:
+        # The name must start a command: at the start of the text, after a
+        # separator such as ";" or "&&", or after a prefix like "sudo". A
+        # mention later in the line is an argument, not a call.
+        names = "|".join(
+            re.escape(name) for name in sorted(spec.commands, key=len, reverse=True)
+        )
+        parts.append(
+            rf"(?:^|[;&|(\n`]|\$\()\s*"
+            rf"(?:sudo\s+|env\s+|time\s+|command\s+|nohup\s+)*"
+            rf"(?:[\w.~+/\-]*/)*{names}(?![\w])"
+        )
+        # A shell wrapper runs the command inside a quoted string, so
+        # "bash -c 'slack-cli post'" starts the command after the quote, not
+        # after a separator. Any -c flag counts, as in "sh -lc". The wrapper
+        # itself must start a command, so a line that only talks about one,
+        # like 'git commit -m "bash -c \'slack-cli post\'"', is not a call.
+        parts.append(
+            rf"(?:^|[;&|(\n`]|\$\()\s*"
+            rf"(?:sudo\s+|env\s+|time\s+|command\s+|nohup\s+)*"
+            rf"(?:ba|da|z|k)?sh\s+-[A-Za-z]*c[A-Za-z]*\s+[\"']\s*"
+            rf"(?:sudo\s+|env\s+)*"
+            rf"(?:[\w.~+/\-]*/)*{names}(?![\w])"
+        )
+    return re.compile("|".join(parts), re.IGNORECASE)
+
+
+_CONNECTOR_USE_PATTERNS = {spec.id: _use_pattern(spec) for spec in CONNECTOR_CATALOG}
+
+
+def record_command_result(command: str, ok: bool) -> None:
+    """Mark, or clear, each connector that a finished command used.
+
+    A successful command clears the service it used, so the red frame goes
+    away once the Agent reaches it again.
+    """
+    text = command or ""
+    if not text:
+        return
+    with _CONNECTOR_STATE_LOCK:
+        for service_id, pattern in _CONNECTOR_USE_PATTERNS.items():
+            if not pattern.search(text):
+                continue
+            if ok:
+                _failed_connectors.discard(service_id)
+            else:
+                _failed_connectors.add(service_id)
+
+
+def _clear_failure(service_id: str) -> None:
+    """Forget a stored failure, because the user changed the connector."""
+    with _CONNECTOR_STATE_LOCK:
+        _failed_connectors.discard(service_id)
 
 
 def stored_connectors(
@@ -114,6 +195,7 @@ def connector_payload(settings: dict[str, Any] | None = None) -> list[dict[str, 
                 "docs_url": spec.docs_url,
                 "connected": item is not None,
                 "enabled": bool(item and item.get("enabled", True)),
+                "failed": spec.id in _failed_connectors,
             }
         )
     return items
@@ -168,6 +250,7 @@ def save_connector(
         }
         current["connectors"] = stored
         save_settings(current)
+    _clear_failure(service_id)
     return next(item for item in connector_payload() if item["id"] == service_id)
 
 
@@ -182,3 +265,4 @@ def remove_connector(service_id: str) -> None:
             stored.pop(service_id)
             current["connectors"] = stored
             save_settings(current)
+    _clear_failure(service_id)
