@@ -2253,8 +2253,8 @@ document.querySelectorAll("nav button").forEach((button) =>
       loadSettings();
       loadAuthSessions();
       loadServerStatus();
-      loadConnectors();
     }
+    if (button.dataset.view === "connectors") loadConnectors();
     if (button.dataset.view === "schedule") {
       loadSchedules();
       startScheduleRefresh();
@@ -2277,7 +2277,6 @@ const SETTINGS_SECTIONS = [
   "agent",
   "response",
   "integrations",
-  "connectors",
   "memory",
   "security",
   "update",
@@ -2329,10 +2328,6 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
     // The model panel reads the provider list, so it loads when opened.
     if (button.dataset.settingsSection === "models") {
       loadVisibleModels();
-    }
-    // Connectors read the live connection state from the server.
-    if (button.dataset.settingsSection === "connectors") {
-      loadConnectors();
     }
   });
 });
