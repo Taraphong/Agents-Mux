@@ -312,6 +312,11 @@ def test_a_request_to_reach_a_saved_service_is_work():
         "can you read my Slack messages",
         "fetch my Notion pages",
         "Linear เข้าถึงได้ไหม",
+        # A Thai request is clear even when the name is lower case, and the
+        # Google aliases share the Google Workspace token.
+        "linear เข้าถึงได้ไหม",
+        "อ่านข้อความใน Gmail ให้หน่อย",
+        "ดึงข้อมูลจาก Google Drive",
     ):
         assert requests_work(text), text
     # A question about a service is an explanation, not work.
@@ -336,7 +341,8 @@ def test_every_catalog_connector_counts_without_a_second_list():
     from core.connectors import CONNECTOR_CATALOG
 
     for spec in CONNECTOR_CATALOG:
-        assert requests_work(f"เข้าถึง {spec.label} ได้ไหม"), spec.label
+        for name in (spec.label, *spec.aliases):
+            assert requests_work(f"เข้าถึง {name} ได้ไหม"), name
 
 
 def test_a_service_question_without_a_handoff_is_rewritten(monkeypatch):

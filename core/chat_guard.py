@@ -146,6 +146,11 @@ _WORK_DECLINE = re.compile(
 # also an ordinary English word ("a linear access pattern") is matched by its
 # capital letter only, so it is listed apart from the case-insensitive names.
 _CAPITALIZED_LABELS = {"Linear"}
+# A Thai access verb is unambiguous next to a name that is also an English word.
+_THAI_ACCESS = re.compile(
+    r"เข้าถึง|เชื่อมต่อ|ส่งข้อความ|ส่งเมล|ส่งอีเมล|อ่านข้อความ|ดึงข้อมูล|ดึงข้อความ"
+)
+_LINEAR_ANY = re.compile(r"\blinear\b", re.IGNORECASE)
 
 
 def _label_pattern(labels: list[str]) -> str:
@@ -158,17 +163,24 @@ def _label_pattern(labels: list[str]) -> str:
     )
 
 
+# Labels and aliases come from the connector catalog, so one entry there is
+# enough for both the settings page and this guard.
+_SERVICE_NAMES = [
+    name
+    for spec in CONNECTOR_CATALOG
+    for name in (spec.label, *spec.aliases)
+]
 _EXTERNAL_SERVICE = re.compile(
-    _label_pattern(
-        [spec.label for spec in CONNECTOR_CATALOG if spec.label not in _CAPITALIZED_LABELS]
-    )
+    _label_pattern([
+        name for name in _SERVICE_NAMES if name not in _CAPITALIZED_LABELS
+    ])
     + r"|\bconnectors?\b|ตัวเชื่อม",
     re.IGNORECASE,
 )
 _EXACT_SERVICE = re.compile(
-    _label_pattern(
-        [spec.label for spec in CONNECTOR_CATALOG if spec.label in _CAPITALIZED_LABELS]
-    )
+    _label_pattern([
+        name for name in _SERVICE_NAMES if name in _CAPITALIZED_LABELS
+    ])
     or r"(?!)"
 )
 # Only an action the AI would need a token for counts. "read" and "access" also
@@ -198,8 +210,13 @@ def reaches_service(text: str) -> bool:
     text = text or ""
     if _SERVICE_QUESTION.search(text):
         return False
-    named = _EXTERNAL_SERVICE.search(text) or _EXACT_SERVICE.search(text)
-    return bool(named and _SERVICE_ACCESS.search(text))
+    if not _SERVICE_ACCESS.search(text):
+        return False
+    if _EXTERNAL_SERVICE.search(text) or _EXACT_SERVICE.search(text):
+        return True
+    # "linear" is also an English word, so a Thai request is needed to accept
+    # it in lower case; an English request must spell the service name.
+    return bool(_THAI_ACCESS.search(text) and _LINEAR_ANY.search(text))
 
 
 def declines_work(text: str) -> bool:
@@ -233,6 +250,8 @@ def answer_issues(text: str, *, temporary: bool = False) -> list[str]:
         issues.append("completion_claim")
     if _INVENTED_SHORTCUT.search(text or ""):
         issues.append("invented_shortcut")
+    # A missing next step is not checked here: only the caller knows the user's
+    # message, so routes/index.py adds "missing_next_step" itself.
     # A saved chat decides through the question under the answer, so an answer
     # that presses the user toward work mode gives a second, competing order.
     if not temporary and _PRESSES.search(text or "") and mentions_work_mode(text):
