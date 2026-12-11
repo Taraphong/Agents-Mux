@@ -1729,9 +1729,13 @@ body.light-theme .custom-key-row {
   border-radius: 12px;
   transition: border-color 0.18s ease;
 }
-/* Only a connected service that the Agent may use gets a coloured frame. */
+/* Only a connected service that the Agent may use gets a green frame. */
 .connector-card.connected.enabled:not(.failed) {
   border: 2px solid #22c55e;
+}
+/* A connected service the user turned off gets an orange frame. */
+.connector-card.connected:not(.enabled) {
+  border: 2px solid #f59e0b;
 }
 /* A failed Agent call draws a 2px red frame over the other states. */
 .connector-card.failed {
@@ -1778,6 +1782,9 @@ body.light-theme .custom-key-row {
 }
 .connector-status.connected {
   color: #34d399;
+}
+.connector-status.disabled {
+  color: #fbbf24;
 }
 .connector-status.failed {
   color: #f87171;
@@ -1827,6 +1834,9 @@ body.light-theme .connector-card {
 body.light-theme .connector-card.connected.enabled:not(.failed) {
   border-color: #15803d;
 }
+body.light-theme .connector-card.connected:not(.enabled) {
+  border-color: #b45309;
+}
 body.light-theme .connector-card.failed {
   border-color: #b91c1c;
 }
@@ -1835,6 +1845,9 @@ body.light-theme .connector-status {
 }
 body.light-theme .connector-status.connected {
   color: #15803d;
+}
+body.light-theme .connector-status.disabled {
+  color: #b45309;
 }
 body.light-theme .connector-status.failed {
   color: #b91c1c;

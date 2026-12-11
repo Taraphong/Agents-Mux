@@ -5966,8 +5966,8 @@ async function deleteCustomApiKey(name) {
 }
 let connectorItems = [];
 const expandedConnectors = new Set();
-// A disabled service keeps no coloured frame: the frame shows only what the
-// Agent can really use right now. A failed Agent call is red instead.
+// A connected service the user turned off gets an orange frame, so the card
+// still says "saved, but off". A failed Agent call is red instead.
 function applyConnectorState(card, item) {
   const connected = Boolean(item.connected);
   const enabled = connected && Boolean(item.enabled);
@@ -5978,6 +5978,7 @@ function applyConnectorState(card, item) {
   const status = card.querySelector(".connector-status");
   if (!status) return;
   status.classList.toggle("connected", enabled && !failed);
+  status.classList.toggle("disabled", connected && !enabled);
   status.classList.toggle("failed", failed);
   if (failed) status.textContent = t("connectors.callFailed");
   else if (enabled) status.textContent = t("connectors.connected");
