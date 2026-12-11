@@ -17,6 +17,7 @@
     "templates/index/history.js",
     "templates/index/schedules.js",
     "templates/index/settings.js",
+    "templates/index/view-refresh.js",
     "templates/index/work-offer.js"
   ]
 }

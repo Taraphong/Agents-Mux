@@ -67,9 +67,11 @@ test("a service with no token has no colour", () => {
   assert.equal(connectorCardState().status, "notConnected");
 });
 
-test("the stylesheet paints the three coloured frames", async () => {
-  const { rule } = await rules();
+test("the stylesheet paints the three frames in both themes", async () => {
+  const { rule, css } = await rules();
 
+  // A disabled or failed card must also leave the old green rule alone, which
+  // is why the green rule excludes both states.
   assert.ok(
     rule(".connector-card.connected.enabled:not(.failed)").includes(GREEN),
     "an enabled connector must be green",
@@ -79,15 +81,24 @@ test("the stylesheet paints the three coloured frames", async () => {
     "a disabled connector must be orange",
   );
   assert.ok(
-    rule(".connector-card.failed").includes(RED),
+    rule(".connector-card.connected.failed").includes(RED),
     "a failed connector must be red",
   );
-});
-
-test("the light theme keeps one colour per state", async () => {
-  const { css } = await rules();
-
-  assert.ok(css.includes("body.light-theme .connector-card.connected.enabled"));
-  assert.ok(css.includes("body.light-theme .connector-card.connected:not(.enabled)"));
-  assert.ok(css.includes("body.light-theme .connector-card.failed"));
+  assert.ok(
+    rule("body.light-theme .connector-card.connected.enabled:not(.failed)").includes(
+      "#15803d",
+    ),
+  );
+  assert.ok(
+    rule(
+      "body.light-theme .connector-card.connected:not(.enabled)",
+    ).includes("#b45309"),
+  );
+  assert.ok(
+    rule("body.light-theme .connector-card.connected.failed").includes(
+      "#b91c1c",
+    ),
+  );
+  // The status label follows the frame, so colour alone is not the only sign.
+  assert.ok(css.includes(".connector-status.failed") && css.includes(".connector-status.disabled"));
 });

@@ -1737,8 +1737,9 @@ body.light-theme .custom-key-row {
 .connector-card.connected:not(.enabled) {
   border: 2px solid #f59e0b;
 }
-/* A failed Agent call draws a 2px red frame over the other states. */
-.connector-card.failed {
+/* A failed Agent call draws a 2px red frame. It follows the orange rule, so
+   an equal specificity keeps the failure colour when both classes are set. */
+.connector-card.connected.failed {
   border: 2px solid #ef4444;
 }
 .connector-card .connector-toggle {
@@ -1837,7 +1838,7 @@ body.light-theme .connector-card.connected.enabled:not(.failed) {
 body.light-theme .connector-card.connected:not(.enabled) {
   border-color: #b45309;
 }
-body.light-theme .connector-card.failed {
+body.light-theme .connector-card.connected.failed {
   border-color: #b91c1c;
 }
 body.light-theme .connector-status {

@@ -21,11 +21,11 @@ def test_failed_command_marks_the_token_variable_it_reads():
     assert failed_ids() == {"slack"}
 
 
-def test_braces_and_percent_forms_of_the_variable_are_read():
+def test_the_braced_form_of_the_variable_is_read():
     connectors._failed_connectors.clear()
     connectors.record_command_result("curl -d token=${SLACK_BOT_TOKEN}", False)
     assert failed_ids() == {"slack"}
-    connectors.record_command_result("curl -d token=%SLACK_BOT_TOKEN%", True)
+    connectors.record_command_result("curl -d token=${SLACK_BOT_TOKEN}", True)
     assert failed_ids() == set()
 
 

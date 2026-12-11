@@ -6,8 +6,8 @@ as an environment variable, the same way custom API keys are. This module keeps
 the id, label, environment name and token page in one place, so the settings
 page and the tool environment cannot disagree.
 
-Tokens never leave the server: the page receives ``connected``/``enabled``
-flags only, and the settings snapshot shows names without values.
+Tokens never leave the server: the page receives ``connected``/``enabled`` and
+``failed`` flags only, and the settings snapshot shows names without values.
 """
 
 import re
@@ -114,10 +114,10 @@ _failed_connectors: set[str] = set()
 
 
 def _use_pattern(spec: ConnectorSpec) -> re.Pattern[str]:
-    """Return one pattern for a token use and for the service's own command."""
+    """Return one pattern for a token read and for the service's own command."""
     env = re.escape(spec.env_key)
-    # "$NAME", "${NAME}" and "%NAME%" cover every way a shell reads a token.
-    parts = [rf"\$\{{?{env}\}}?", rf"%{env}%"]
+    # "$NAME" and "${NAME}" are the two ways the shell reads a token.
+    parts = [rf"\$\{{?{env}\}}?"]
     if spec.commands:
         # The name must start a command: at the start of the text, after a
         # separator such as ";" or "&&", or after a prefix like "sudo". A
