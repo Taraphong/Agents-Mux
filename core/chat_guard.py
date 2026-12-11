@@ -59,8 +59,9 @@ def chat_answer_repair_instruction(*, temporary: bool = False) -> str:
         )
     return (
         "Your last reply broke the chat-mode rules: it either said the work was done, "
-        "created, saved or written, or it named a keyboard shortcut that the page does "
-        "not offer. Nothing runs in chat mode. Rewrite the answer as two short "
+        "created, saved or written, it named a keyboard shortcut that the page does "
+        "not offer, or it left out where the work continues. Nothing runs in chat "
+        "mode. Rewrite the answer as two short "
         'sentences: the first starts with "I would" and says what you would do, '
         f"{next_step}. Add nothing else, and write it in the language the user wrote in."
     )
@@ -135,6 +136,49 @@ _WORK_DECLINE = re.compile(
 )
 
 
+# A request to reach a saved outside service is work too: only work mode has
+# the connector token, so plain chat has to point at the handoff instead of
+# answering "I cannot reach Slack". A service name alone is not enough
+# ("what is Slack" is a question), so an access verb must be present as well.
+_EXTERNAL_SERVICE = re.compile(
+    r"\bslack\b|\bgithub\b|\bnotion\b|\btelegram\b|\bgoogle\s+workspace\b"
+    r"|\bjira\b|\bairtable\b|\bconnectors?\b|ตัวเชื่อม",
+    re.IGNORECASE,
+)
+# "linear" is also an English word ("a linear access pattern"), so the service
+# name only counts with its capital letter.
+_LINEAR_SERVICE = re.compile(r"\bLinear\b")
+# Only an action the AI would need a token for counts. "read" and "access" also
+# appear in questions ("I read a post about GitHub", "a GitHub access token"),
+# so each is narrowed: no access tokens or keys, and reading only as a request
+# to the AI.
+_SERVICE_ACCESS = re.compile(
+    r"เข้าถึง|เชื่อมต่อ|ส่งข้อความ|ส่งเมล|ส่งอีเมล|อ่านข้อความ|ดึงข้อมูล|ดึงข้อความ"
+    r"|\baccess\b(?!\s+(?:token|tokens|key|keys|level|levels|rights|permissions?))"
+    r"|\bconnect\b|\breach\b|\bsend\b|\bfetch\b"
+    r"|\b(?:can|could|would)\s+you\s+(?:please\s+)?(?:read|post|search)\b",
+    re.IGNORECASE,
+)
+# A how, why or where question about a service is an explanation, not work:
+# "วิธีเชื่อมต่อ Slack" and "Slack ส่งข้อความไม่ได้ เกิดจากอะไร" must keep
+# their answer. The shared how-question list is not enough here because it has
+# no Thai "วิธี" and no "เกิดจาก".
+_SERVICE_QUESTION = re.compile(
+    r"วิธี|ขั้นตอน|อย่างไร|ยังไง|ทำไม|เกิดจาก|แนะนำ"
+    r"|\bhow\b|\bwhy\b|\bwhat\b|\bwhere\b|\bwhich\b|\bexplain\b|\brecommend\b",
+    re.IGNORECASE,
+)
+
+
+def reaches_service(text: str) -> bool:
+    """Return whether a message asks to reach a saved outside service."""
+    text = text or ""
+    if _SERVICE_QUESTION.search(text):
+        return False
+    named = _EXTERNAL_SERVICE.search(text) or _LINEAR_SERVICE.search(text)
+    return bool(named and _SERVICE_ACCESS.search(text))
+
+
 def declines_work(text: str) -> bool:
     """Return whether the user turned the offered work down."""
     return bool(_WORK_DECLINE.search(text or ""))
@@ -145,7 +189,7 @@ def requests_work(text: str) -> bool:
     text = text or ""
     if not text.strip() or _HOW_QUESTION.search(text) or declines_work(text):
         return False
-    return bool(_WORK_VERBS.search(text))
+    return bool(_WORK_VERBS.search(text) or reaches_service(text))
 
 
 def has_next_step(text: str, *, temporary: bool = False) -> bool:
