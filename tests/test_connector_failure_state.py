@@ -47,6 +47,31 @@ def test_a_service_command_after_a_separator_still_counts():
     assert failed_ids() == {"google"}
 
 
+def test_a_shell_wrapper_marks_the_command_it_runs():
+    cases = {
+        'bash -c "slack-cli post"': {"slack"},
+        "sh -c 'gmail send'": {"google"},
+        'bash -lc "slack-cli post"': {"slack"},
+        'sudo bash -c "slack-cli post"': {"slack"},
+        'sh -c "cd /tmp && slack-cli post"': {"slack"},
+    }
+    for command, expected in cases.items():
+        connectors._failed_connectors.clear()
+        connectors.record_command_result(command, False)
+        assert failed_ids() == expected, command
+
+
+def test_a_quoted_mention_without_a_shell_is_not_a_call():
+    connectors._failed_connectors.clear()
+    for command in (
+        'echo "slack-cli post"',
+        'printf "%s" "slack-cli post"',
+        'bash -c "ls slack"',
+    ):
+        connectors.record_command_result(command, False)
+    assert failed_ids() == set()
+
+
 def test_a_mention_of_the_name_is_not_a_call():
     connectors._failed_connectors.clear()
     for command in (
