@@ -72,6 +72,18 @@ def test_a_quoted_mention_without_a_shell_is_not_a_call():
     assert failed_ids() == set()
 
 
+def test_a_wrapper_inside_an_argument_is_not_a_call():
+    connectors._failed_connectors.clear()
+    for command in (
+        "git commit -m \"bash -c 'slack-cli post'\"",
+        "echo \"bash -c 'slack-cli post'\"",
+        "printf '%s' \"sh -c 'slack-cli post'\"",
+        'grep -r "bash -c slack-cli" .',
+    ):
+        connectors.record_command_result(command, False)
+        assert failed_ids() == set(), command
+
+
 def test_a_mention_of_the_name_is_not_a_call():
     connectors._failed_connectors.clear()
     for command in (

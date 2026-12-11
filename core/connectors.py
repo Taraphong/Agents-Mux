@@ -132,9 +132,12 @@ def _use_pattern(spec: ConnectorSpec) -> re.Pattern[str]:
         )
         # A shell wrapper runs the command inside a quoted string, so
         # "bash -c 'slack-cli post'" starts the command after the quote, not
-        # after a separator. Any -c flag counts, as in "sh -lc". A quoted
-        # mention without a shell, like 'echo "slack-cli post"', is not a call.
+        # after a separator. Any -c flag counts, as in "sh -lc". The wrapper
+        # itself must start a command, so a line that only talks about one,
+        # like 'git commit -m "bash -c \'slack-cli post\'"', is not a call.
         parts.append(
+            rf"(?:^|[;&|(\n`]|\$\()\s*"
+            rf"(?:sudo\s+|env\s+|time\s+|command\s+|nohup\s+)*"
             rf"(?:ba|da|z|k)?sh\s+-[A-Za-z]*c[A-Za-z]*\s+[\"']\s*"
             rf"(?:sudo\s+|env\s+)*"
             rf"(?:[\w.~+/\-]*/)*{names}(?![\w])"
