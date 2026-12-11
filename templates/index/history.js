@@ -60,6 +60,7 @@ export function historyMessagePayload(message = {}) {
  * @returns {{kind: "agent", title: string|null, messages: Record<string, any>[], source_id?: string}}
  */
 export function workHandoffPayload({ title = null, messages = [], sourceId = null } = {}) {
+  /** @type {{kind: "agent", title: string|null, messages: Record<string, any>[], source_id?: string}} */
   const payload = {
     kind: "agent",
     title: normalizeConversationTitle(title),
