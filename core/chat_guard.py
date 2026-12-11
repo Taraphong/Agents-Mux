@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 
+from core.connectors import CONNECTOR_CATALOG
 from core.messages import status_message
 
 # A past-tense completion about work the chat mode never ran. A denial is not a
@@ -140,14 +141,36 @@ _WORK_DECLINE = re.compile(
 # the connector token, so plain chat has to point at the handoff instead of
 # answering "I cannot reach Slack". A service name alone is not enough
 # ("what is Slack" is a question), so an access verb must be present as well.
+# The service names come from the connector catalog, so a connector added in
+# core/connectors.py is covered here without a second list. A label that is
+# also an ordinary English word ("a linear access pattern") is matched by its
+# capital letter only, so it is listed apart from the case-insensitive names.
+_CAPITALIZED_LABELS = {"Linear"}
+
+
+def _label_pattern(labels: list[str]) -> str:
+    """Return one whole-word alternative for each service label."""
+    # Longest first, so "Google Workspace" wins over a shorter prefix.
+    names = sorted(labels, key=len, reverse=True)
+    return "|".join(
+        r"\b" + r"\s+".join(re.escape(part) for part in name.split()) + r"\b"
+        for name in names
+    )
+
+
 _EXTERNAL_SERVICE = re.compile(
-    r"\bslack\b|\bgithub\b|\bnotion\b|\btelegram\b|\bgoogle\s+workspace\b"
-    r"|\bjira\b|\bairtable\b|\bconnectors?\b|ตัวเชื่อม",
+    _label_pattern(
+        [spec.label for spec in CONNECTOR_CATALOG if spec.label not in _CAPITALIZED_LABELS]
+    )
+    + r"|\bconnectors?\b|ตัวเชื่อม",
     re.IGNORECASE,
 )
-# "linear" is also an English word ("a linear access pattern"), so the service
-# name only counts with its capital letter.
-_LINEAR_SERVICE = re.compile(r"\bLinear\b")
+_EXACT_SERVICE = re.compile(
+    _label_pattern(
+        [spec.label for spec in CONNECTOR_CATALOG if spec.label in _CAPITALIZED_LABELS]
+    )
+    or r"(?!)"
+)
 # Only an action the AI would need a token for counts. "read" and "access" also
 # appear in questions ("I read a post about GitHub", "a GitHub access token"),
 # so each is narrowed: no access tokens or keys, and reading only as a request
@@ -175,7 +198,7 @@ def reaches_service(text: str) -> bool:
     text = text or ""
     if _SERVICE_QUESTION.search(text):
         return False
-    named = _EXTERNAL_SERVICE.search(text) or _LINEAR_SERVICE.search(text)
+    named = _EXTERNAL_SERVICE.search(text) or _EXACT_SERVICE.search(text)
     return bool(named and _SERVICE_ACCESS.search(text))
 
 

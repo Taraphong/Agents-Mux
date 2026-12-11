@@ -129,6 +129,33 @@ def test_an_answer_that_orders_the_handoff_press_is_a_second_order():
     assert answer_issues(answer, temporary=True) == []
 
 
+def test_the_fallback_answer_fits_a_build_request_and_a_service_request():
+    # The fixed answer must not claim that a file was made: the turn may have
+    # asked to reach Slack instead, where nothing is created or saved either.
+    for language in ("th", "en"):
+        text = safe_chat_answer(language)
+        assert "created" not in text.lower()
+        assert "saved" not in text.lower()
+        assert "สร้าง" not in text
+        assert "บันทึก" not in text
+        assert mentions_work_mode(text)
+        assert answer_issues(text) == []
+
+
+def test_a_service_question_that_breaks_the_rules_twice_uses_the_fallback(monkeypatch):
+    # The model answered "I cannot access Slack" twice, so the page showed the
+    # fixed answer, and the question under it was the only way forward.
+    body, calls = post_chat(
+        monkeypatch,
+        ["ฉันไม่สามารถเข้าถึง Slack ได้", "ฉันไม่สามารถเข้าถึง Slack ได้"],
+        {"messages": [{"role": "user", "content": "เข้าถึง slack ได้ไหม"}], "lang": "th"},
+    )
+
+    assert body["answer"] == safe_chat_answer("th")
+    assert body["work_offer"] is True
+    assert len(calls) == 2
+
+
 def test_the_fallback_answer_follows_its_own_mode_rules():
     # A temporary fallback names New chat, which is right there and a competing
     # order only in a saved chat, where the question decides.
@@ -301,6 +328,15 @@ def test_a_request_to_reach_a_saved_service_is_work():
         "a linear access pattern for the cache",
     ):
         assert not requests_work(text), text
+
+
+def test_every_catalog_connector_counts_without_a_second_list():
+    # The names come from CONNECTOR_CATALOG, so a connector added there is
+    # covered here too.
+    from core.connectors import CONNECTOR_CATALOG
+
+    for spec in CONNECTOR_CATALOG:
+        assert requests_work(f"เข้าถึง {spec.label} ได้ไหม"), spec.label
 
 
 def test_a_service_question_without_a_handoff_is_rewritten(monkeypatch):
