@@ -7,6 +7,7 @@ import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
+import { connectorCardState } from "./connector-card.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { createScheduleRefresh, scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 
@@ -5966,24 +5967,19 @@ async function deleteCustomApiKey(name) {
 }
 let connectorItems = [];
 const expandedConnectors = new Set();
-// A connected service the user turned off gets an orange frame, so the card
-// still says "saved, but off". A failed Agent call is red instead.
+// The colours come from connector-card.js: green while the Agent may use the
+// token, orange when the user turned it off, red after a failed Agent call.
 function applyConnectorState(card, item) {
-  const connected = Boolean(item.connected);
-  const enabled = connected && Boolean(item.enabled);
-  const failed = enabled && Boolean(item.failed);
-  card.classList.toggle("connected", connected);
-  card.classList.toggle("enabled", enabled);
-  card.classList.toggle("failed", failed);
+  const state = connectorCardState(item);
+  card.classList.toggle("connected", state.connected);
+  card.classList.toggle("enabled", state.enabled);
+  card.classList.toggle("failed", state.failed);
   const status = card.querySelector(".connector-status");
   if (!status) return;
-  status.classList.toggle("connected", enabled && !failed);
-  status.classList.toggle("disabled", connected && !enabled);
-  status.classList.toggle("failed", failed);
-  if (failed) status.textContent = t("connectors.callFailed");
-  else if (enabled) status.textContent = t("connectors.connected");
-  else if (connected) status.textContent = t("connectors.disabled");
-  else status.textContent = t("connectors.notConnected");
+  status.classList.toggle("connected", state.status === "connected");
+  status.classList.toggle("disabled", state.status === "disabled");
+  status.classList.toggle("failed", state.status === "failed");
+  status.textContent = t(state.statusKey);
 }
 function connectorCardElement(item) {
   const card = document.createElement("div");
