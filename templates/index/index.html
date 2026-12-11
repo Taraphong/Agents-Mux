@@ -97,6 +97,24 @@
             <span class="nav-label" data-i18n="nav.settings">ตั้งค่า</span>
           </button>
           <button
+            data-view="connectors"
+            title="ตัวเชื่อมบริการ"
+            aria-label="ตัวเชื่อมบริการ"
+            data-i18n-title="nav.connectors"
+            data-i18n-aria-label="nav.connectors"
+          >
+            <span class="nav-icon" aria-hidden="true"
+              ><svg viewBox="0 0 24 24">
+                <path
+                  d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+                />
+                <path
+                  d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                /></svg
+            ></span>
+            <span class="nav-label" data-i18n="nav.connectors">ตัวเชื่อมบริการ</span>
+          </button>
+          <button
             data-view="schedule"
             title="งานตามเวลา"
             aria-label="งานตามเวลา"
@@ -570,17 +588,6 @@
                   data-i18n="settings.group.integrations"
                 >
                   ช่องทางและเครื่องมือ
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="settings-tab-connectors"
-                  aria-controls="settings-panel-connectors"
-                  aria-selected="false"
-                  data-settings-section="connectors"
-                  data-i18n="settings.group.connectors"
-                >
-                  ตัวเชื่อมบริการ
                 </button>
                 <button
                   type="button"
@@ -1509,34 +1516,6 @@
                 </div>
                 <div
                   class="settings-panel"
-                  id="settings-panel-connectors"
-                  role="tabpanel"
-                  aria-labelledby="settings-tab-connectors"
-                  data-settings-panel="connectors"
-                >
-                  <div class="settings-panel-head">
-                    <h2 data-i18n="settings.group.connectors">
-                      ตัวเชื่อมบริการ
-                    </h2>
-                    <p
-                      class="hint"
-                      data-i18n="settings.group.connectorsDesc"
-                    >
-                      เชื่อมบริการภายนอกด้วยโทเคน แล้วให้ Agent
-                      ใช้ผ่านตัวแปรสภาพแวดล้อม
-                    </p>
-                  </div>
-                  <div class="card">
-                    <h2 data-i18n="connectors.title">บริการที่เชื่อมต่อได้</h2>
-                    <p class="hint" data-i18n="connectors.hint">
-                      โทเคนเก็บไว้ในเครื่องนี้เท่านั้น หน้านี้ไม่แสดงค่าที่บันทึกไว้
-                      Agent จะใช้โทเคนผ่านตัวแปรสภาพแวดล้อม
-                    </p>
-                    <div id="connector-grid" class="connector-grid"></div>
-                  </div>
-                </div>
-                <div
-                  class="settings-panel"
                   id="settings-panel-memory"
                   role="tabpanel"
                   aria-labelledby="settings-tab-memory"
@@ -2275,6 +2254,23 @@
                   </button>
                 </div>
               </div>
+            </div>
+          </section>
+          <section id="connectors-view" class="view">
+            <div class="settings-panel-head">
+              <h2 data-i18n="settings.group.connectors">ตัวเชื่อมบริการ</h2>
+              <p class="hint" data-i18n="settings.group.connectorsDesc">
+                เชื่อมบริการภายนอกด้วยโทเคน แล้วให้ Agent
+                ใช้ผ่านตัวแปรสภาพแวดล้อม
+              </p>
+            </div>
+            <div class="card">
+              <h2 data-i18n="connectors.title">บริการที่เชื่อมต่อได้</h2>
+              <p class="hint" data-i18n="connectors.hint">
+                โทเคนเก็บไว้ในเครื่องนี้เท่านั้น หน้านี้ไม่แสดงค่าที่บันทึกไว้
+                Agent จะใช้โทเคนผ่านตัวแปรสภาพแวดล้อม
+              </p>
+              <div id="connector-grid" class="connector-grid"></div>
             </div>
           </section>
           <section id="usage-view" class="view">
