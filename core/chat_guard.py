@@ -166,21 +166,15 @@ def _label_pattern(labels: list[str]) -> str:
 # Labels and aliases come from the connector catalog, so one entry there is
 # enough for both the settings page and this guard.
 _SERVICE_NAMES = [
-    name
-    for spec in CONNECTOR_CATALOG
-    for name in (spec.label, *spec.aliases)
+    name for spec in CONNECTOR_CATALOG for name in (spec.label, *spec.aliases)
 ]
 _EXTERNAL_SERVICE = re.compile(
-    _label_pattern([
-        name for name in _SERVICE_NAMES if name not in _CAPITALIZED_LABELS
-    ])
+    _label_pattern([name for name in _SERVICE_NAMES if name not in _CAPITALIZED_LABELS])
     + r"|\bconnectors?\b|ตัวเชื่อม",
     re.IGNORECASE,
 )
 _EXACT_SERVICE = re.compile(
-    _label_pattern([
-        name for name in _SERVICE_NAMES if name in _CAPITALIZED_LABELS
-    ])
+    _label_pattern([name for name in _SERVICE_NAMES if name in _CAPITALIZED_LABELS])
     or r"(?!)"
 )
 # Only an action the AI would need a token for counts. "read" and "access" also
