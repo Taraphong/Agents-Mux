@@ -2254,7 +2254,12 @@ document.querySelectorAll("nav button").forEach((button) =>
       loadAuthSessions();
       loadServerStatus();
     }
-    if (button.dataset.view === "connectors") loadConnectors();
+    if (button.dataset.view === "connectors") {
+      loadConnectors();
+      startConnectorRefresh();
+    } else {
+      stopConnectorRefresh();
+    }
     if (button.dataset.view === "schedule") {
       loadSchedules();
       startScheduleRefresh();
@@ -5961,11 +5966,27 @@ async function deleteCustomApiKey(name) {
 }
 let connectorItems = [];
 const expandedConnectors = new Set();
+// A disabled service keeps no coloured frame: the frame shows only what the
+// Agent can really use right now. A failed Agent call is red instead.
+function applyConnectorState(card, item) {
+  const connected = Boolean(item.connected);
+  const enabled = connected && Boolean(item.enabled);
+  const failed = enabled && Boolean(item.failed);
+  card.classList.toggle("connected", connected);
+  card.classList.toggle("enabled", enabled);
+  card.classList.toggle("failed", failed);
+  const status = card.querySelector(".connector-status");
+  if (!status) return;
+  status.classList.toggle("connected", enabled && !failed);
+  status.classList.toggle("failed", failed);
+  if (failed) status.textContent = t("connectors.callFailed");
+  else if (enabled) status.textContent = t("connectors.connected");
+  else if (connected) status.textContent = t("connectors.disabled");
+  else status.textContent = t("connectors.notConnected");
+}
 function connectorCardElement(item) {
   const card = document.createElement("div");
-  card.className = item.connected
-    ? "connector-card connected"
-    : "connector-card";
+  card.className = "connector-card";
   card.dataset.connector = item.id;
   const open = expandedConnectors.has(item.id);
   card.classList.toggle("open", open);
@@ -5982,12 +6003,7 @@ function connectorCardElement(item) {
   title.textContent = item.label;
 
   const status = document.createElement("span");
-  status.className = item.connected
-    ? "connector-status connected"
-    : "connector-status";
-  status.textContent = item.connected
-    ? t("connectors.connected")
-    : t("connectors.notConnected");
+  status.className = "connector-status";
 
   const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   chevron.setAttribute("viewBox", "0 0 24 24");
@@ -6078,6 +6094,7 @@ function connectorCardElement(item) {
   });
 
   card.append(toggle, body);
+  applyConnectorState(card, item);
   return card;
 }
 function renderConnectors() {
@@ -6096,6 +6113,40 @@ async function loadConnectors() {
   } catch (error) {
     showNotice(error.message || t("connectors.loadFailed"), true);
   }
+}
+// A failed Agent call happens in another tab or during a chat turn, so the
+// open page reads the state again without rebuilding the cards, which would
+// drop a token the user is typing.
+const CONNECTOR_REFRESH_MS = 10000;
+let connectorRefreshTimer = null;
+async function refreshConnectorStates() {
+  const grid = $("connector-grid");
+  if (!grid) return;
+  try {
+    const response = await fetch("/api/connectors");
+    if (!response.ok) return;
+    const data = await response.json();
+    const items = Array.isArray(data.items) ? data.items : [];
+    connectorItems = items;
+    items.forEach((item) => {
+      const card = grid.querySelector(`[data-connector="${item.id}"]`);
+      if (card) applyConnectorState(card, item);
+    });
+  } catch (error) {
+    // Keep the state that is already shown when the refresh fails.
+  }
+}
+function startConnectorRefresh() {
+  if (connectorRefreshTimer !== null) return;
+  connectorRefreshTimer = setInterval(
+    refreshConnectorStates,
+    CONNECTOR_REFRESH_MS,
+  );
+}
+function stopConnectorRefresh() {
+  if (connectorRefreshTimer === null) return;
+  clearInterval(connectorRefreshTimer);
+  connectorRefreshTimer = null;
 }
 async function saveConnector(id) {
   const card = document.querySelector(`[data-connector="${id}"]`);

@@ -10,6 +10,8 @@ Tokens never leave the server: the page receives ``connected``/``enabled``
 flags only, and the settings snapshot shows names without values.
 """
 
+import re
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -91,6 +93,60 @@ CONNECTOR_CATALOG: tuple[ConnectorSpec, ...] = (
 
 CONNECTOR_IDS = {spec.id for spec in CONNECTOR_CATALOG}
 
+# A connector has no tool of its own: the Agent reaches a service by running a
+# command with the token in the environment. A command that names the service
+# is therefore the only sign of which token the Agent tried to use, so a failed
+# one marks that service in memory for the page. Values stay out of this: only
+# the service id is kept, and a restart clears it.
+_CONNECTOR_STATE_LOCK = threading.Lock()
+_failed_connectors: set[str] = set()
+
+
+def _service_pattern(spec: ConnectorSpec) -> re.Pattern[str]:
+    """Return one whole-word pattern for a service label, alias and env name."""
+    names = sorted(
+        (spec.label, *spec.aliases, spec.env_key), key=len, reverse=True
+    )
+    return re.compile(
+        "|".join(
+            r"(?<!\w)"
+            + r"\s+".join(re.escape(part) for part in name.split())
+            + r"(?!\w)"
+            for name in names
+        ),
+        re.IGNORECASE,
+    )
+
+
+_CONNECTOR_PATTERNS = {
+    spec.id: _service_pattern(spec) for spec in CONNECTOR_CATALOG
+}
+
+
+def record_command_result(command: str, ok: bool) -> None:
+    """Mark, or clear, each connector that a finished command named.
+
+    A successful command clears the service it names, so the red frame goes
+    away once the Agent reaches it again.
+    """
+    text = command or ""
+    if not text:
+        return
+    with _CONNECTOR_STATE_LOCK:
+        for service_id, pattern in _CONNECTOR_PATTERNS.items():
+            if not pattern.search(text):
+                continue
+            if ok:
+                _failed_connectors.discard(service_id)
+            else:
+                _failed_connectors.add(service_id)
+
+
+def _clear_failure(service_id: str) -> None:
+    """Forget a stored failure, because the user changed the connector."""
+    with _CONNECTOR_STATE_LOCK:
+        _failed_connectors.discard(service_id)
+
 
 def stored_connectors(
     settings: dict[str, Any] | None = None,
@@ -114,6 +170,7 @@ def connector_payload(settings: dict[str, Any] | None = None) -> list[dict[str, 
                 "docs_url": spec.docs_url,
                 "connected": item is not None,
                 "enabled": bool(item and item.get("enabled", True)),
+                "failed": spec.id in _failed_connectors,
             }
         )
     return items
@@ -168,6 +225,7 @@ def save_connector(
         }
         current["connectors"] = stored
         save_settings(current)
+    _clear_failure(service_id)
     return next(item for item in connector_payload() if item["id"] == service_id)
 
 
@@ -182,3 +240,4 @@ def remove_connector(service_id: str) -> None:
             stored.pop(service_id)
             current["connectors"] = stored
             save_settings(current)
+    _clear_failure(service_id)

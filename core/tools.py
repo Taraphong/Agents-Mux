@@ -52,7 +52,7 @@ from core.redaction import (
     redact_command_output,
     redact_secrets,
 )
-from core.connectors import connector_environment
+from core.connectors import connector_environment, record_command_result
 from core.schedule_store import (
     SCHEDULE_LOCK,
     load_schedules,
@@ -839,6 +839,9 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
             result["error"] = f"Command exited with code {returncode}" + (
                 " (timed out)" if timed_out else ""
             )
+        # The connector page shows a red frame for a service whose command
+        # failed, so the result goes to the connector layer before it leaves.
+        record_command_result(command, ok)
         log_event(
             "tool.success" if ok else "tool.failed",
             f"Command finished ({returncode})",
@@ -883,6 +886,7 @@ def _handle_run_command(arguments: dict[str, Any], approved: bool) -> dict[str, 
         result["error"] = f"Command exited with code {returncode}" + (
             " (timed out)" if timed_out else ""
         )
+    record_command_result(command, ok)
     log_event(
         "tool.success" if ok else "tool.failed",
         f"Command finished ({returncode})",
