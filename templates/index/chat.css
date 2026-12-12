@@ -1052,6 +1052,17 @@ body.light-theme .tool-approval-detail,
 body.light-theme .log-details {
   color: var(--muted);
 }
+/* The approval card is a button, so the generic hover paints the indigo accent
+   under the card's text. Keep the card's own surface on hover. */
+.tool-approval:hover:not(:disabled),
+body.light-theme .tool-approval:hover:not(:disabled) {
+  background: var(--active-bg);
+  border-color: var(--danger-border);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+  filter: none;
+}
 /* The composer textarea has no border and the whole form shows the focus ring,
    so the generic ring painted a second box inside the composer. */
 .chat-form textarea,
