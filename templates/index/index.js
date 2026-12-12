@@ -3509,7 +3509,32 @@ function attachmentProviderUnsupported() {
 // takes effect at once instead of waiting for the server's next checkpoint.
 let activeTurn = null;
 
-function createAgentProgressCard() {
+// The card ticks a wall clock instead of counting its own frames: a reload
+// resumes the same turn and shows the time it has already spent working.
+function formatAgentElapsed(totalSeconds) {
+  const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = String(seconds % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
+    : `${minutes}:${rest}`;
+}
+
+function stopAgentProgressClock(progress) {
+  if (progress?.ticker) {
+    clearInterval(progress.ticker);
+    progress.ticker = null;
+  }
+  if (progress?.elapsed) {
+    const started = Number(progress.started) || Date.now();
+    progress.elapsed.textContent = formatAgentElapsed(
+      (Date.now() - started) / 1000,
+    );
+  }
+}
+
+function createAgentProgressCard(startedAt = null) {
   // Tool results arrive while the turn runs; this card is the live record the
   // page keeps while the answer is still being built.
   removeTypingIndicator();
@@ -3517,15 +3542,35 @@ function createAgentProgressCard() {
   card.className = "message assistant agent-progress";
   card.setAttribute("role", "status");
   card.setAttribute("aria-live", "polite");
-  const title = document.createElement("div");
+  const head = document.createElement("div");
+  head.className = "agent-progress-head";
+  const spinner = document.createElement("span");
+  spinner.className = "agent-progress-spinner";
+  spinner.setAttribute("aria-hidden", "true");
+  const title = document.createElement("span");
   title.className = "agent-progress-title";
   title.textContent = t("agent.running");
+  // The elapsed clock is visual only: aria-live would otherwise announce a new
+  // number every second. The title already says the agent is working.
+  const elapsed = document.createElement("span");
+  elapsed.className = "agent-progress-elapsed";
+  elapsed.setAttribute("aria-hidden", "true");
   const list = document.createElement("div");
   list.className = "agent-progress-list";
-  card.append(title, list);
+  head.append(spinner, title, elapsed);
+  card.append(head, list);
   $("messages").appendChild(card);
   $("messages").scrollTop = $("messages").scrollHeight;
-  return { card, title, list };
+
+  // Wall-clock time, not performance.now(): the stored start survives a reload.
+  const started = Number(startedAt) || Date.now();
+  card.dataset.startedAt = String(started);
+  const update = () => {
+    elapsed.textContent = formatAgentElapsed((Date.now() - started) / 1000);
+  };
+  update();
+  const ticker = setInterval(update, 1000);
+  return { card, title, elapsed, list, started, ticker };
 }
 
 function appendAgentToolResult(progress, event) {
@@ -3545,6 +3590,7 @@ function appendAgentToolResult(progress, event) {
 function finishAgentProgress(progress, status) {
   if (!progress || progress.done) return;
   progress.done = true;
+  stopAgentProgressClock(progress);
   // A stopped turn leaves no card at all: the stop divider already says what
   // happened, and a card left behind read like the agent was still working.
   if (!(status >= 200 && status < 300)) {
@@ -3560,6 +3606,7 @@ function finishAgentProgress(progress, status) {
 function discardAgentProgress(progress) {
   if (!progress || progress.done) return;
   progress.done = true;
+  stopAgentProgressClock(progress);
   progress.card.remove();
 }
 
@@ -3770,6 +3817,7 @@ async function sendChatMessage(
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
+  const turnStartedAt = Date.now();
   const busyOwner = ++sendSequence;
   chatBusyOwner = busyOwner;
   chatBusy = true;
@@ -3848,11 +3896,11 @@ async function sendChatMessage(
       turn_id: turnId,
       conversation_id: targetConversationId,
       kind: agentMode ? "agent" : "chat",
-      started_at: Date.now(),
+      started_at: turnStartedAt,
     });
     let data;
     let responseStatus;
-    if (agentMode) agentProgress = createAgentProgressCard();
+    if (agentMode) agentProgress = createAgentProgressCard(turnStartedAt);
     const result = await requestAgentTurn(
       "/api/chat",
       payload,
@@ -4016,7 +4064,9 @@ async function resumeActiveTurn() {
   addTypingIndicator(entry.started_at);
   updateSendState();
   const agentMode = entry.kind === "agent";
-  let agentProgress = agentMode ? createAgentProgressCard() : null;
+  let agentProgress = agentMode
+    ? createAgentProgressCard(entry.started_at)
+    : null;
   let settled = false;
   try {
     const turnUrl = `/api/chat/turn/${encodeURIComponent(entry.turn_id)}`;

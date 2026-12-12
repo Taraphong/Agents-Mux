@@ -3969,15 +3969,9 @@ body.light-theme .model-menu-thinking {
     transition: none;
   }
 }
-@keyframes agent-progress-pulse {
-  0%,
-  100% {
-    opacity: 0.25;
-    transform: scale(0.85);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
+@keyframes agent-progress-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 @keyframes agent-line-in {
@@ -3987,8 +3981,7 @@ body.light-theme .model-menu-thinking {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .agent-progress-title::before,
-  .agent-progress-title::after,
+  .agent-progress-spinner,
   .agent-progress-line {
     animation: none;
   }
