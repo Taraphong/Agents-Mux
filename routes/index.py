@@ -2698,22 +2698,26 @@ def _assistant_tool_message(
     return message
 
 
-def _tool_call_detail(tool_request: dict[str, Any]) -> str:
+def _tool_call_detail(tool_request: dict[str, Any], secrets_found: list[str]) -> str:
     """Name what a tool call works on, in one short and secret-free line.
 
     The live status card shows the tool name and this line, so a command shows
-    the command itself and a file tool shows its path instead of no detail.
+    the command itself and a file tool shows its path. The turn's own secret
+    list does the redaction, so this reads no settings per tool call.
     """
     arguments = tool_request.get("arguments")
     if not isinstance(arguments, dict):
         return ""
     detail = ""
-    for key in ("command", "path", "url", "name"):
+    for key in ("command", "path", "name"):
         value = arguments.get(key)
         if isinstance(value, str) and value.strip():
             detail = " ".join(value.split())
             if key == "command":
-                detail = redact_command_output(detail, secret_values())
+                # A clone URL can carry a token in its userinfo part.
+                detail = mask_url_credentials(
+                    redact_command_output(detail, secrets_found)
+                )
             break
     return detail[:200]
 
@@ -2758,7 +2762,7 @@ def _execute_tool_batch(
                 _cancelled_agent_payload(context.turn_id, request_language()),
                 409,
             )
-        detail = _tool_call_detail(tool_request)
+        detail = _tool_call_detail(tool_request, context.request_secrets)
         context.emit(
             "tool_start",
             {

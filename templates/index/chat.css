@@ -1790,6 +1790,7 @@ body.light-theme .chat-form #send.stop-round {
   font-variant-numeric: tabular-nums;
 }
 .agent-progress-line.failed .agent-progress-tool,
+.agent-progress-line.failed .agent-progress-detail,
 .agent-progress-line.failed .agent-progress-step-time {
   color: #d92d20;
 }

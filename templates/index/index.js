@@ -3614,12 +3614,11 @@ function formatAgentStepSeconds(milliseconds) {
   return `${seconds.toFixed(2)}s`;
 }
 
-// A resumable turn replays the same tool events from its start, so the call id
-// is the key that pairs a start with its result.
+// A call is keyed by its round and index, not by its id: a provider that sends
+// no ids makes every round start again at call_1, and the same id would then
+// pair a new call with an older row.
 function agentStepKey(event) {
-  return event?.call_id
-    ? String(event.call_id)
-    : `${event?.round ?? 0}:${event?.index ?? 0}`;
+  return `${event?.round ?? 0}:${event?.index ?? 0}`;
 }
 
 function appendAgentToolStart(progress, event) {
@@ -3628,7 +3627,7 @@ function appendAgentToolStart(progress, event) {
   const existing = progress.steps.get(key);
   if (existing) return existing;
   const line = document.createElement("div");
-  line.className = "agent-progress-line running";
+  line.className = "agent-progress-line";
   const tool = document.createElement("span");
   tool.className = "agent-progress-tool";
   tool.textContent = String(event.tool || t("agent.toolUnknown"));
@@ -3639,6 +3638,9 @@ function appendAgentToolStart(progress, event) {
   if (!detail.textContent) detail.hidden = true;
   const time = document.createElement("span");
   time.className = "agent-progress-step-time";
+  // The clock is visual only: the row is announced as the tool and its detail,
+  // so a live region does not read a new number every tick.
+  time.setAttribute("aria-hidden", "true");
   time.textContent = formatAgentStepSeconds(0);
   line.append(tool, detail, time);
   progress.list.appendChild(line);
@@ -3655,7 +3657,6 @@ function appendAgentToolResult(progress, event) {
   const step = appendAgentToolStart(progress, event);
   if (!step) return;
   step.running = false;
-  step.line.classList.remove("running");
   step.time.textContent = formatAgentStepSeconds(event.duration_ms);
   const detail = String(event.detail || "").trim();
   if (detail && !step.detail.textContent) {
