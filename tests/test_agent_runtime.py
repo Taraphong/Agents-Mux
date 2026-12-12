@@ -273,6 +273,43 @@ def test_streaming_reports_each_tool_result_before_the_final_answer(
     assert index_routes._agent_turn_cancelled("turn-stream") is False
 
 
+def test_an_approved_tool_result_keeps_its_row_on_the_next_answer():
+    from routes import index as index_routes
+
+    message = {
+        "role": "user",
+        "tool_result": True,
+        "tool_name": "run_command",
+        "content": 'ผลลัพธ์ของ tool:\n{"tool": "run_command", "ok": true, '
+        '"command": "git status", "stdout": "clean", "duration_ms": 120}',
+    }
+
+    assert index_routes._tool_result_step(message) == {
+        "tool": "run_command",
+        "detail": "git status",
+        "duration_ms": 120,
+        "ok": True,
+        "output": "clean",
+    }
+    assert index_routes._tool_result_step({"role": "user", "content": "hi"}) is None
+
+
+def test_the_final_payload_keeps_the_approved_tool_row():
+    from routes import index as index_routes
+
+    turn_id = "turn-seed-step"
+    index_routes._register_agent_turn(turn_id, resumable=True)
+    index_routes.ACTIVE_AGENT_TURNS[turn_id]["seed_steps"] = [
+        {"tool": "run_command", "detail": "git status", "duration_ms": 120, "ok": True}
+    ]
+
+    payload = {"answer": "ok"}
+    index_routes._publish_agent_final(turn_id, payload, 200)
+
+    assert payload["steps"][0]["tool"] == "run_command"
+    index_routes.ACTIVE_AGENT_TURNS.pop(turn_id, None)
+
+
 def test_approval_display_masks_the_command_without_touching_the_request():
     from routes import index as index_routes
 

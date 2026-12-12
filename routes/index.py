@@ -2627,6 +2627,8 @@ def _new_agent_turn_state(now: float) -> dict[str, Any]:
         "started_at": now,
         # A reload replays these before it follows the live turn.
         "events": [],
+        # Rows for tools that ran before this turn, such as an approved call.
+        "seed_steps": [],
         "final": None,
         "done": False,
     }
@@ -2689,6 +2691,41 @@ def _step_output(result: dict[str, Any]) -> str:
     return text[:1200] + ("…" if len(text) > 1200 else "")
 
 
+def _tool_result_step(message: Any) -> dict[str, Any] | None:
+    """The row for a tool the page ran after approval.
+
+    That call happened in the previous turn, so this turn has no tool_start
+    event; the result message is the only record of it.
+    """
+    if not isinstance(message, dict) or not message.get("tool_result"):
+        return None
+    content = str(message.get("content") or "")
+    _, _, body = content.partition("\n")
+    try:
+        result = json.loads(body) if body.strip() else {}
+    except ValueError:
+        result = {}
+    if not isinstance(result, dict):
+        result = {}
+    try:
+        duration_ms = max(0, int(float(result.get("duration_ms") or 0)))
+    except (TypeError, ValueError):
+        duration_ms = 0
+    step: dict[str, Any] = {
+        "tool": str(message.get("tool_name") or result.get("tool") or ""),
+        "detail": str(result.get("command") or result.get("path") or "")[:200],
+        "duration_ms": duration_ms,
+        "ok": bool(result.get("ok", True)),
+    }
+    error = result.get("error")
+    if isinstance(error, str) and error:
+        step["error"] = error[:300]
+    output = _step_output(result)
+    if output:
+        step["output"] = output
+    return step
+
+
 def _steps_from_events(events: list[tuple[str, Any]]) -> list[dict[str, Any]]:
     """Pair a turn's buffered tool events into the rows its answer keeps.
 
@@ -2737,9 +2774,11 @@ def _publish_agent_final(turn_id: str, payload: dict[str, Any], status: int) -> 
         if state is None:
             return
         if isinstance(payload, dict) and "steps" not in payload:
-            steps = _steps_from_events(state["events"])
+            steps = list(state.get("seed_steps") or []) + _steps_from_events(
+                state["events"]
+            )
             if steps:
-                payload["steps"] = steps
+                payload["steps"] = steps[:50]
         state["final"] = {"payload": payload, "status": status}
         state["done"] = True
         state["seen_at"] = time.time()
@@ -3114,6 +3153,15 @@ def _run_agent_turn(
             messages = raw_messages
             if not messages or not isinstance(messages, list):
                 return {"error": status_message(language, "chat_message_required")}, 400
+
+        # An approved tool ran in the previous turn, so this turn has no
+        # tool_start event for it; keep its row on the answer that follows.
+        seed_step = _tool_result_step(messages[-1]) if messages else None
+        if seed_step:
+            with AGENT_TURN_CHANGED:
+                state = ACTIVE_AGENT_TURNS.get(turn_id)
+                if state is not None:
+                    state["seed_steps"] = [seed_step]
 
         provider = "openai"
         # Bound before the try block: the error handlers below must never raise
