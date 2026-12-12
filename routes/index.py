@@ -121,7 +121,7 @@ from core.settings import (
     stored_custom_api_keys,
 )
 from core.skills import list_skills, read_skill, save_skill, skill_path
-from core.usage import summarize_usage
+from core.usage import summarize_usage, usage_cutoff
 from core.tls import (
     TLS_ENV_LOCK,
     apply_tls_environment,
@@ -899,13 +899,7 @@ def summarize_tool_activity(days: Any) -> list[dict[str, Any]]:
     succeeded, so the dashboard needs no second ledger. The log stores every
     detail as text, so the numbers are parsed back here.
     """
-    try:
-        window = int(days)
-    except (TypeError, ValueError):
-        window = 7
-    if window not in {1, 7, 14, 30}:
-        window = 7
-    cutoff = datetime.now().astimezone() - timedelta(days=window)
+    cutoff = usage_cutoff(days)
     with APP_LOG_LOCK:
         records = list(APP_LOGS)
     rows: dict[str, dict[str, Any]] = {}
@@ -941,7 +935,8 @@ def summarize_tool_activity(days: Any) -> list[dict[str, Any]]:
         row["max_ms"] = max(row["max_ms"], duration)
     result = []
     for row in rows.values():
-        row["avg_ms"] = round(row["total_ms"] / row["calls"]) if row["calls"] else 0
+        total = row.pop("total_ms")
+        row["avg_ms"] = round(total / row["calls"]) if row["calls"] else 0
         result.append(row)
     result.sort(key=lambda item: (-item["calls"], item["tool"]))
     return result
@@ -2711,8 +2706,12 @@ def _tool_result_step(message: Any) -> dict[str, Any] | None:
         duration_ms = max(0, int(float(result.get("duration_ms") or 0)))
     except (TypeError, ValueError):
         duration_ms = 0
+    tool = str(message.get("tool_name") or result.get("tool") or "").strip()
+    if not tool:
+        # A row with no tool name would read as an empty line on the answer.
+        return None
     step: dict[str, Any] = {
-        "tool": str(message.get("tool_name") or result.get("tool") or ""),
+        "tool": tool,
         "detail": str(result.get("command") or result.get("path") or "")[:200],
         "duration_ms": duration_ms,
         "ok": bool(result.get("ok", True)),

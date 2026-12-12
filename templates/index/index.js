@@ -1504,13 +1504,11 @@ function formatUsage(durationMs, usage, model, steps) {
     (total, step) => total + (Number(step.duration_ms) || 0),
     0,
   );
-  return toolMs > 0
-    ? `${summary} · ${t("usage.toolsTime", {
-        duration: t("usage.duration", {
-          duration: (toolMs / 1000).toFixed(2),
-        }),
-      })}`
-    : summary;
+  if (toolMs <= 0) return summary;
+  const toolDuration = t("usage.duration", {
+    duration: (toolMs / 1000).toFixed(2),
+  });
+  return `${summary} · ${t("usage.toolsTime", { duration: toolDuration })}`;
 }
 // Approval tokens expire on the server's clock, so freshness is never measured
 // against the browser clock. Every payload that carries an expiry also carries
@@ -3650,7 +3648,6 @@ function appendAgentToolStart(progress, event) {
     tool: toolLabel(toolName, t),
     detail: detailText,
     durationMs: 0,
-    t,
   });
   progress.list.appendChild(row.line);
   // The record holds the plain values: it is what the answer keeps once the
@@ -3674,7 +3671,6 @@ function appendAgentThinking(progress, event) {
     tool: t("agent.thinking"),
     detail: "",
     durationMs: event.duration_ms,
-    t,
   });
   progress.list.appendChild(row.line);
   $("messages").scrollTop = $("messages").scrollHeight;

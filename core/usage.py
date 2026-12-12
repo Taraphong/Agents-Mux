@@ -231,6 +231,17 @@ def normalize_usage_range(days: Any) -> int:
     return value if value in USAGE_RANGES else DEFAULT_USAGE_RANGE
 
 
+def usage_cutoff(days: Any, now: datetime | None = None) -> datetime:
+    """The first moment of the oldest day in the range.
+
+    Every dashboard panel measures the same window, so the tool table and the
+    token chart never disagree about which days they cover.
+    """
+    current = now or datetime.now().astimezone()
+    first_day = current.date() - timedelta(days=normalize_usage_range(days) - 1)
+    return datetime.combine(first_day, time.min).replace(tzinfo=current.tzinfo)
+
+
 def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
     """Aggregate the ledger over the last *days* calendar days.
 
@@ -240,8 +251,8 @@ def summarize_usage(days: Any = DEFAULT_USAGE_RANGE) -> dict[str, Any]:
     """
     window = normalize_usage_range(days)
     now = datetime.now().astimezone()
-    first_day = now.date() - timedelta(days=window - 1)
-    cutoff = datetime.combine(first_day, time.min).replace(tzinfo=now.tzinfo)
+    cutoff = usage_cutoff(days, now)
+    first_day = cutoff.date()
 
     totals = _empty_totals()
     by_model: dict[tuple[str, str], dict[str, Any]] = {}

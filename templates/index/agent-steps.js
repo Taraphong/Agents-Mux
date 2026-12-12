@@ -89,9 +89,10 @@ export function agentStepRow({
   durationMs,
   failed = false,
   error = "",
-  t,
 }) {
-  const line = document.createElement("div");
+  // A span, not a div: a saved row sits inside <summary>, which takes phrasing
+  // content only. The class still lays it out as a flex line.
+  const line = document.createElement("span");
   line.className = `agent-progress-line${failed ? " failed" : ""}`;
   const toolEl = document.createElement("span");
   toolEl.className = "agent-progress-tool";
@@ -124,7 +125,6 @@ export function renderMessageSteps(steps, t) {
       durationMs: step.duration_ms,
       failed: step.ok === false,
       error: String(step.error || ""),
-      t,
     });
     if (!step.output) {
       list.appendChild(row.line);
