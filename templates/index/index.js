@@ -1833,6 +1833,9 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   const el = document.createElement("div");
   el.className = `message ${role}`;
+  // A reply drawn here is the answer itself, so it gets no bubble. The helper
+  // cards (command result, typing indicator, live status) are built elsewhere.
+  if (role === "assistant") el.classList.add("answer");
   // Tool rows a saved answer kept sit above its text, where the live card was.
   if (role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length) {
     el.appendChild(renderMessageSteps(meta.steps));
@@ -3602,7 +3605,9 @@ function createAgentProgressCard(startedAt = null) {
     elapsed.textContent = formatAgentElapsed((Date.now() - started) / 1000);
     progress.steps.forEach((step) => {
       if (step.running) {
-        step.time.textContent = formatAgentStepSeconds(Date.now() - step.started);
+        step.row.time.textContent = formatAgentStepSeconds(
+          Date.now() - step.started,
+        );
       }
     });
   };
@@ -3625,44 +3630,47 @@ function agentStepKey(event) {
   return `${event?.round ?? 0}:${event?.index ?? 0}`;
 }
 
-function appendAgentToolStart(progress, event) {
-  if (!progress || !event) return null;
-  const key = agentStepKey(event);
-  const existing = progress.steps.get(key);
-  if (existing) return existing;
+// One row shape for the live card and for a saved answer, so both render the
+// same way.
+function agentStepRow(toolName, detailText, durationMs, { failed = false, error = "" } = {}) {
   const line = document.createElement("div");
-  line.className = "agent-progress-line";
+  line.className = `agent-progress-line${failed ? " failed" : ""}`;
   const tool = document.createElement("span");
   tool.className = "agent-progress-tool";
-  tool.textContent = String(event.tool || t("agent.toolUnknown"));
+  tool.textContent = toolName;
   const detail = document.createElement("span");
   detail.className = "agent-progress-detail";
-  detail.textContent = String(event.detail || "").trim();
+  detail.textContent = detailText;
   // A tool with no argument to show keeps the row readable without an empty gap.
-  if (!detail.textContent) detail.hidden = true;
+  if (!detailText) detail.hidden = true;
   const time = document.createElement("span");
   time.className = "agent-progress-step-time";
   // The clock is visual only: the row is announced as the tool and its detail,
   // so a live region does not read a new number every tick.
   time.setAttribute("aria-hidden", "true");
-  time.textContent = formatAgentStepSeconds(0);
+  time.textContent = formatAgentStepSeconds(durationMs);
+  // A long error would break the single line, so it lives in a tooltip.
+  if (error) line.title = error;
   line.append(tool, detail, time);
-  progress.list.appendChild(line);
-  // The record is what the answer keeps once the card is gone, so it holds the
-  // plain values instead of the elements above.
+  return { line, tool, detail, time };
+}
+
+function appendAgentToolStart(progress, event) {
+  if (!progress || !event) return null;
+  const key = agentStepKey(event);
+  const existing = progress.steps.get(key);
+  if (existing) return existing;
+  const toolName = String(event.tool || t("agent.toolUnknown"));
+  const detailText = String(event.detail || "").trim();
+  const row = agentStepRow(toolName, detailText, 0);
+  progress.list.appendChild(row.line);
+  // The record holds the plain values: it is what the answer keeps once the
+  // card is gone.
   const step = {
-    line,
-    detail,
-    time,
+    row,
     started: Date.now(),
     running: true,
-    record: {
-      tool: tool.textContent,
-      detail: detail.textContent,
-      duration_ms: null,
-      ok: true,
-      error: "",
-    },
+    record: { tool: toolName, detail: detailText, duration_ms: null, ok: true },
   };
   progress.steps.set(key, step);
   $("messages").scrollTop = $("messages").scrollHeight;
@@ -3678,19 +3686,18 @@ function appendAgentToolResult(progress, event) {
   step.running = false;
   step.record.duration_ms = Math.max(0, Math.round(Number(event.duration_ms) || 0));
   step.record.ok = Boolean(event.ok);
-  step.time.textContent = formatAgentStepSeconds(step.record.duration_ms);
+  step.row.time.textContent = formatAgentStepSeconds(step.record.duration_ms);
   const detail = String(event.detail || "").trim();
-  if (detail && !step.detail.textContent) {
-    step.detail.textContent = detail;
-    step.detail.hidden = false;
+  if (detail && !step.row.detail.textContent) {
+    step.row.detail.textContent = detail;
+    step.row.detail.hidden = false;
     step.record.detail = detail;
   }
   if (!event.ok) {
-    step.line.classList.add("failed");
+    step.row.line.classList.add("failed");
     const reason = String(event.result?.error || "").trim();
-    // The reason belongs in a tooltip: a long error would break the single line.
     if (reason) {
-      step.line.title = reason;
+      step.row.line.title = reason;
       step.record.error = reason.slice(0, 300);
     }
   }
@@ -3714,23 +3721,13 @@ function renderMessageSteps(steps) {
   const list = document.createElement("div");
   list.className = "message-steps";
   steps.forEach((step) => {
-    const line = document.createElement("div");
-    line.className = `agent-progress-line${step.ok === false ? " failed" : ""}`;
-    const tool = document.createElement("span");
-    tool.className = "agent-progress-tool";
-    tool.textContent = String(step.tool || t("agent.toolUnknown"));
-    const detail = document.createElement("span");
-    detail.className = "agent-progress-detail";
-    detail.textContent = String(step.detail || "");
-    if (!detail.textContent) detail.hidden = true;
-    const time = document.createElement("span");
-    time.className = "agent-progress-step-time";
-    // Same as the live card: the time is visual, the row reads as tool + detail.
-    time.setAttribute("aria-hidden", "true");
-    time.textContent = formatAgentStepSeconds(step.duration_ms);
-    if (step.error) line.title = String(step.error);
-    line.append(tool, detail, time);
-    list.appendChild(line);
+    const row = agentStepRow(
+      String(step.tool || t("agent.toolUnknown")),
+      String(step.detail || ""),
+      step.duration_ms,
+      { failed: step.ok === false, error: String(step.error || "") },
+    );
+    list.appendChild(row.line);
   });
   return list;
 }

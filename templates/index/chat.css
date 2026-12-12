@@ -1961,11 +1961,10 @@ body.light-theme .chat-form #send.stop-round,
   }
 }
 /* The answer reads as plain text on the page in both chat and work mode: no
-   bubble background, border or shadow. The live status card and the typing
-   indicator are not the answer, so they keep their own boxes. */
-.message.assistant:not(.agent-progress):not(.typing-indicator),
-body.light-theme .assistant:not(.agent-progress):not(.typing-indicator),
-body.light-theme .message.assistant:not(.agent-progress):not(.typing-indicator) {
+   bubble background, border or shadow. Only a reply drawn as an answer carries
+   the class, so the helper cards keep their own boxes. */
+.message.assistant.answer,
+body.light-theme .message.assistant.answer {
   background: none;
   border: 0;
   box-shadow: none;
