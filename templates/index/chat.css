@@ -470,43 +470,6 @@ body.light-theme .tool-approval-detail {
 .message.user {
   padding: 10px 15px;
 }
-/* An approved tool result is machine output, not a prompt the user typed. */
-.message.user .message-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border: 1px solid rgba(129, 140, 248, 0.35);
-  border-radius: 8px;
-  color: #c7d2fe;
-  font-size: 0.8rem;
-}
-.message-tool-detail {
-  margin-top: 8px;
-  color: #94a3b8;
-  font-size: 0.76rem;
-}
-.message-tool-detail summary {
-  cursor: pointer;
-}
-.message-tool-detail pre {
-  max-height: 220px;
-  overflow: auto;
-  margin: 8px 0 0;
-  padding: 10px;
-  border-radius: 8px;
-  background: rgba(2, 6, 23, 0.55);
-  color: #cbd5e1;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-body.light-theme .message.user .message-tool {
-  color: #3730a3;
-}
-body.light-theme .message-tool-detail pre {
-  background: rgba(15, 23, 42, 0.06);
-  color: #334155;
-}
 /* AI reply animation: a typing bubble fills the wait before the answer. */
 .typing-indicator {
   display: flex;
@@ -1744,11 +1707,10 @@ body.light-theme .chat-form #send.stop-round {
   filter: none;
   box-shadow: 0 4px 16px rgba(217, 45, 32, 0.45);
 }
-/* Live agent status: the header carries the spinner, the label and the running
-   clock; the list below is the tools the turn has already finished. */
+/* Live agent status: a single line with the spinner, the label and the running
+   clock, mirroring the plain-chat typing indicator. */
 .agent-progress {
   display: grid;
-  gap: 10px;
   min-width: min(100%, 300px);
   max-width: min(100%, 520px);
 }
@@ -1785,15 +1747,6 @@ body.light-theme .chat-form #send.stop-round {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
-.agent-progress-list {
-  display: grid;
-  gap: 6px;
-  padding-top: 9px;
-  border-top: 1px solid rgba(129, 140, 248, 0.18);
-}
-.agent-progress-list:empty {
-  display: none;
-}
 /* A finished turn stops the spinner and fills it while the card fades out; it
    is removed from the transcript right after. */
 .agent-progress.finished .agent-progress-spinner {
@@ -1807,29 +1760,6 @@ body.light-theme .chat-form #send.stop-round {
   transition: opacity 0.18s ease, transform 0.18s ease;
   pointer-events: none;
 }
-.agent-progress-line {
-  position: relative;
-  padding-left: 18px;
-  color: var(--muted);
-  font-size: 0.8rem;
-  line-height: 1.45;
-  animation: agent-line-in 0.24s ease-out both;
-}
-.agent-progress-line::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 0.55em;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.7;
-}
-.agent-progress-line.failed,
-.agent-progress.failed .agent-progress-title {
-  color: #d92d20;
-}
 body.light-theme .agent-progress-spinner {
   border-color: rgba(79, 70, 229, 0.2);
   border-top-color: #4f46e5;
@@ -1838,17 +1768,6 @@ body.light-theme .agent-progress-elapsed {
   border-color: #c7d2fe;
   background: #eef0ff;
   color: #4b5a73;
-}
-body.light-theme .agent-progress-list {
-  border-top-color: #dfe5f3;
-}
-/* The light theme darkens every div inside an assistant bubble, which would
-   also flatten the tool lines; keep their muted/red meaning. */
-body.light-theme .assistant .agent-progress-line {
-  color: #4b5a73;
-}
-body.light-theme .assistant .agent-progress-line.failed {
-  color: #d92d20;
 }
 .chat-form,
 form.chat-form {

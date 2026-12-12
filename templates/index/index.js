@@ -435,6 +435,33 @@ function applyPageMode(mode, { reloadHistory } = {}) {
   // callers that re-render the list themselves pass false.
   if (reloadHistory ?? changed) loadHistoryList();
 }
+// Command execution mode is a browser preference, not a per-conversation
+// choice: keep the last pick so a reload or a new chat starts with it.
+const COMMAND_MODE_STORAGE_KEY = "ai-control-center-command-mode";
+function loadCommandMode() {
+  try {
+    return localStorage.getItem(COMMAND_MODE_STORAGE_KEY) === "auto"
+      ? "auto"
+      : "manual";
+  } catch (error) {
+    return "manual";
+  }
+}
+function rememberCommandMode(value) {
+  try {
+    localStorage.setItem(
+      COMMAND_MODE_STORAGE_KEY,
+      value === "auto" ? "auto" : "manual",
+    );
+  } catch (error) {
+    /* Private mode can refuse storage; the select still holds the value. */
+  }
+}
+const commandModeSelect = $("chat-command-mode");
+commandModeSelect.value = loadCommandMode();
+commandModeSelect.addEventListener("change", () => {
+  rememberCommandMode(commandModeSelect.value);
+});
 // A chat that already has turns holds work the work mode could continue, so
 // the handoff is offered from then on. A temporary chat promises never to write
 // a record, so it stays out of the handoff even though it has turns.
@@ -1781,6 +1808,12 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   ) {
     return;
   }
+  // A tool result is context for the model, not a prompt the user typed. The
+  // live status line already reports the work, so it never enters the
+  // transcript.
+  if (role === "user" && meta?.tool_result) {
+    return;
+  }
   // A stored stop marker draws the same divider the live cancel path shows.
   if (role === "divider") {
     $("messages").appendChild(userStopDivider());
@@ -1800,14 +1833,6 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   const text = document.createElement("div");
   text.className = "message-text";
   text.textContent = messageDisplayText(role, content);
-  if (role === "user" && meta?.tool_result) {
-    // An approved tool result is context for the model, not a prompt the user
-    // typed: show a short card instead of a wall of JSON.
-    text.classList.add("message-tool");
-    text.textContent = t("tool.resultChip", {
-      name: meta.tool_name || t("tool.resultChipUnknown"),
-    });
-  }
   el.appendChild(text);
   if (role === "assistant" && String(meta?.reasoning || "").trim()) {
     // A thinking model can return its reasoning. Keep it above the answer in a
@@ -1821,16 +1846,6 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     reasoning.textContent = String(meta.reasoning).trim();
     thinking.append(summary, reasoning);
     el.insertBefore(thinking, text);
-  }
-  if (role === "user" && meta?.tool_result) {
-    const details = document.createElement("details");
-    details.className = "message-tool-detail";
-    const summary = document.createElement("summary");
-    summary.textContent = t("tool.resultDetails");
-    const output = document.createElement("pre");
-    output.textContent = content;
-    details.append(summary, output);
-    el.appendChild(details);
   }
   if (role === "user" && meta?.attachment?.name) {
     el.appendChild(renderMessageAttachment(meta.attachment));
@@ -3555,10 +3570,8 @@ function createAgentProgressCard(startedAt = null) {
   const elapsed = document.createElement("span");
   elapsed.className = "agent-progress-elapsed";
   elapsed.setAttribute("aria-hidden", "true");
-  const list = document.createElement("div");
-  list.className = "agent-progress-list";
   head.append(spinner, title, elapsed);
-  card.append(head, list);
+  card.append(head);
   $("messages").appendChild(card);
   $("messages").scrollTop = $("messages").scrollHeight;
 
@@ -3570,19 +3583,7 @@ function createAgentProgressCard(startedAt = null) {
   };
   update();
   const ticker = setInterval(update, 1000);
-  return { card, title, elapsed, list, started, ticker };
-}
-
-function appendAgentToolResult(progress, event) {
-  if (!progress || !event) return;
-  const line = document.createElement("div");
-  line.className = `agent-progress-line${event.ok ? "" : " failed"}`;
-  line.textContent = t(event.ok ? "agent.toolDone" : "agent.toolFailed", {
-    name: event.tool || "tool",
-    seconds: (Number(event.duration_ms || 0) / 1000).toFixed(1),
-  });
-  progress.list.appendChild(line);
-  $("messages").scrollTop = $("messages").scrollHeight;
+  return { card, title, elapsed, started, ticker };
 }
 
 // The progress card is a live status line, not part of the transcript: once the
@@ -3904,11 +3905,7 @@ async function sendChatMessage(
     const result = await requestAgentTurn(
       "/api/chat",
       payload,
-      (name, event) => {
-        if (agentMode && name === "tool_result" && agentProgress) {
-          appendAgentToolResult(agentProgress, event);
-        }
-      },
+      null,
       turn.abort.signal,
     );
     turnSettled = true;
@@ -4094,11 +4091,7 @@ async function resumeActiveTurn() {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || t("chat.error"));
     }
-    const final = await readAgentEventStream(response, (name, event) => {
-      if (agentMode && name === "tool_result" && agentProgress) {
-        appendAgentToolResult(agentProgress, event);
-      }
-    });
+    const final = await readAgentEventStream(response);
     if (!final) throw new Error(t("chat.error"));
     settled = true;
     const status = Number(final.status) || 0;
