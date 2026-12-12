@@ -1481,10 +1481,9 @@ $("sidebar-toggle").addEventListener("click", hideRailTooltip);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") hideRailTooltip();
 });
-// The configured agent name labels its replies. The settings form is the only
-// source, so every load of the settings refreshes the label.
-let currentAgentName = "Mux";
-function formatUsage(durationMs, usage) {
+// The footer names the model that answered, so a fallback or a model switch is
+// visible on the reply itself.
+function formatUsage(durationMs, usage, model) {
   const duration = Number.isFinite(Number(durationMs))
     ? t("usage.duration", {
         duration: (Number(durationMs) / 1000).toFixed(2),
@@ -1496,7 +1495,8 @@ function formatUsage(durationMs, usage) {
           count: usage.total_tokens.toLocaleString(),
         })
       : t("usage.unknownTokens");
-  return t("usage.summary", { agent: currentAgentName, duration, tokens });
+  const modelName = model ? modelDisplayName(model) : t("usage.unknownModel");
+  return t("usage.summary", { model: modelName, duration, tokens });
 }
 // Approval tokens expire on the server's clock, so freshness is never measured
 // against the browser clock. Every payload that carries an expiry also carries
@@ -1920,7 +1920,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   if (role === "assistant" && meta) {
     const details = document.createElement("small");
     details.className = "message-meta";
-    details.textContent = `${formatUsage(meta.duration_ms, meta.usage)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
+    details.textContent = `${formatUsage(meta.duration_ms, meta.usage, meta.model)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
     el.appendChild(details);
   }
   if (role === "user" || role === "assistant") {
@@ -6372,7 +6372,6 @@ async function loadSettings() {
     clearPendingSkill();
   }
   $("agent_name").value = s.agent_name ?? "Mux";
-  currentAgentName = String(s.agent_name || "Mux").trim() || "Mux";
   $("agent_role").value = s.agent_role ?? "A versatile AI assistant";
   $("response_language").value = s.response_language ?? "auto";
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
