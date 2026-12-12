@@ -1830,6 +1830,20 @@ body.light-theme .assistant .agent-progress-tool {
 body.light-theme .assistant .agent-progress-line.failed {
   color: #d92d20;
 }
+/* Tool rows a finished answer keeps, in the same shape as the live card. */
+.message-steps {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.18);
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.3);
+}
+body.light-theme .message-steps {
+  border-color: #dfe5f3;
+  background: #f4f6fb;
+}
 .chat-form,
 form.chat-form {
   background-color: var(--panel);

@@ -1833,6 +1833,10 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   const el = document.createElement("div");
   el.className = `message ${role}`;
+  // Tool rows a saved answer kept sit above its text, where the live card was.
+  if (role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length) {
+    el.appendChild(renderMessageSteps(meta.steps));
+  }
   const text = document.createElement("div");
   text.className = "message-text";
   text.textContent = messageDisplayText(role, content);
@@ -3644,7 +3648,22 @@ function appendAgentToolStart(progress, event) {
   time.textContent = formatAgentStepSeconds(0);
   line.append(tool, detail, time);
   progress.list.appendChild(line);
-  const step = { line, detail, time, started: Date.now(), running: true };
+  // The record is what the answer keeps once the card is gone, so it holds the
+  // plain values instead of the elements above.
+  const step = {
+    line,
+    detail,
+    time,
+    started: Date.now(),
+    running: true,
+    record: {
+      tool: tool.textContent,
+      detail: detail.textContent,
+      duration_ms: null,
+      ok: true,
+      error: "",
+    },
+  };
   progress.steps.set(key, step);
   $("messages").scrollTop = $("messages").scrollHeight;
   return step;
@@ -3657,19 +3676,63 @@ function appendAgentToolResult(progress, event) {
   const step = appendAgentToolStart(progress, event);
   if (!step) return;
   step.running = false;
-  step.time.textContent = formatAgentStepSeconds(event.duration_ms);
+  step.record.duration_ms = Math.max(0, Math.round(Number(event.duration_ms) || 0));
+  step.record.ok = Boolean(event.ok);
+  step.time.textContent = formatAgentStepSeconds(step.record.duration_ms);
   const detail = String(event.detail || "").trim();
   if (detail && !step.detail.textContent) {
     step.detail.textContent = detail;
     step.detail.hidden = false;
+    step.record.detail = detail;
   }
   if (!event.ok) {
     step.line.classList.add("failed");
     const reason = String(event.result?.error || "").trim();
     // The reason belongs in a tooltip: a long error would break the single line.
-    if (reason) step.line.title = reason;
+    if (reason) {
+      step.line.title = reason;
+      step.record.error = reason.slice(0, 300);
+    }
   }
   $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+// The finished answer keeps its tool rows, so they are read from the card before
+// it fades out and saved with the message. A call with no result has no time to
+// show and is left out.
+function agentStepsFromProgress(progress) {
+  if (!progress?.steps?.size) return null;
+  const steps = [];
+  progress.steps.forEach((step) => {
+    if (step.record.duration_ms == null) return;
+    steps.push({ ...step.record });
+  });
+  return steps.length ? steps : null;
+}
+
+function renderMessageSteps(steps) {
+  const list = document.createElement("div");
+  list.className = "message-steps";
+  steps.forEach((step) => {
+    const line = document.createElement("div");
+    line.className = `agent-progress-line${step.ok === false ? " failed" : ""}`;
+    const tool = document.createElement("span");
+    tool.className = "agent-progress-tool";
+    tool.textContent = String(step.tool || t("agent.toolUnknown"));
+    const detail = document.createElement("span");
+    detail.className = "agent-progress-detail";
+    detail.textContent = String(step.detail || "");
+    if (!detail.textContent) detail.hidden = true;
+    const time = document.createElement("span");
+    time.className = "agent-progress-step-time";
+    // Same as the live card: the time is visual, the row reads as tool + detail.
+    time.setAttribute("aria-hidden", "true");
+    time.textContent = formatAgentStepSeconds(step.duration_ms);
+    if (step.error) line.title = String(step.error);
+    line.append(tool, detail, time);
+    list.appendChild(line);
+  });
+  return list;
 }
 
 // The progress card is a live status line, not part of the transcript: once the
@@ -4006,6 +4069,9 @@ async function sendChatMessage(
     if (responseStatus < 200 || responseStatus >= 300)
       throw new Error(data.error || t("chat.error"));
     const assistantMessage = assistantMessageFrom(data);
+    // Keep the tool rows that the card showed: they belong to this answer.
+    const turnSteps = agentStepsFromProgress(agentProgress);
+    if (turnSteps) assistantMessage.steps = turnSteps;
     if (sessionToken !== chatSessionToken) {
       // The page may have attached to this same turn again, such as when the
       // user opened the conversation after starting a new chat. That copy
@@ -4210,6 +4276,9 @@ async function resumeActiveTurn() {
     if (status < 200 || status >= 300)
       throw new Error(data.error || t("chat.error"));
     const assistantMessage = assistantMessageFrom(data);
+    // A resumed page keeps the rows it replayed from the turn's events.
+    const resumedSteps = agentStepsFromProgress(agentProgress);
+    if (resumedSteps) assistantMessage.steps = resumedSteps;
     // A page that already saved this answer before the reload must not show it
     // twice. Only the end of the transcript can be that answer, so an earlier
     // reply with the same text is still a new turn.
