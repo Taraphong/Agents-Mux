@@ -1481,6 +1481,9 @@ $("sidebar-toggle").addEventListener("click", hideRailTooltip);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") hideRailTooltip();
 });
+// The configured agent name labels its replies. The settings form is the only
+// source, so every load of the settings refreshes the label.
+let currentAgentName = "Mux";
 function formatUsage(durationMs, usage) {
   const duration = Number.isFinite(Number(durationMs))
     ? t("usage.duration", {
@@ -1493,7 +1496,7 @@ function formatUsage(durationMs, usage) {
           count: usage.total_tokens.toLocaleString(),
         })
       : t("usage.unknownTokens");
-  return t("usage.summary", { duration, tokens });
+  return t("usage.summary", { agent: currentAgentName, duration, tokens });
 }
 // Approval tokens expire on the server's clock, so freshness is never measured
 // against the browser clock. Every payload that carries an expiry also carries
@@ -3570,20 +3573,102 @@ function createAgentProgressCard(startedAt = null) {
   const elapsed = document.createElement("span");
   elapsed.className = "agent-progress-elapsed";
   elapsed.setAttribute("aria-hidden", "true");
+  // One row per tool call: the tool name, what it works on and its time, so the
+  // user can follow the work instead of a bare spinner.
+  const list = document.createElement("div");
+  list.className = "agent-progress-list";
   head.append(spinner, title, elapsed);
-  card.append(head);
+  card.append(head, list);
   $("messages").appendChild(card);
   $("messages").scrollTop = $("messages").scrollHeight;
 
   // Wall-clock time, not performance.now(): the stored start survives a reload.
   const started = Number(startedAt) || Date.now();
   card.dataset.startedAt = String(started);
+  const progress = {
+    card,
+    title,
+    elapsed,
+    list,
+    steps: new Map(),
+    started,
+    ticker: null,
+  };
   const update = () => {
     elapsed.textContent = formatAgentElapsed((Date.now() - started) / 1000);
+    progress.steps.forEach((step) => {
+      if (step.running) {
+        step.time.textContent = formatAgentStepSeconds(Date.now() - step.started);
+      }
+    });
   };
   update();
-  const ticker = setInterval(update, 1000);
-  return { card, title, elapsed, started, ticker };
+  progress.ticker = setInterval(update, 1000);
+  return progress;
+}
+
+// Tool times read like the turn footer ("1.42s"), so a step and the whole turn
+// use one unit.
+function formatAgentStepSeconds(milliseconds) {
+  const seconds = Math.max(0, Number(milliseconds) || 0) / 1000;
+  return `${seconds.toFixed(2)}s`;
+}
+
+// A resumable turn replays the same tool events from its start, so the call id
+// is the key that pairs a start with its result.
+function agentStepKey(event) {
+  return event?.call_id
+    ? String(event.call_id)
+    : `${event?.round ?? 0}:${event?.index ?? 0}`;
+}
+
+function appendAgentToolStart(progress, event) {
+  if (!progress || !event) return null;
+  const key = agentStepKey(event);
+  const existing = progress.steps.get(key);
+  if (existing) return existing;
+  const line = document.createElement("div");
+  line.className = "agent-progress-line running";
+  const tool = document.createElement("span");
+  tool.className = "agent-progress-tool";
+  tool.textContent = String(event.tool || t("agent.toolUnknown"));
+  const detail = document.createElement("span");
+  detail.className = "agent-progress-detail";
+  detail.textContent = String(event.detail || "").trim();
+  // A tool with no argument to show keeps the row readable without an empty gap.
+  if (!detail.textContent) detail.hidden = true;
+  const time = document.createElement("span");
+  time.className = "agent-progress-step-time";
+  time.textContent = formatAgentStepSeconds(0);
+  line.append(tool, detail, time);
+  progress.list.appendChild(line);
+  const step = { line, detail, time, started: Date.now(), running: true };
+  progress.steps.set(key, step);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return step;
+}
+
+function appendAgentToolResult(progress, event) {
+  if (!progress || !event) return;
+  // A resumed page can receive a result whose start it never stored, so the
+  // result can create its own row.
+  const step = appendAgentToolStart(progress, event);
+  if (!step) return;
+  step.running = false;
+  step.line.classList.remove("running");
+  step.time.textContent = formatAgentStepSeconds(event.duration_ms);
+  const detail = String(event.detail || "").trim();
+  if (detail && !step.detail.textContent) {
+    step.detail.textContent = detail;
+    step.detail.hidden = false;
+  }
+  if (!event.ok) {
+    step.line.classList.add("failed");
+    const reason = String(event.result?.error || "").trim();
+    // The reason belongs in a tooltip: a long error would break the single line.
+    if (reason) step.line.title = reason;
+  }
+  $("messages").scrollTop = $("messages").scrollHeight;
 }
 
 // The progress card is a live status line, not part of the transcript: once the
@@ -3905,7 +3990,12 @@ async function sendChatMessage(
     const result = await requestAgentTurn(
       "/api/chat",
       payload,
-      null,
+      (name, event) => {
+        if (!agentMode || !agentProgress) return;
+        if (name === "tool_start") appendAgentToolStart(agentProgress, event);
+        else if (name === "tool_result")
+          appendAgentToolResult(agentProgress, event);
+      },
       turn.abort.signal,
     );
     turnSettled = true;
@@ -4091,7 +4181,12 @@ async function resumeActiveTurn() {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || t("chat.error"));
     }
-    const final = await readAgentEventStream(response);
+    const final = await readAgentEventStream(response, (name, event) => {
+      if (!agentMode || !agentProgress) return;
+      if (name === "tool_start") appendAgentToolStart(agentProgress, event);
+      else if (name === "tool_result")
+        appendAgentToolResult(agentProgress, event);
+    });
     if (!final) throw new Error(t("chat.error"));
     settled = true;
     const status = Number(final.status) || 0;
@@ -6276,6 +6371,7 @@ async function loadSettings() {
     clearPendingSkill();
   }
   $("agent_name").value = s.agent_name ?? "Mux";
+  currentAgentName = String(s.agent_name || "Mux").trim() || "Mux";
   $("agent_role").value = s.agent_role ?? "A versatile AI assistant";
   $("response_language").value = s.response_language ?? "auto";
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";

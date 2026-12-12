@@ -1707,10 +1707,11 @@ body.light-theme .chat-form #send.stop-round {
   filter: none;
   box-shadow: 0 4px 16px rgba(217, 45, 32, 0.45);
 }
-/* Live agent status: a single line with the spinner, the label and the running
-   clock, mirroring the plain-chat typing indicator. */
+/* Live agent status: a header with the spinner, the label and the running
+   clock, then one row per tool call with its own time. */
 .agent-progress {
   display: grid;
+  gap: 10px;
   min-width: min(100%, 300px);
   max-width: min(100%, 520px);
 }
@@ -1747,6 +1748,51 @@ body.light-theme .chat-form #send.stop-round {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
+.agent-progress-list {
+  display: grid;
+  gap: 6px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(129, 140, 248, 0.18);
+}
+.agent-progress-list:empty {
+  display: none;
+}
+.agent-progress-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.agent-progress-tool {
+  flex: 0 0 auto;
+  color: var(--text, #f8fafc);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.agent-progress-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-progress-step-time {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+.agent-progress-line.failed .agent-progress-tool,
+.agent-progress-line.failed .agent-progress-step-time {
+  color: #d92d20;
+}
 /* A finished turn stops the spinner and fills it while the card fades out; it
    is removed from the transcript right after. */
 .agent-progress.finished .agent-progress-spinner {
@@ -1768,6 +1814,20 @@ body.light-theme .agent-progress-elapsed {
   border-color: #c7d2fe;
   background: #eef0ff;
   color: #4b5a73;
+}
+body.light-theme .agent-progress-list {
+  border-top-color: #dfe5f3;
+}
+/* The light theme darkens every div inside an assistant bubble, which would
+   also flatten the tool rows; keep their muted/red meaning. */
+body.light-theme .assistant .agent-progress-line {
+  color: #4b5a73;
+}
+body.light-theme .assistant .agent-progress-tool {
+  color: #0f172a;
+}
+body.light-theme .assistant .agent-progress-line.failed {
+  color: #d92d20;
 }
 .chat-form,
 form.chat-form {
