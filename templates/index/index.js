@@ -3808,6 +3808,9 @@ function assistantMessageFrom(data) {
       ? Date.now() + WORK_OFFER_SECONDS * 1000
       : 0,
     tool_request: data.tool_request,
+    // The card shows this masked copy; the raw request above is what the
+    // approve button sends back to run the tool.
+    tool_request_display: data.tool_request_display,
     question_request: data.question_request,
     approval_id: data.approval_id,
     approval_expires_at: data.approval_expires_at,
