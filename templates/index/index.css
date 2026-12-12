@@ -3974,15 +3974,8 @@ body.light-theme .model-menu-thinking {
     transform: rotate(360deg);
   }
 }
-@keyframes agent-line-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .agent-progress-spinner,
-  .agent-progress-line {
+  .agent-progress-spinner {
     animation: none;
   }
 }

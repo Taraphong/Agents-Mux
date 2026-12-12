@@ -435,6 +435,33 @@ function applyPageMode(mode, { reloadHistory } = {}) {
   // callers that re-render the list themselves pass false.
   if (reloadHistory ?? changed) loadHistoryList();
 }
+// Command execution mode is a browser preference, not a per-conversation
+// choice: keep the last pick so a reload or a new chat starts with it.
+const COMMAND_MODE_STORAGE_KEY = "ai-control-center-command-mode";
+function loadCommandMode() {
+  try {
+    return localStorage.getItem(COMMAND_MODE_STORAGE_KEY) === "auto"
+      ? "auto"
+      : "manual";
+  } catch (error) {
+    return "manual";
+  }
+}
+function rememberCommandMode(value) {
+  try {
+    localStorage.setItem(
+      COMMAND_MODE_STORAGE_KEY,
+      value === "auto" ? "auto" : "manual",
+    );
+  } catch (error) {
+    /* Private mode can refuse storage; the select still holds the value. */
+  }
+}
+const commandModeSelect = $("chat-command-mode");
+commandModeSelect.value = loadCommandMode();
+commandModeSelect.addEventListener("change", () => {
+  rememberCommandMode(commandModeSelect.value);
+});
 // A chat that already has turns holds work the work mode could continue, so
 // the handoff is offered from then on. A temporary chat promises never to write
 // a record, so it stays out of the handoff even though it has turns.
@@ -1454,7 +1481,9 @@ $("sidebar-toggle").addEventListener("click", hideRailTooltip);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") hideRailTooltip();
 });
-function formatUsage(durationMs, usage) {
+// The footer names the model that answered, so a fallback or a model switch is
+// visible on the reply itself.
+function formatUsage(durationMs, usage, model) {
   const duration = Number.isFinite(Number(durationMs))
     ? t("usage.duration", {
         duration: (Number(durationMs) / 1000).toFixed(2),
@@ -1466,7 +1495,8 @@ function formatUsage(durationMs, usage) {
           count: usage.total_tokens.toLocaleString(),
         })
       : t("usage.unknownTokens");
-  return t("usage.summary", { duration, tokens });
+  const modelName = model ? modelDisplayName(model) : t("usage.unknownModel");
+  return t("usage.summary", { model: modelName, duration, tokens });
 }
 // Approval tokens expire on the server's clock, so freshness is never measured
 // against the browser clock. Every payload that carries an expiry also carries
@@ -1781,6 +1811,12 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   ) {
     return;
   }
+  // A tool result is context for the model, not a prompt the user typed. The
+  // live status line already reports the work, so it never enters the
+  // transcript.
+  if (role === "user" && meta?.tool_result) {
+    return;
+  }
   // A stored stop marker draws the same divider the live cancel path shows.
   if (role === "divider") {
     $("messages").appendChild(userStopDivider());
@@ -1797,17 +1833,16 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   const el = document.createElement("div");
   el.className = `message ${role}`;
+  // A reply drawn here is the answer itself, so it gets no bubble. The helper
+  // cards (command result, typing indicator, live status) are built elsewhere.
+  if (role === "assistant") el.classList.add("answer");
+  // Tool rows a saved answer kept sit above its text, where the live card was.
+  if (role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length) {
+    el.appendChild(renderMessageSteps(meta.steps));
+  }
   const text = document.createElement("div");
   text.className = "message-text";
   text.textContent = messageDisplayText(role, content);
-  if (role === "user" && meta?.tool_result) {
-    // An approved tool result is context for the model, not a prompt the user
-    // typed: show a short card instead of a wall of JSON.
-    text.classList.add("message-tool");
-    text.textContent = t("tool.resultChip", {
-      name: meta.tool_name || t("tool.resultChipUnknown"),
-    });
-  }
   el.appendChild(text);
   if (role === "assistant" && String(meta?.reasoning || "").trim()) {
     // A thinking model can return its reasoning. Keep it above the answer in a
@@ -1821,16 +1856,6 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     reasoning.textContent = String(meta.reasoning).trim();
     thinking.append(summary, reasoning);
     el.insertBefore(thinking, text);
-  }
-  if (role === "user" && meta?.tool_result) {
-    const details = document.createElement("details");
-    details.className = "message-tool-detail";
-    const summary = document.createElement("summary");
-    summary.textContent = t("tool.resultDetails");
-    const output = document.createElement("pre");
-    output.textContent = content;
-    details.append(summary, output);
-    el.appendChild(details);
   }
   if (role === "user" && meta?.attachment?.name) {
     el.appendChild(renderMessageAttachment(meta.attachment));
@@ -1902,7 +1927,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   if (role === "assistant" && meta) {
     const details = document.createElement("small");
     details.className = "message-meta";
-    details.textContent = `${formatUsage(meta.duration_ms, meta.usage)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
+    details.textContent = `${formatUsage(meta.duration_ms, meta.usage, meta.model)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
     el.appendChild(details);
   }
   if (role === "user" || role === "assistant") {
@@ -3555,6 +3580,8 @@ function createAgentProgressCard(startedAt = null) {
   const elapsed = document.createElement("span");
   elapsed.className = "agent-progress-elapsed";
   elapsed.setAttribute("aria-hidden", "true");
+  // One row per tool call: the tool name, what it works on and its time, so the
+  // user can follow the work instead of a bare spinner.
   const list = document.createElement("div");
   list.className = "agent-progress-list";
   head.append(spinner, title, elapsed);
@@ -3565,24 +3592,144 @@ function createAgentProgressCard(startedAt = null) {
   // Wall-clock time, not performance.now(): the stored start survives a reload.
   const started = Number(startedAt) || Date.now();
   card.dataset.startedAt = String(started);
+  const progress = {
+    card,
+    title,
+    elapsed,
+    list,
+    steps: new Map(),
+    started,
+    ticker: null,
+  };
   const update = () => {
     elapsed.textContent = formatAgentElapsed((Date.now() - started) / 1000);
+    progress.steps.forEach((step) => {
+      if (step.running) {
+        step.row.time.textContent = formatAgentStepSeconds(
+          Date.now() - step.started,
+        );
+      }
+    });
   };
   update();
-  const ticker = setInterval(update, 1000);
-  return { card, title, elapsed, list, started, ticker };
+  progress.ticker = setInterval(update, 1000);
+  return progress;
+}
+
+// Tool times read like the turn footer ("1.42s"), so a step and the whole turn
+// use one unit.
+function formatAgentStepSeconds(milliseconds) {
+  const seconds = Math.max(0, Number(milliseconds) || 0) / 1000;
+  return `${seconds.toFixed(2)}s`;
+}
+
+// A call is keyed by its round and index, not by its id: a provider that sends
+// no ids makes every round start again at call_1, and the same id would then
+// pair a new call with an older row.
+function agentStepKey(event) {
+  return `${event?.round ?? 0}:${event?.index ?? 0}`;
+}
+
+// One row shape for the live card and for a saved answer, so both render the
+// same way.
+function agentStepRow(toolName, detailText, durationMs, { failed = false, error = "" } = {}) {
+  const line = document.createElement("div");
+  line.className = `agent-progress-line${failed ? " failed" : ""}`;
+  const tool = document.createElement("span");
+  tool.className = "agent-progress-tool";
+  tool.textContent = toolName;
+  const detail = document.createElement("span");
+  detail.className = "agent-progress-detail";
+  detail.textContent = detailText;
+  // A tool with no argument to show keeps the row readable without an empty gap.
+  if (!detailText) detail.hidden = true;
+  const time = document.createElement("span");
+  time.className = "agent-progress-step-time";
+  // The clock is visual only: the row is announced as the tool and its detail,
+  // so a live region does not read a new number every tick.
+  time.setAttribute("aria-hidden", "true");
+  time.textContent = formatAgentStepSeconds(durationMs);
+  // A long error would break the single line, so it lives in a tooltip.
+  if (error) line.title = error;
+  line.append(tool, detail, time);
+  return { line, tool, detail, time };
+}
+
+function appendAgentToolStart(progress, event) {
+  if (!progress || !event) return null;
+  const key = agentStepKey(event);
+  const existing = progress.steps.get(key);
+  if (existing) return existing;
+  const toolName = String(event.tool || t("agent.toolUnknown"));
+  const detailText = String(event.detail || "").trim();
+  const row = agentStepRow(toolName, detailText, 0);
+  progress.list.appendChild(row.line);
+  // The record holds the plain values: it is what the answer keeps once the
+  // card is gone.
+  const step = {
+    row,
+    started: Date.now(),
+    running: true,
+    record: { tool: toolName, detail: detailText, duration_ms: null, ok: true },
+  };
+  progress.steps.set(key, step);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return step;
 }
 
 function appendAgentToolResult(progress, event) {
   if (!progress || !event) return;
-  const line = document.createElement("div");
-  line.className = `agent-progress-line${event.ok ? "" : " failed"}`;
-  line.textContent = t(event.ok ? "agent.toolDone" : "agent.toolFailed", {
-    name: event.tool || "tool",
-    seconds: (Number(event.duration_ms || 0) / 1000).toFixed(1),
-  });
-  progress.list.appendChild(line);
+  // A resumed page can receive a result whose start it never stored, so the
+  // result can create its own row.
+  const step = appendAgentToolStart(progress, event);
+  if (!step) return;
+  step.running = false;
+  step.record.duration_ms = Math.max(0, Math.round(Number(event.duration_ms) || 0));
+  step.record.ok = Boolean(event.ok);
+  step.row.time.textContent = formatAgentStepSeconds(step.record.duration_ms);
+  const detail = String(event.detail || "").trim();
+  if (detail && !step.row.detail.textContent) {
+    step.row.detail.textContent = detail;
+    step.row.detail.hidden = false;
+    step.record.detail = detail;
+  }
+  if (!event.ok) {
+    step.row.line.classList.add("failed");
+    const reason = String(event.result?.error || "").trim();
+    if (reason) {
+      step.row.line.title = reason;
+      step.record.error = reason.slice(0, 300);
+    }
+  }
   $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+// The finished answer keeps its tool rows, so they are read from the card before
+// it fades out and saved with the message. A call with no result has no time to
+// show and is left out.
+function agentStepsFromProgress(progress) {
+  if (!progress?.steps?.size) return null;
+  const steps = [];
+  progress.steps.forEach((step) => {
+    if (step.record.duration_ms == null) return;
+    steps.push({ ...step.record });
+  });
+  return steps.length ? steps : null;
+}
+
+function renderMessageSteps(steps) {
+  const list = document.createElement("div");
+  list.className = "message-steps";
+  steps.forEach((step) => {
+    const row = agentStepRow(
+      String(step.tool || t("agent.toolUnknown")),
+      String(step.detail || ""),
+      step.duration_ms,
+      { failed: step.ok === false, error: String(step.error || "") },
+    );
+    list.appendChild(row.line);
+  });
+  return list;
 }
 
 // The progress card is a live status line, not part of the transcript: once the
@@ -3905,9 +4052,10 @@ async function sendChatMessage(
       "/api/chat",
       payload,
       (name, event) => {
-        if (agentMode && name === "tool_result" && agentProgress) {
+        if (!agentMode || !agentProgress) return;
+        if (name === "tool_start") appendAgentToolStart(agentProgress, event);
+        else if (name === "tool_result")
           appendAgentToolResult(agentProgress, event);
-        }
       },
       turn.abort.signal,
     );
@@ -3918,6 +4066,9 @@ async function sendChatMessage(
     if (responseStatus < 200 || responseStatus >= 300)
       throw new Error(data.error || t("chat.error"));
     const assistantMessage = assistantMessageFrom(data);
+    // Keep the tool rows that the card showed: they belong to this answer.
+    const turnSteps = agentStepsFromProgress(agentProgress);
+    if (turnSteps) assistantMessage.steps = turnSteps;
     if (sessionToken !== chatSessionToken) {
       // The page may have attached to this same turn again, such as when the
       // user opened the conversation after starting a new chat. That copy
@@ -4095,9 +4246,10 @@ async function resumeActiveTurn() {
       throw new Error(data.error || t("chat.error"));
     }
     const final = await readAgentEventStream(response, (name, event) => {
-      if (agentMode && name === "tool_result" && agentProgress) {
+      if (!agentMode || !agentProgress) return;
+      if (name === "tool_start") appendAgentToolStart(agentProgress, event);
+      else if (name === "tool_result")
         appendAgentToolResult(agentProgress, event);
-      }
     });
     if (!final) throw new Error(t("chat.error"));
     settled = true;
@@ -4121,6 +4273,9 @@ async function resumeActiveTurn() {
     if (status < 200 || status >= 300)
       throw new Error(data.error || t("chat.error"));
     const assistantMessage = assistantMessageFrom(data);
+    // A resumed page keeps the rows it replayed from the turn's events.
+    const resumedSteps = agentStepsFromProgress(agentProgress);
+    if (resumedSteps) assistantMessage.steps = resumedSteps;
     // A page that already saved this answer before the reload must not show it
     // twice. Only the end of the transcript can be that answer, so an earlier
     // reply with the same text is still a new turn.

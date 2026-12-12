@@ -2698,6 +2698,30 @@ def _assistant_tool_message(
     return message
 
 
+def _tool_call_detail(tool_request: dict[str, Any], secrets_found: list[str]) -> str:
+    """Name what a tool call works on, in one short and secret-free line.
+
+    The live status card shows the tool name and this line, so a command shows
+    the command itself and a file tool shows its path. The turn's own secret
+    list does the redaction, so this reads no settings per tool call.
+    """
+    arguments = tool_request.get("arguments")
+    if not isinstance(arguments, dict):
+        return ""
+    detail = ""
+    for key in ("command", "path", "name"):
+        value = arguments.get(key)
+        if isinstance(value, str) and value.strip():
+            detail = " ".join(value.split())
+            if key == "command":
+                # A clone URL can carry a token in its userinfo part.
+                detail = mask_url_credentials(
+                    redact_command_output(detail, secrets_found)
+                )
+            break
+    return detail[:200]
+
+
 def _execute_tool_batch(
     context: _AgentContext,
     tool_requests: list[dict[str, Any]],
@@ -2738,6 +2762,18 @@ def _execute_tool_batch(
                 _cancelled_agent_payload(context.turn_id, request_language()),
                 409,
             )
+        detail = _tool_call_detail(tool_request, context.request_secrets)
+        context.emit(
+            "tool_start",
+            {
+                "turn_id": context.turn_id,
+                "round": round_index,
+                "index": index,
+                "call_id": tool_request["id"],
+                "tool": tool_request["name"],
+                "detail": detail,
+            },
+        )
         call_started = time.perf_counter()
         # run_command polls this so Stop kills the child group immediately.
         cancel_token = TOOL_CANCEL.set(lambda: _agent_turn_cancelled(context.turn_id))
@@ -2789,6 +2825,7 @@ def _execute_tool_batch(
                 "index": index,
                 "call_id": tool_request["id"],
                 "tool": tool_request["name"],
+                "detail": detail,
                 "ok": bool(result.get("ok", True)),
                 "duration_ms": duration_ms,
                 "result": result,

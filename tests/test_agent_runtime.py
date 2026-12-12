@@ -7,6 +7,7 @@ saved history is never rewritten. A turn can also be cancelled between tool
 calls, and every tool call runs under a deadline.
 """
 
+import json
 import sys
 import threading
 import time
@@ -51,6 +52,22 @@ def patch_chat(monkeypatch, provider):
     monkeypatch.setattr(index_routes, "log_event", lambda *_a, **_k: None)
     monkeypatch.setattr(core.tools, "load_settings", lambda: settings)
     return settings, calls
+
+
+def sse_events(body: str) -> list[tuple[str, dict]]:
+    """Split an SSE body into its (event name, JSON payload) pairs in order."""
+    events: list[tuple[str, dict]] = []
+    for chunk in body.split("\n\n"):
+        name = ""
+        data = ""
+        for line in chunk.splitlines():
+            if line.startswith("event:"):
+                name = line[len("event:") :].strip()
+            elif line.startswith("data:"):
+                data += line[len("data:") :].lstrip()
+        if name and data:
+            events.append((name, json.loads(data)))
+    return events
 
 
 def test_agent_mode_hands_back_a_continuation(engine, monkeypatch):
@@ -254,6 +271,69 @@ def test_streaming_reports_each_tool_result_before_the_final_answer(
     assert '"answer": "finished"' in body
     # A stream that runs to the final event is not mistaken for a disconnect.
     assert index_routes._agent_turn_cancelled("turn-stream") is False
+
+
+def test_streaming_names_the_tool_and_its_detail_before_the_result(engine, monkeypatch):
+    import app as app_module
+
+    replies = [
+        ProviderReply(
+            text="",
+            usage={},
+            tool_calls=[
+                {
+                    "id": "call_1",
+                    "name": "run_command",
+                    "arguments": {"command": "git status"},
+                }
+            ],
+        ),
+        ProviderReply(text="done", usage={}),
+    ]
+
+    def provider(_messages, _settings, tools=None):
+        return replies.pop(0)
+
+    patch_chat(monkeypatch, provider)
+    from routes import index as index_routes
+
+    with app_module.app.test_request_context(
+        "/api/chat",
+        method="POST",
+        json={
+            "messages": [{"role": "user", "content": "check the repo"}],
+            "command_mode": "auto",
+            "agent_mode": True,
+            "stream": True,
+            "turn_id": "turn-tool-start",
+            "lang": "en",
+        },
+    ):
+        response = index_routes.chat()
+        raw = b"".join(
+            part if isinstance(part, bytes) else part.encode("utf-8")
+            for part in response.response
+        ).decode("utf-8")
+
+    events = sse_events(raw)
+    names = [name for name, _payload in events]
+    # The card draws a row when the call starts, so the start must arrive first.
+    assert names.index("tool_start") < names.index("tool_result")
+    assert names.index("tool_result") < names.index("final")
+
+    start = events[names.index("tool_start")][1]
+    assert start["tool"] == "run_command"
+    assert start["detail"] == "git status"
+    assert start["call_id"] == "call_1"
+
+    result = events[names.index("tool_result")][1]
+    assert result["tool"] == "run_command"
+    # The result repeats the detail and adds the time the call took, so the row
+    # can settle without waiting for another event.
+    assert result["detail"] == "git status"
+    assert isinstance(result["duration_ms"], int)
+    assert result["duration_ms"] >= 0
+    index_routes.ACTIVE_AGENT_TURNS.pop("turn-tool-start", None)
 
 
 def test_a_closed_stream_leaves_the_turn_running(engine, monkeypatch):
