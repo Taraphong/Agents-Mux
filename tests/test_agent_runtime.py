@@ -273,6 +273,18 @@ def test_streaming_reports_each_tool_result_before_the_final_answer(
     assert index_routes._agent_turn_cancelled("turn-stream") is False
 
 
+def test_approval_display_masks_the_command_without_touching_the_request():
+    from routes import index as index_routes
+
+    arguments = {"command": "git clone https://user:tok@example.com/x"}
+    display = index_routes._redacted_arguments(arguments, [])
+
+    # The card shows the masked copy; the request the approve button sends back
+    # must still hold the real command.
+    assert "tok" not in display["command"]
+    assert arguments["command"] == "git clone https://user:tok@example.com/x"
+
+
 def test_streaming_names_the_tool_and_its_detail_before_the_result(engine, monkeypatch):
     import app as app_module
 
