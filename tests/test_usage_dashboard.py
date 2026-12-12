@@ -18,6 +18,7 @@ from core.usage import (
     read_usage_entries,
     record_usage,
     summarize_usage,
+    usage_cutoff,
     usage_entry,
 )
 
@@ -254,6 +255,16 @@ def test_days_are_clamped_to_the_four_offered_windows():
     assert normalize_usage_range(0) == 7
     assert normalize_usage_range(365) == 7
     assert summarize_usage("bad")["days"] == 7
+
+
+def test_usage_cutoff_is_the_first_moment_of_the_oldest_day():
+    now = datetime(2026, 12, 12, 15, 30).astimezone()
+    assert usage_cutoff(1, now) == now.replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    assert usage_cutoff(7, now) == usage_cutoff(1, now) - timedelta(days=6)
+    # An unknown range falls back to the same week the other panels use.
+    assert usage_cutoff(365, now) == usage_cutoff(7, now)
 
 
 def test_reasoning_details_are_read_from_each_provider_path():

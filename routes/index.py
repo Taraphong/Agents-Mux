@@ -121,7 +121,7 @@ from core.settings import (
     stored_custom_api_keys,
 )
 from core.skills import list_skills, read_skill, save_skill, skill_path
-from core.usage import summarize_usage
+from core.usage import summarize_usage, usage_cutoff
 from core.tls import (
     TLS_ENV_LOCK,
     apply_tls_environment,
@@ -300,6 +300,19 @@ def _gated_tool_call(
     )
 
 
+def _redacted_arguments(arguments: Any, secrets_found: list[str]) -> dict[str, Any]:
+    """Copy tool arguments with the command masked, for display only."""
+    if not isinstance(arguments, dict):
+        return {}
+    display = dict(arguments)
+    command = display.get("command")
+    if isinstance(command, str) and command:
+        display["command"] = mask_url_credentials(
+            redact_command_output(command, secrets_found)
+        )
+    return display
+
+
 def _approval_response(
     tool_request: dict[str, Any],
     *,
@@ -318,7 +331,15 @@ def _approval_response(
     return {
         "answer": APPROVAL_PLACEHOLDER,
         "provider": provider,
+        # The card shows the masked copy; the raw request stays in the payload
+        # because the approve button sends it back to run the tool.
         "tool_request": tool_request,
+        "tool_request_display": {
+            **tool_request,
+            "arguments": _redacted_arguments(
+                tool_request.get("arguments"), request_secrets
+            ),
+        },
         "approval_id": approval_id,
         # The client needs the expiry to only offer the button while the token
         # can still be redeemed (e.g. after a reload), and the matching server
@@ -871,6 +892,56 @@ def connector_delete(service_id: str):
     return jsonify({"ok": True})
 
 
+def summarize_tool_activity(days: Any) -> list[dict[str, Any]]:
+    """Summarise the tool calls in the in-memory log for the dashboard.
+
+    ``tool.call`` records already carry the tool, its duration and whether it
+    succeeded, so the dashboard needs no second ledger. The log stores every
+    detail as text, so the numbers are parsed back here.
+    """
+    cutoff = usage_cutoff(days)
+    with APP_LOG_LOCK:
+        records = list(APP_LOGS)
+    rows: dict[str, dict[str, Any]] = {}
+    for record in records:
+        if not isinstance(record, dict) or record.get("event") != "tool.call":
+            continue
+        try:
+            when = datetime.fromisoformat(str(record.get("time") or ""))
+        except ValueError:
+            continue
+        if when.tzinfo is None:
+            when = when.astimezone()
+        if when < cutoff:
+            continue
+        details = record.get("details")
+        if not isinstance(details, dict):
+            continue
+        tool = str(details.get("tool") or "").strip()
+        if not tool:
+            continue
+        row = rows.setdefault(
+            tool,
+            {"tool": tool, "calls": 0, "failures": 0, "total_ms": 0, "max_ms": 0},
+        )
+        row["calls"] += 1
+        if str(details.get("ok")).lower() == "false":
+            row["failures"] += 1
+        try:
+            duration = max(0, int(float(str(details.get("duration_ms") or 0))))
+        except ValueError:
+            duration = 0
+        row["total_ms"] += duration
+        row["max_ms"] = max(row["max_ms"], duration)
+    result = []
+    for row in rows.values():
+        total = row.pop("total_ms")
+        row["avg_ms"] = round(total / row["calls"]) if row["calls"] else 0
+        result.append(row)
+    result.sort(key=lambda item: (-item["calls"], item["tool"]))
+    return result
+
+
 @index_bp.get("/api/usage")
 def usage_get():
     """Return the token usage ledger for the dashboard.
@@ -880,6 +951,7 @@ def usage_get():
     unbounded scan the chart cannot draw.
     """
     report = summarize_usage(request.args.get("days"))
+    report["tools"] = summarize_tool_activity(request.args.get("days"))
     for key in ("by_model", "by_provider"):
         for row in report[key]:
             provider = row.get("provider") or "unknown"
@@ -2550,6 +2622,8 @@ def _new_agent_turn_state(now: float) -> dict[str, Any]:
         "started_at": now,
         # A reload replays these before it follows the live turn.
         "events": [],
+        # Rows for tools that ran before this turn, such as an approved call.
+        "seed_steps": [],
         "final": None,
         "done": False,
     }
@@ -2601,12 +2675,109 @@ def _publish_agent_event(turn_id: str, name: str, data: Any) -> None:
         AGENT_TURN_CHANGED.notify_all()
 
 
+def _step_output(result: dict[str, Any]) -> str:
+    """One short text from a tool result, for the expandable row."""
+    parts = []
+    for key in ("stdout", "stderr", "content", "error", "message"):
+        value = result.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    text = "\n".join(parts)
+    return text[:1200] + ("…" if len(text) > 1200 else "")
+
+
+def _tool_result_step(message: Any) -> dict[str, Any] | None:
+    """The row for a tool the page ran after approval.
+
+    That call happened in the previous turn, so this turn has no tool_start
+    event; the result message is the only record of it.
+    """
+    if not isinstance(message, dict) or not message.get("tool_result"):
+        return None
+    content = str(message.get("content") or "")
+    _, _, body = content.partition("\n")
+    try:
+        result = json.loads(body) if body.strip() else {}
+    except ValueError:
+        result = {}
+    if not isinstance(result, dict):
+        result = {}
+    try:
+        duration_ms = max(0, int(float(result.get("duration_ms") or 0)))
+    except (TypeError, ValueError):
+        duration_ms = 0
+    tool = str(message.get("tool_name") or result.get("tool") or "").strip()
+    if not tool:
+        # A row with no tool name would read as an empty line on the answer.
+        return None
+    step: dict[str, Any] = {
+        "tool": tool,
+        "detail": str(result.get("command") or result.get("path") or "")[:200],
+        "duration_ms": duration_ms,
+        "ok": bool(result.get("ok", True)),
+    }
+    error = result.get("error")
+    if isinstance(error, str) and error:
+        step["error"] = error[:300]
+    output = _step_output(result)
+    if output:
+        step["output"] = output
+    return step
+
+
+def _steps_from_events(events: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+    """Pair a turn's buffered tool events into the rows its answer keeps.
+
+    The page can collect the same rows from the stream, but a turn that ran
+    while no page was attached has no reader: the final payload carries them so
+    every client saves the same transcript.
+    """
+    steps: list[dict[str, Any]] = []
+    starts: dict[str, dict[str, Any]] = {}
+    for name, data in events:
+        if not isinstance(data, dict):
+            continue
+        key = f"{data.get('round', 0)}:{data.get('index', 0)}"
+        if name == "tool_start":
+            starts[key] = {
+                "tool": str(data.get("tool") or ""),
+                "detail": str(data.get("detail") or "")[:200],
+            }
+            continue
+        if name != "tool_result":
+            continue
+        start = starts.pop(key, {})
+        result = data.get("result") if isinstance(data.get("result"), dict) else {}
+        step: dict[str, Any] = {
+            "tool": str(data.get("tool") or start.get("tool") or ""),
+            "detail": str(data.get("detail") or start.get("detail") or "")[:200],
+            "duration_ms": max(0, int(data.get("duration_ms") or 0)),
+            "ok": bool(data.get("ok", True)),
+        }
+        error = result.get("error")
+        if isinstance(error, str) and error:
+            step["error"] = error[:300]
+        output = _step_output(result)
+        if output:
+            step["output"] = output
+        steps.append(step)
+        if len(steps) >= 50:
+            break
+    return steps
+
+
 def _publish_agent_final(turn_id: str, payload: dict[str, Any], status: int) -> None:
     """Store the end of a turn so a reload can still collect it."""
     with AGENT_TURN_CHANGED:
         state = ACTIVE_AGENT_TURNS.get(turn_id)
         if state is None:
             return
+        if isinstance(payload, dict) and "steps" not in payload:
+            steps = list(state.get("seed_steps") or []) + _steps_from_events(
+                state["events"]
+            )
+            if steps:
+                payload["steps"] = steps[:50]
         state["final"] = {"payload": payload, "status": status}
         state["done"] = True
         state["seen_at"] = time.time()
@@ -2982,6 +3153,15 @@ def _run_agent_turn(
             if not messages or not isinstance(messages, list):
                 return {"error": status_message(language, "chat_message_required")}, 400
 
+        # An approved tool ran in the previous turn, so this turn has no
+        # tool_start event for it; keep its row on the answer that follows.
+        seed_step = _tool_result_step(messages[-1]) if messages else None
+        if seed_step:
+            with AGENT_TURN_CHANGED:
+                state = ACTIVE_AGENT_TURNS.get(turn_id)
+                if state is not None:
+                    state["seed_steps"] = [seed_step]
+
         provider = "openai"
         # Bound before the try block: the error handlers below must never raise
         # a NameError that hides the real cause.
@@ -3081,6 +3261,7 @@ def _run_agent_turn(
                 cancel_token = PROVIDER_CANCEL.set(
                     lambda: _agent_turn_cancelled(turn_id)
                 )
+                call_started = time.perf_counter()
                 try:
                     reply = call_provider_reply(
                         messages, active_settings, tools=tool_schemas
@@ -3089,6 +3270,17 @@ def _run_agent_turn(
                     PROVIDER_CANCEL.reset(cancel_token)
                 if reply.reasoning:
                     reasoning_parts.append(reply.reasoning)
+                # The card shows this wait as its own row, so a slow turn says
+                # whether the model or a tool took the time.
+                emit(
+                    "thinking",
+                    {
+                        "turn_id": turn_id,
+                        "duration_ms": round(
+                            (time.perf_counter() - call_started) * 1000
+                        ),
+                    },
+                )
                 return reply
 
             def stop_for_cancel() -> tuple[dict[str, Any], int] | None:

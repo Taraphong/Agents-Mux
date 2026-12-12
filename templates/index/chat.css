@@ -1052,6 +1052,17 @@ body.light-theme .tool-approval-detail,
 body.light-theme .log-details {
   color: var(--muted);
 }
+/* The approval card is a button, so the generic hover paints the indigo accent
+   under the card's text. Keep the card's own surface on hover. */
+.tool-approval:hover:not(:disabled),
+body.light-theme .tool-approval:hover:not(:disabled) {
+  background: var(--active-bg);
+  border-color: var(--danger-border);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+  filter: none;
+}
 /* The composer textarea has no border and the whole form shows the focus ring,
    so the generic ring painted a second box inside the composer. */
 .chat-form textarea,
@@ -1836,6 +1847,39 @@ body.light-theme .assistant .agent-progress-line.failed {
   display: grid;
   gap: 6px;
   margin-bottom: 10px;
+}
+/* A row with output opens in place, so the answer stays short. */
+.message-step > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.message-step > summary::-webkit-details-marker {
+  display: none;
+}
+.message-step > summary .agent-progress-line::before {
+  content: "▸";
+  margin-right: 6px;
+  color: var(--dim);
+  font-size: 0.7rem;
+}
+.message-step[open] > summary .agent-progress-line::before {
+  content: "▾";
+}
+.message-step-output {
+  max-height: 260px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-left: 2px solid rgba(129, 140, 248, 0.35);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+body.light-theme .message-step-output {
+  border-left-color: #c7d2fe;
+  color: #4b5a73;
 }
 .chat-form,
 form.chat-form {
