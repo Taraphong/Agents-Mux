@@ -138,6 +138,19 @@ def ticked_models(provider: str, settings: dict[str, Any]) -> list[str] | None:
     return settings.get("visible_models", {}).get(provider)
 
 
+def unticked_model_message(
+    provider: str, model: str, settings: dict[str, Any]
+) -> str | None:
+    """Return the refusal when the page's model shortlist hides this model."""
+    ticked = ticked_models(provider, settings)
+    if ticked is None or model in ticked:
+        return None
+    return (
+        f"`{model}` is not ticked on the Providers and models page "
+        f"for {PROVIDER_LABELS[provider]}. Tick it there, then try again."
+    )
+
+
 def shown_providers(settings: dict[str, Any]) -> list[str]:
     """Return the providers shown on the Providers and models page.
 
@@ -677,12 +690,9 @@ def start_discord_bot() -> None:
         # The web picker offers only the ticked models, so /models refuses any
         # other id instead of switching to a model the page hides.
         wanted_model = model.strip()[:200]
-        ticked = ticked_models(selected_provider, settings)
-        if ticked is not None and wanted_model not in ticked:
-            await interaction.followup.send(
-                f"`{wanted_model}` is not ticked on the Providers and models page "
-                f"for {PROVIDER_LABELS[selected_provider]}. Tick it there, then try again."
-            )
+        refusal = unticked_model_message(selected_provider, wanted_model, settings)
+        if refusal:
+            await interaction.followup.send(refusal)
             return
         # Read-modify-write under the same lock as /api/settings and /fallback,
         # so a concurrent settings change is not overwritten.
@@ -847,8 +857,7 @@ def start_discord_bot() -> None:
         current = load_settings()
         provider = normalize_provider(current.get("provider", "openai"))
         if not model or not model.strip():
-            # The same three lines the web page prints for /model; the ticked
-            # list belongs to /models.
+            # The same three lines the web page prints for /model.
             availability = await check_model_availability(
                 provider, str(current.get("model") or ""), current
             )
@@ -863,10 +872,17 @@ def start_discord_bot() -> None:
                 f"Status: {state}"
             )
             return
+        # The page's shortlist applies here too, so /model cannot pick a model
+        # the web picker hides.
+        wanted_model = model.strip()[:200]
+        refusal = unticked_model_message(provider, wanted_model, current)
+        if refusal:
+            await interaction.followup.send(refusal)
+            return
         # Only the model changes: the provider and its base URL stay as they are.
         with SETTINGS_LOCK:
             latest = load_settings()
-            latest["model"] = model.strip()[:200]
+            latest["model"] = wanted_model
             save_settings(latest)
         STATUS_CACHE.clear()
         availability = await check_model_availability(provider, latest["model"], latest)
