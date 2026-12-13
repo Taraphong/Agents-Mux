@@ -38,6 +38,7 @@ from core.settings import (
     get_discord_token,
     load_settings,
     normalize_provider,
+    normalize_visible_providers,
     save_settings,
 )
 from core.tools import parse_tool_request, run_local_tool
@@ -129,6 +130,10 @@ def split_discord_message(text: str, limit: int = 2000) -> list[str]:
     ]
 
 
+# Words that turn a per-channel fallback off instead of naming a model.
+FALLBACK_OFF_WORDS = frozenset({"off", "none", "disabled"})
+
+
 def ticked_models(provider: str, settings: dict[str, Any]) -> list[str] | None:
     """Return the ids ticked for a provider in Settings, or None when unrestricted.
 
@@ -158,10 +163,7 @@ def shown_providers(settings: dict[str, Any]) -> list[str]:
     Connection picker applies. The active provider stays on the list when the
     page hides it, so /models can always name the model in use.
     """
-    chosen: list[str] = []
-    for item in settings.get("visible_providers") or []:
-        if item in PROVIDERS and item not in chosen:
-            chosen.append(str(item))
+    chosen = normalize_visible_providers(settings.get("visible_providers"))
     ids = chosen or list(PROVIDERS)
     active = normalize_provider(settings.get("provider"))
     if active not in ids:
@@ -781,7 +783,7 @@ def start_discord_bot() -> None:
         # A channel fallback runs on the current provider, so the page's
         # shortlist for that provider applies here too. The off words below are
         # not model ids and always pass.
-        if wanted_model.lower() not in {"off", "none", "disabled"}:
+        if wanted_model.lower() not in FALLBACK_OFF_WORDS:
             refusal = unticked_model_message(
                 normalize_provider(current.get("provider", "openai")),
                 wanted_model,
@@ -798,7 +800,7 @@ def start_discord_bot() -> None:
             latest_fallbacks = latest.get("discord_fallback_models")
             if not isinstance(latest_fallbacks, dict):
                 latest_fallbacks = {}
-            if wanted_model.lower() in {"off", "none", "disabled"}:
+            if wanted_model.lower() in FALLBACK_OFF_WORDS:
                 latest_fallbacks.pop(channel_key, None)
                 message = "Fallback is off for this channel (the main fallback is used if one is set)."
             else:
