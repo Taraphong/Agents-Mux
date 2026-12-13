@@ -3551,13 +3551,16 @@ async function maybeAutoCompactContext({ turnId = null, signal = null } = {}) {
 }
 function attachmentProviderUnsupported() {
   // An OpenAI-compatible payload only carries images, so a turn holding audio,
-  // video or a PDF would be saved and then rejected on every later turn.
+  // video or a PDF would be saved and then rejected on every later turn. Text
+  // and code files travel as prompt text, and a metadata-only file is only a
+  // note, so every provider accepts those.
   if (!pendingAttachment?.mime_type) return null;
   const provider = $("provider").value || activeProvider;
   if (provider === "gemini" || provider === "anthropic") return null;
-  return pendingAttachment.mime_type.startsWith("image/")
-    ? null
-    : pendingAttachment;
+  if (pendingAttachment.metadata_only) return null;
+  const kind = attachmentKind(pendingAttachment);
+  if (kind === "image" || kind === "text" || kind === "code") return null;
+  return pendingAttachment;
 }
 // The running turn: the id the server cancels and the request to drop, so Stop
 // takes effect at once instead of waiting for the server's next checkpoint.
