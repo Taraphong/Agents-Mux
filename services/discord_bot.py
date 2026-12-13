@@ -777,6 +777,19 @@ def start_discord_bot() -> None:
         if not await require_server_admin(interaction):
             return
         await interaction.response.defer()
+        wanted_model = model.strip()[:200]
+        # A channel fallback runs on the current provider, so the page's
+        # shortlist for that provider applies here too. The off words below are
+        # not model ids and always pass.
+        if wanted_model.lower() not in {"off", "none", "disabled"}:
+            refusal = unticked_model_message(
+                normalize_provider(current.get("provider", "openai")),
+                wanted_model,
+                load_settings(),
+            )
+            if refusal:
+                await interaction.followup.send(refusal)
+                return
         # Reload after the defer and change only this key, so a concurrent
         # /api/settings save (allowlists etc.) is not overwritten by the stale
         # snapshot captured before the awaits.
@@ -785,11 +798,11 @@ def start_discord_bot() -> None:
             latest_fallbacks = latest.get("discord_fallback_models")
             if not isinstance(latest_fallbacks, dict):
                 latest_fallbacks = {}
-            if model.strip().lower() in {"off", "none", "disabled"}:
+            if wanted_model.lower() in {"off", "none", "disabled"}:
                 latest_fallbacks.pop(channel_key, None)
                 message = "Fallback is off for this channel (the main fallback is used if one is set)."
             else:
-                latest_fallbacks[channel_key] = model.strip()[:200]
+                latest_fallbacks[channel_key] = wanted_model
                 message = f"Fallback model for this channel set to `{latest_fallbacks[channel_key]}`."
             latest["discord_fallback_models"] = latest_fallbacks
             save_settings(latest)
