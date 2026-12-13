@@ -1869,8 +1869,21 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     thinking.append(summary, reasoning);
     el.insertBefore(thinking, text);
   }
+  // A sent picture is its own block above the bubble, so the text bubble
+  // holds only the words and the picture keeps its full size.
+  let imagePreview = null;
   if (role === "user" && meta?.attachment?.name) {
-    el.appendChild(renderMessageAttachment(meta.attachment));
+    const attachment = meta.attachment;
+    const rendered = renderMessageAttachment(attachment);
+    if (
+      attachmentKind(attachment) === "image" &&
+      rendered.classList.contains("message-attachment-image")
+    ) {
+      rendered.classList.add("message-attachment-standalone");
+      imagePreview = rendered;
+    } else {
+      el.appendChild(rendered);
+    }
   }
   if (role === "user" && meta?.skill) {
     const skill = document.createElement("small");
@@ -1979,8 +1992,10 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     }
     el.appendChild(actions);
   }
-  $("messages").appendChild(el);
-  $("messages").scrollTop = $("messages").scrollHeight;
+  const list = $("messages");
+  if (imagePreview) list.appendChild(imagePreview);
+  list.appendChild(el);
+  list.scrollTop = list.scrollHeight;
 }
 async function copyMessageText(text) {
   try {

@@ -76,6 +76,31 @@
   object-fit: cover;
   cursor: zoom-in;
 }
+/* A sent picture stands above its text bubble as its own block, so the bubble
+   holds only the words and the picture is not squeezed into it. */
+.message-attachment-standalone {
+  align-self: flex-end;
+  max-width: min(82%, 340px);
+  margin: 11px 0 0;
+}
+.message-attachment-standalone img {
+  max-width: 100%;
+}
+/* The picture is the whole card, so its zoom button adds no frame of its own. */
+.message-attachment-image button {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.message-attachment-image button:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
 .message-attachment-caption {
   display: flex;
   flex-wrap: wrap;
