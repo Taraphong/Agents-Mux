@@ -76,8 +76,9 @@
   object-fit: cover;
   cursor: zoom-in;
 }
-/* A sent picture stands above its text bubble as its own block, so the bubble
-   holds only the words and the picture is not squeezed into it. */
+/* A sent file stands above its text bubble as its own block, so the bubble
+   holds only the words and the file (picture, player or card) is not squeezed
+   into it. */
 .message-attachment-standalone {
   align-self: flex-end;
   max-width: min(82%, 340px);
