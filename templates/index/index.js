@@ -2590,7 +2590,7 @@ $("chat-form").addEventListener("submit", async (event) => {
 function resizeInput() {
   const el = $("input");
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   el.style.overflowY = "auto";
 }
 // Prompt recall with ArrowUp/ArrowDown, kept per chat. Each conversation has

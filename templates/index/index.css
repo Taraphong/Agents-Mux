@@ -4377,3 +4377,70 @@ body.light-theme .model-button:hover:not(:disabled) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Compact composer -----------------------------------------------------------
+   The composer is a dense toolbar, not a panel: tighter padding, a shorter
+   input area and smaller controls, so the transcript keeps most of the screen.
+   This block changes sizes and spacing only; colours and borders stay with
+   the theme and phone rules above. :is(body, body.light-theme) lifts each
+   value above the surface and field blocks declared earlier in the file. */
+:is(body, body.light-theme) form.chat-form {
+  gap: 2px;
+  padding: 6px 8px 4px;
+  border-radius: var(--radius-md);
+}
+:is(body, body.light-theme) .chat-form textarea {
+  min-height: 32px;
+  max-height: 140px;
+  padding: 2px 2px 0;
+  line-height: 1.4;
+}
+/* The field block above tints every textarea; the composer input reads as
+   plain text on the composer surface instead, in both themes and on focus. */
+:is(body, body.light-theme) form.chat-form textarea,
+:is(body, body.light-theme) form.chat-form textarea:focus {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.chat-tools {
+  gap: 3px 6px;
+  padding-top: 4px;
+}
+.chat-tools-left {
+  gap: 4px;
+}
+.chat-tools-right {
+  gap: 5px;
+}
+.chat-form .send-round {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 0.95rem;
+}
+.chat-tools .context-meter {
+  height: 24px;
+  gap: 4px;
+  padding: 0 7px;
+  font-size: 0.66rem;
+}
+.chat-tools .attach-button {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+}
+.chat-tools .composer-pill {
+  height: 26px;
+}
+.chat-tools .model-button {
+  height: 26px;
+  padding: 0 6px;
+}
+.chat-tools select.composer-select {
+  height: 24px;
+}
+.chat-tools .composer-divider {
+  height: 12px;
+}
