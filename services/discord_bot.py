@@ -31,7 +31,7 @@ from core.providers import (
     same_secret,
     schedule_model_list_refresh,
 )
-from core.provider_catalog import PROVIDER_LABELS
+from core.provider_catalog import PROVIDER_LABELS, PROVIDERS
 from core.settings import (
     SETTINGS_LOCK,
     discord_access_allowed,
@@ -136,6 +136,24 @@ def ticked_models(provider: str, settings: dict[str, Any]) -> list[str] | None:
     every model is offered — the rule the web chat picker applies too.
     """
     return settings.get("visible_models", {}).get(provider)
+
+
+def shown_providers(settings: dict[str, Any]) -> list[str]:
+    """Return the providers shown on the Providers and models page.
+
+    An empty ``visible_providers`` means every provider, the rule the web
+    Connection picker applies. The active provider stays on the list when the
+    page hides it, so /models can always name the model in use.
+    """
+    chosen: list[str] = []
+    for item in settings.get("visible_providers") or []:
+        if item in PROVIDERS and item not in chosen:
+            chosen.append(str(item))
+    ids = chosen or list(PROVIDERS)
+    active = normalize_provider(settings.get("provider"))
+    if active not in ids:
+        ids.insert(0, active)
+    return ids
 
 
 async def model_listing(provider: str) -> str:
@@ -612,32 +630,59 @@ def start_discord_bot() -> None:
             if not query or query in name.lower()
         ][:25]
 
+    async def provider_autocomplete(interaction: Any, current_text: str) -> list[Any]:
+        """Offer the providers shown on the Providers and models page."""
+        settings = load_settings()
+        query = str(current_text or "").strip().lower()
+        choices: list[Any] = []
+        for provider_id in shown_providers(settings):
+            label = PROVIDER_LABELS[provider_id]
+            if not query or query in provider_id.lower() or query in label.lower():
+                choices.append(
+                    discord.app_commands.Choice(name=label[:100], value=provider_id)
+                )
+        return choices[:25]
+
     @command_tree.command(
         name="models", description="Change the AI agent's provider and model"
     )
-    @discord.app_commands.autocomplete(model=model_autocomplete)
-    @discord.app_commands.choices(
-        provider=[
-            discord.app_commands.Choice(name="OpenAI / compatible", value="openai"),
-            discord.app_commands.Choice(name="Google Gemini", value="gemini"),
-            discord.app_commands.Choice(name="Anthropic Claude", value="anthropic"),
-            discord.app_commands.Choice(name="Hugging Face", value="hf"),
-            discord.app_commands.Choice(name="OpenRouter", value="or"),
-            discord.app_commands.Choice(name="Groq", value="groq"),
-        ]
+    @discord.app_commands.autocomplete(
+        provider=provider_autocomplete, model=model_autocomplete
     )
     async def models_command(
         interaction: Any,
-        provider: discord.app_commands.Choice[str],
+        provider: str | None = None,
         model: str | None = None,
     ) -> None:
         """Handle the /models slash command."""
-        selected_provider = normalize_provider(provider.value)
+        settings = load_settings()
+        if provider:
+            # Autocomplete still lets someone type an id, so the page stays the
+            # only source of providers.
+            wanted = str(provider).strip().lower()
+            if wanted not in shown_providers(settings):
+                await interaction.response.send_message(
+                    "That provider is not shown on the Providers and models page. "
+                    "Pick one from the autocomplete list, or tick it on that page first.",
+                    ephemeral=True,
+                )
+                return
+        selected_provider = normalize_provider(provider or settings.get("provider"))
         if model and not await require_server_admin(interaction):
             return
         await interaction.response.defer()
         if not model or not model.strip():
             await interaction.followup.send(await model_listing(selected_provider))
+            return
+        # The web picker offers only the ticked models, so /models refuses any
+        # other id instead of switching to a model the page hides.
+        wanted_model = model.strip()[:200]
+        ticked = ticked_models(selected_provider, settings)
+        if ticked is not None and wanted_model not in ticked:
+            await interaction.followup.send(
+                f"`{wanted_model}` is not ticked on the Providers and models page "
+                f"for {PROVIDER_LABELS[selected_provider]}. Tick it there, then try again."
+            )
             return
         # Read-modify-write under the same lock as /api/settings and /fallback,
         # so a concurrent settings change is not overwritten.
