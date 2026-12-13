@@ -1722,8 +1722,15 @@ function renderMessageAttachment(attachment) {
     image.loading = "lazy";
     image.addEventListener("error", () => {
       // The browser cannot render this format, so fall back to a file card
-      // with the name visible in both the composer and the sent message.
-      figure.replaceWith(attachmentFallbackCard(attachment, name, sizeBytes));
+      // with the name visible in both the composer and the sent message. The
+      // card goes inside the text bubble, where every other file card lives.
+      const card = attachmentFallbackCard(attachment, name, sizeBytes);
+      const bubble = figure.nextElementSibling;
+      if (bubble?.classList.contains("message")) {
+        bubble.insertBefore(card, bubble.querySelector(".message-actions"));
+      } else {
+        figure.replaceWith(card);
+      }
     });
     const button = document.createElement("button");
     button.type = "button";
