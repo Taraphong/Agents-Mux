@@ -164,6 +164,41 @@ def test_models_command_allows_every_model_without_a_shortlist(
     assert [item["model"] for item in saved] == ["gemini-z"]
 
 
+def test_fallback_command_refuses_a_model_the_page_hides(monkeypatch: Any) -> None:
+    settings = {
+        "provider": "gemini",
+        "model": "gemini-a",
+        "visible_models": {"gemini": ["gemini-a"]},
+    }
+    commands, saved = build_commands(monkeypatch, settings)
+    interaction = Interaction()
+
+    run_command(commands["fallback"], interaction, model="gemini-z")
+
+    assert saved == []
+    assert "gemini-z" in interaction.followup.messages[0]
+    assert "not ticked" in interaction.followup.messages[0]
+
+
+def test_fallback_command_still_turns_off_with_the_off_word(monkeypatch: Any) -> None:
+    """The off words are never model ids, so they skip the shortlist check."""
+    channel_key = str(Interaction().channel_id)
+    settings = {
+        "provider": "gemini",
+        "model": "gemini-a",
+        "visible_models": {"gemini": ["gemini-a"]},
+        "discord_fallback_models": {channel_key: "gemini-a"},
+    }
+    commands, saved = build_commands(monkeypatch, settings)
+    interaction = Interaction()
+
+    run_command(commands["fallback"], interaction, model="off")
+
+    assert len(saved) == 1
+    assert channel_key not in saved[0]["discord_fallback_models"]
+    assert "off" in interaction.followup.messages[0]
+
+
 def test_an_empty_shortlist_hides_every_model(monkeypatch: Any) -> None:
     """An empty tick list is a real choice, the rule the web picker applies."""
     settings = {
