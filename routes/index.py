@@ -694,6 +694,7 @@ def memory_entry_delete(memory_id: str):
         return jsonify({"error": status_message(language, "memory_forget_failed")}), 500
     if not removed:
         return jsonify({"error": status_message(language, "memory_not_found")}), 404
+    live.publish("memory")
     return jsonify({"ok": True})
 
 
@@ -719,6 +720,7 @@ def memory_entry_pin(memory_id: str):
         return jsonify({"error": status_message(language, "memory_pin_failed")}), 500
     if not updated:
         return jsonify({"error": status_message(language, "memory_not_found")}), 404
+    live.publish("memory")
     return jsonify({"ok": True, "pinned": pinned})
 
 

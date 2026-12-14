@@ -2318,7 +2318,12 @@ document.querySelectorAll("nav button").forEach((button) =>
     // The dashboard reads the ledger on every visit so the totals are current
     // after a chat turn or a scheduled job.
     if (button.dataset.view === "usage") loadUsage();
-    if (button.dataset.view === "logs") loadLogs();
+    if (button.dataset.view === "logs") {
+      loadLogs();
+      logsRefresh.start();
+    } else {
+      logsRefresh.stop();
+    }
     updateLogsScrollTopVisibility();
     closeSidebar();
   }),
@@ -4437,6 +4442,7 @@ const LIVE_VIEW_LOADERS = {
   usage: () => loadUsage(),
   schedule: () => loadSchedules({ quiet: true }),
   connectors: () => refreshConnectorStates(),
+  memory: () => loadMemory(),
 };
 function refreshOpenView() {
   loadHistoryList();
@@ -4453,6 +4459,16 @@ function applyLiveChange(change) {
   const loader = LIVE_VIEW_LOADERS[view];
   if (loader && (everything || topics.includes(view))) loader();
 }
+// The log list grows with every server event, so a change stream would refetch
+// a whole list for each line. A slow refresh while the view is open is enough.
+const logsRefresh = createViewRefresh({
+  view: "logs",
+  refresh: loadLogs,
+  activeView,
+  isHidden: () => document.hidden,
+  intervalMs: 15000,
+});
+document.addEventListener("visibilitychange", logsRefresh.onVisibilityChange);
 const liveUpdates = createLiveUpdates({
   connect: () => new EventSource("/api/live"),
   onChange: applyLiveChange,
@@ -4574,7 +4590,11 @@ function renderMemoryEntries(items) {
 }
 async function loadMemory() {
   const generation = ++memoryLoadGeneration;
-  $("memory-entries").innerHTML = `<p class="hint">${escapeHtml(t("memory.loading"))}</p>`;
+  // A live refresh keeps the entries on screen instead of flashing the
+  // placeholder every time another device runs the engine.
+  if (!memoryLoaded) {
+    $("memory-entries").innerHTML = `<p class="hint">${escapeHtml(t("memory.loading"))}</p>`;
+  }
   try {
     const [statusResponse, entriesResponse] = await Promise.all([
       fetch("/api/memory/status"),

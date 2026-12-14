@@ -27,6 +27,12 @@ def test_publish_wakes_a_reader_with_the_changed_views():
     assert topics == ("usage",)
 
 
+def test_memory_changes_are_a_known_view():
+    start = live.revision()
+    live.publish("memory")
+    assert live.wait_since(start, timeout=0)[1] == ("memory",)
+
+
 def test_only_known_view_names_are_published():
     start = live.revision()
     # An unknown name is dropped, so a caller cannot send arbitrary text to

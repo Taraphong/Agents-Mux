@@ -22,6 +22,7 @@ export const LIVE_DEBOUNCE_MS = 250;
  * @property {(type: string, listener: (event: {data?: string}) => void) => void} addEventListener
  * @property {() => void} close
  * @property {((event: unknown) => void) | null} [onerror]
+ * @property {(() => void) | null} [onopen]
  */
 
 /**
@@ -48,6 +49,7 @@ export function createLiveUpdates({
   /** @type {number|null} */
   let flushTimer = null;
   let stopped = true;
+  let connects = 0;
   let revision = 0;
   /** @type {Set<string>} */
   let pendingTopics = new Set();
@@ -104,12 +106,19 @@ export function createLiveUpdates({
     timer = null;
     if (stopped) return;
     close();
+    connects += 1;
     try {
       source = connect();
     } catch (error) {
       schedule();
       return;
     }
+    // A change made while the stream was down is not replayed, so a page that
+    // reconnects reads everything once instead of staying stale until the next
+    // change. The first connection needs no read: the page has just loaded.
+    source.onopen = () => {
+      if (connects > 1) queue({ revision, topics: [] });
+    };
     source.addEventListener("change", (event) => {
       /** @type {LiveChange} */
       let change = { revision: 0, topics: [] };

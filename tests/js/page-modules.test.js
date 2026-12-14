@@ -211,6 +211,11 @@ test("live changes merge into one refresh and a dropped stream reconnects", () =
   assert.equal(closes, 1);
   timers.filter((timer) => timer.ms === 4000).at(-1).fn();
   assert.equal(opens, 2);
+  // A change made while the stream was down is not replayed, so a page that
+  // reconnects reads its open view again once the stream is back.
+  source.onopen();
+  timers.filter((timer) => timer.ms === 250).at(-1).fn();
+  assert.deepEqual(changes.at(-1), { revision: 0, topics: [] });
   updates.stop();
   assert.equal(closes, 2);
 });
