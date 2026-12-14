@@ -12,6 +12,7 @@ import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, r
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
+import { liveTransition, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./agent-steps.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
@@ -2573,6 +2574,13 @@ $("chat-form").addEventListener("submit", async (event) => {
   const content = $("input").value.trim();
   if ((!content && !pendingAttachment) || chatBusy || attachmentPreparing) return;
   hideSlashMenu();
+  // Another device already works in this conversation: one turn at a time
+  // keeps the saved transcript in one order.
+  if (runningTurnFor(liveState.turns, conversationId)) {
+    showNotice(t("live.sendBlocked"), true);
+    return;
+  }
+  void requestNotificationPermission();
   if (content.startsWith("/") && !pendingAttachment) {
     const submittedInput = $("input").value;
     const clearSubmittedInput = () => {
@@ -5246,6 +5254,7 @@ const LIVE_VIEW_LOADERS = {
 };
 function refreshOpenView() {
   loadHistoryList();
+  refreshLiveState();
   const loader = LIVE_VIEW_LOADERS[activeView()];
   if (loader) loader();
 }
@@ -5258,6 +5267,13 @@ function applyLiveChange(change) {
   const view = activeView();
   const loader = LIVE_VIEW_LOADERS[view];
   if (loader && (everything || topics.includes(view))) loader();
+  if (
+    everything ||
+    topics.includes("turns") ||
+    topics.includes("approvals")
+  ) {
+    refreshLiveState();
+  }
 }
 // The log list grows with every server event, so a change stream would refetch
 // a whole list for each line. A slow refresh while the view is open is enough.
@@ -5284,6 +5300,96 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshOpenView();
 });
 setLiveUpdatesActive();
+
+// Work another device started, and tool approvals that wait for an answer, are
+// read from one small endpoint. The change events above refresh it, so a page
+// that is open shows the same waiting work without a reload.
+let liveState = { turns: [], approvals: [] };
+let liveStateRequest = 0;
+function canNotify() {
+  return "Notification" in window && Notification.permission === "granted";
+}
+function notify(title, body) {
+  // Only a hidden tab needs a system notification; a visible page shows the
+  // banner instead.
+  if (!document.hidden || !canNotify()) return;
+  try {
+    new Notification(title, { body, tag: "ai-web-live" });
+  } catch (error) {
+    /* A browser that refuses the notification must not break the page. */
+  }
+}
+async function requestNotificationPermission() {
+  // A browser only asks from a user gesture, so the first send does it.
+  if (!("Notification" in window) || Notification.permission !== "default") {
+    return;
+  }
+  try {
+    await Notification.requestPermission();
+  } catch (error) {
+    /* Denied or unsupported; the banners still work. */
+  }
+}
+function updateAttentionTitle() {
+  const base = document.title.replace(/^● /, "");
+  const waiting = liveState.approvals.length > 0 && document.hidden;
+  document.title = waiting ? `● ${base}` : base;
+}
+function announceLiveChanges(change) {
+  if (!document.hidden) return;
+  if (change.approvals > 0) {
+    notify(
+      t("live.approvalsTitle"),
+      t("live.approvals", { count: change.approvals }),
+    );
+  } else if (change.finished.length) {
+    notify(t("live.doneTitle"), t("live.doneBody"));
+  }
+}
+function renderLiveIndicators() {
+  const approvals = $("live-approvals-banner");
+  if (approvals) {
+    approvals.hidden = !liveState.approvals.length;
+    $("live-approvals-text").textContent = liveState.approvals.length
+      ? t("live.approvals", { count: liveState.approvals.length })
+      : "";
+  }
+  const turn = runningTurnFor(liveState.turns, conversationId);
+  const turnBanner = $("live-turn-banner");
+  if (turnBanner) {
+    // Our own turn already shows its waiting state in the transcript.
+    turnBanner.hidden = !turn || chatBusy;
+    $("live-turn-text").textContent = turnBanner.hidden
+      ? ""
+      : t("live.turnRunning");
+  }
+  updateAttentionTitle();
+}
+async function refreshLiveState() {
+  const request = ++liveStateRequest;
+  try {
+    const response = await fetch("/api/live/state", { cache: "no-store" });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (request !== liveStateRequest) return;
+    const next = {
+      turns: Array.isArray(data.turns) ? data.turns : [],
+      approvals: pendingApprovals(data.approvals),
+    };
+    const change = liveTransition(liveState, next);
+    liveState = next;
+    renderLiveIndicators();
+    announceLiveChanges(change);
+  } catch (error) {
+    // A failed read keeps the last state; the next event tries again.
+  }
+}
+$("live-approvals-open")?.addEventListener("click", () => {
+  const first = liveState.approvals[0];
+  if (first) void openConversation(first.conversation_id);
+});
+document.addEventListener("visibilitychange", updateAttentionTitle);
+refreshLiveState();
 let memoryStatusCache = null;
 let memoryEntriesCache = { items: [], dreams: "" };
 // Two loads can finish out of order; only the newest may update the caches.

@@ -11,6 +11,7 @@ import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } fro
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
 import { createViewRefresh } from "../../templates/index/view-refresh.js";
 import { createLiveUpdates } from "../../templates/index/live.js";
+import { liveTransition, pendingApprovals, runningTurnFor } from "../../templates/index/live-state.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -218,6 +219,34 @@ test("live changes merge into one refresh and a dropped stream reconnects", () =
   assert.deepEqual(changes.at(-1), { revision: 0, topics: [] });
   updates.stop();
   assert.equal(closes, 2);
+});
+
+test("live state finds running work and only unexpired approvals", () => {
+  const now = 1_700_000_000_000;
+  const turns = [{ conversation_id: "chat-1", kind: "agent", started_at: 1 }];
+  assert.equal(runningTurnFor(turns, "chat-1")?.kind, "agent");
+  assert.equal(runningTurnFor(turns, "chat-2"), null);
+  assert.equal(runningTurnFor(turns, null), null);
+  const approvals = pendingApprovals(
+    [
+      { conversation_id: "chat-1", tool: "run_command", expires_at: now / 1000 + 60 },
+      { conversation_id: "chat-2", tool: "write_file", expires_at: now / 1000 - 60 },
+      { tool: "no-id" },
+    ],
+    now,
+  );
+  assert.deepEqual(approvals.map((item) => item.conversation_id), ["chat-1"]);
+  // A turn that ran before and is gone now counts as finished, once.
+  const change = liveTransition(
+    { turns, approvals: [] },
+    { turns: [], approvals: [{ conversation_id: "chat-1", tool: "run_command" }] },
+  );
+  assert.deepEqual(change.finished, ["chat-1"]);
+  assert.equal(change.approvals, 1);
+  // Nothing moved: no notice.
+  const quiet = liveTransition({ turns, approvals: [] }, { turns, approvals: [] });
+  assert.deepEqual(quiet.finished, []);
+  assert.equal(quiet.approvals, 0);
 });
 
 test("retry labels use the pending local run time and hide expired jobs", () => {
