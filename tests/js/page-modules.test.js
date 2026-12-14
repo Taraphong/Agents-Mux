@@ -10,6 +10,7 @@ import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
 import { createViewRefresh } from "../../templates/index/view-refresh.js";
+import { createLiveUpdates } from "../../templates/index/live.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -171,6 +172,43 @@ test("a view refresh polls only on its own visible view", () => {
   hidden = false; refresh.onVisibilityChange(); assert.equal(calls, 2);
   refresh.stop(); assert.equal(clears, 1);
   assert.equal(schedulesSignature([{ id: "a", last_run_at: "old" }]), schedulesSignature([{ id: "a", last_run_at: "new" }]));
+});
+
+test("a live change refreshes the page and a dropped stream reconnects", () => {
+  const listeners = {};
+  const changes = [];
+  const delays = [];
+  let opens = 0;
+  let closes = 0;
+  let retry = null;
+  const source = {
+    addEventListener(type, fn) { listeners[type] = fn; },
+    close() { closes += 1; },
+    onerror: null,
+  };
+  const updates = createLiveUpdates({
+    connect: () => { opens += 1; return source; },
+    onChange: (change) => changes.push(change),
+    setTimeoutFn: (fn, ms) => { retry = fn; delays.push(ms); return 11; },
+    clearTimeoutFn: () => {},
+    reconnectMs: 4000,
+  });
+  updates.start();
+  updates.start();
+  assert.equal(opens, 1);
+  listeners.change({ data: JSON.stringify({ revision: 3, topics: ["usage"] }) });
+  assert.deepEqual(changes.at(-1), { revision: 3, topics: ["usage"] });
+  // A damaged event still means "something changed", so the open view refreshes.
+  listeners.change({ data: "not json" });
+  assert.deepEqual(changes.at(-1), { revision: 0, topics: [] });
+  // A dropped stream closes and opens again after the delay.
+  source.onerror();
+  assert.equal(closes, 1);
+  assert.equal(delays.at(-1), 4000);
+  retry();
+  assert.equal(opens, 2);
+  updates.stop();
+  assert.equal(closes, 2);
 });
 
 test("retry labels use the pending local run time and hide expired jobs", () => {

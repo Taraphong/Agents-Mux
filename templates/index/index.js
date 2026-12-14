@@ -11,6 +11,7 @@ import { connectorCardState } from "./connector-card.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
+import { createLiveUpdates } from "./live.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./agent-steps.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
@@ -4429,6 +4430,30 @@ document.addEventListener(
   "visibilitychange",
   connectorRefresh.onVisibilityChange,
 );
+// Another device or a background job can change what a view shows. A change
+// event refreshes the open view at once; the timed refreshes above stay as a
+// fallback for a network that cannot keep a stream open.
+const LIVE_VIEW_LOADERS = {
+  usage: () => loadUsage(),
+  schedule: () => loadSchedules({ quiet: true }),
+  connectors: () => refreshConnectorStates(),
+};
+function applyLiveChange(change) {
+  if (document.hidden) return;
+  const topics = Array.isArray(change.topics) ? change.topics : [];
+  // No topics means the reader fell behind the change buffer, so every visible
+  // view refreshes instead of guessing which one changed.
+  const everything = !topics.length;
+  if (everything || topics.includes("history")) loadHistoryList();
+  const view = activeView();
+  const loader = LIVE_VIEW_LOADERS[view];
+  if (loader && (everything || topics.includes(view))) loader();
+}
+const liveUpdates = createLiveUpdates({
+  connect: () => new EventSource("/api/live"),
+  onChange: applyLiveChange,
+});
+liveUpdates.start();
 let memoryStatusCache = null;
 let memoryEntriesCache = { items: [], dreams: "" };
 // Two loads can finish out of order; only the newest may update the caches.

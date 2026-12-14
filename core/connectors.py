@@ -15,6 +15,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
+from core.live import publish as publish_live_change
 from core.settings import (
     CONNECTOR_TOKEN_LIMIT,
     SETTINGS_LOCK,
@@ -251,6 +252,7 @@ def save_connector(
         current["connectors"] = stored
         save_settings(current)
     _clear_failure(service_id)
+    publish_live_change("connectors")
     return next(item for item in connector_payload() if item["id"] == service_id)
 
 
@@ -266,3 +268,4 @@ def remove_connector(service_id: str) -> None:
             current["connectors"] = stored
             save_settings(current)
     _clear_failure(service_id)
+    publish_live_change("connectors")

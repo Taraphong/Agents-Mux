@@ -5,6 +5,7 @@ place; shared helpers, settings, history and the Flask app remain in app.py,
 which registers this blueprint.
 """
 
+from core import live
 from flask import (
     Blueprint,
     Response,
@@ -1389,7 +1390,8 @@ def history_delete(conversation_id: str):
                 {"error": status_message(request_language(), "history_locked_delete")}
             ), 423
         path.unlink()
-        return jsonify({"ok": True})
+    live.publish("history")
+    return jsonify({"ok": True})
 
 
 @index_bp.post("/api/history/<conversation_id>/messages")
@@ -3895,6 +3897,43 @@ def chat_turn_stream(turn_id: str):
                 {"error": status_message(request_language(), "turn_not_found")}, 404
             )
         return _turn_event_response(turn_id, after=max(0, after))
+
+
+# How often an idle change stream reassures the proxy that it is still open.
+LIVE_KEEPALIVE_SECONDS = 20
+
+
+@index_bp.get("/api/live")
+def live_changes():
+    """Stream a change event to every open page when server data changes.
+
+    The event names the views that changed, so the page refreshes the one it
+    shows at once instead of waiting for its timed poll. It carries no user
+    data, and an idle stream sends only a comment to keep proxies from closing
+    it.
+    """
+
+    def generate():
+        position = live.revision()
+        # The browser waits this long before it opens a dropped stream again.
+        yield "retry: 3000\n\n"
+        yield ": connected\n\n"
+        while True:
+            previous = position
+            position, topics = live.wait_since(position, timeout=LIVE_KEEPALIVE_SECONDS)
+            if position == previous:
+                # No change arrived, or the reader fell further behind than the
+                # buffer: keep the connection open and let the page poll.
+                yield ": keepalive\n\n"
+                continue
+            payload = {"revision": position, "topics": list(topics)}
+            yield f"event: change\ndata: {json.dumps(payload)}\n\n"
+
+    response = Response(stream_with_context(generate()), mimetype="text/event-stream")
+    response.headers["Cache-Control"] = "no-store"
+    # A reverse proxy must not buffer the stream, or a change arrives late.
+    response.headers["X-Accel-Buffering"] = "no"
+    return response
 
 
 @index_bp.post("/api/agent/continue")

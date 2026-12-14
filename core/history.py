@@ -16,6 +16,7 @@ from typing import Any
 
 from core.config import HISTORY_LOCK_FILE, HISTORY_ROOT, HISTORY_ROOT_TEXT
 from core.filelock import FileLock
+from core.live import publish as publish_live_change
 from core.log import LOGGER, log_event
 from core.paths import normalized_path_under
 
@@ -175,6 +176,9 @@ def _write_history_record(path: Path, record: dict[str, Any]) -> None:
     finally:
         if temp_path.exists():
             temp_path.unlink(missing_ok=True)
+    # Every write path lands here, so a page on any device updates its history
+    # list at once instead of waiting for its next poll.
+    publish_live_change("history")
 
 
 def _save_history_unlocked(payload: dict[str, Any]) -> dict[str, Any]:

@@ -18,6 +18,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
+from core.live import publish as publish_live_change
 from core.log import log_event
 
 USAGE_FILE = Path(os.getenv("AI_WEB_USAGE_FILE", ".app-usage.jsonl"))
@@ -111,6 +112,8 @@ def record_usage(provider: Any, model: Any, usage: dict[str, Any] | None) -> Non
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(f"{line}\n")
+        # A dashboard on any device shows the new totals at once.
+        publish_live_change("usage")
     except OSError as exc:
         log_event(
             "usage.write_failed",
