@@ -2853,6 +2853,18 @@
           <button
             class="image-edit-icon"
             type="button"
+            data-image-tool="select"
+            aria-pressed="false"
+            aria-label="เลือกเครื่องหมาย"
+            data-i18n-aria-label="imageEdit.select"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 3l14 8-6 1.4L10 19z" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            type="button"
             data-image-tool="pen"
             aria-pressed="true"
             aria-label="ปากกา"
@@ -2924,6 +2936,51 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 6h14" />
               <path d="M12 6v13" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="number"
+            aria-pressed="false"
+            aria-label="ลำดับเลข"
+            data-i18n-aria-label="imageEdit.number"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M10.5 10l1.5-1v6" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="blur"
+            aria-pressed="false"
+            aria-label="เบลอ/ปิดข้อมูล"
+            data-i18n-aria-label="imageEdit.blur"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect
+                x="5"
+                y="5"
+                width="14"
+                height="14"
+                rx="2"
+                stroke-dasharray="3 3"
+              />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="crop"
+            aria-pressed="false"
+            aria-label="ครอบตัด"
+            data-i18n-aria-label="imageEdit.crop"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 3v14h14" />
+              <path d="M3 7h14v14" />
             </svg>
           </button>
           <span class="image-edit-sep" aria-hidden="true"></span>
@@ -3064,6 +3121,62 @@
               <path d="M6 7l1 13h10l1-13" />
             </svg>
           </button>
+          <span class="image-edit-sep" aria-hidden="true"></span>
+          <button
+            class="image-edit-icon"
+            id="image-edit-zoom-out"
+            type="button"
+            disabled
+            aria-label="ย่อรูป"
+            data-i18n-aria-label="imageEdit.zoomOut"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6" />
+              <path d="M20 20l-4.5-4.5" />
+              <path d="M8.5 11h5" />
+            </svg>
+          </button>
+          <span class="image-edit-zoom" id="image-edit-zoom">1×</span>
+          <button
+            class="image-edit-icon"
+            id="image-edit-zoom-in"
+            type="button"
+            aria-label="ขยายรูป"
+            data-i18n-aria-label="imageEdit.zoomIn"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6" />
+              <path d="M20 20l-4.5-4.5" />
+              <path d="M8.5 11h5" />
+              <path d="M11 8.5v5" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            id="image-edit-compare"
+            type="button"
+            aria-pressed="false"
+            aria-label="ดูต้นฉบับ"
+            data-i18n-aria-label="imageEdit.compare"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            id="image-edit-download"
+            type="button"
+            aria-label="บันทึกรูป"
+            data-i18n-aria-label="imageEdit.download"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v10" />
+              <path d="M8 10l4 4 4-4" />
+              <path d="M5 19h14" />
+            </svg>
+          </button>
         </div>
         <div class="image-edit-text-row" id="image-edit-text-row" hidden>
           <input
@@ -3079,7 +3192,25 @@
         <p class="hint" data-i18n="imageEdit.hint">
           เลือกเครื่องมือ ลากหรือคลิกบนรูป แล้วกดถูกเพื่อใช้รูปที่แก้ไข
         </p>
-        <canvas id="image-edit-canvas"></canvas>
+        <div class="image-edit-viewport" id="image-edit-viewport">
+          <canvas id="image-edit-canvas"></canvas>
+        </div>
+        <div class="image-edit-caption-row">
+          <input
+            id="image-edit-caption"
+            type="text"
+            maxlength="200"
+            placeholder="ข้อความที่จะส่งพร้อมรูป (ไม่บังคับ)"
+            data-i18n-placeholder="imageEdit.caption"
+            aria-label="ข้อความที่จะส่งพร้อมรูป"
+            data-i18n-aria-label="imageEdit.caption"
+          />
+        </div>
+        <span
+          class="image-edit-live"
+          id="image-edit-live"
+          aria-live="polite"
+        ></span>
         <div class="modal-actions image-edit-actions">
           <button
             class="image-edit-icon"

@@ -1736,6 +1736,14 @@ function renderMessageAttachment(attachment) {
     );
     button.appendChild(image);
     figure.appendChild(button);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "message-attachment-edit";
+    edit.setAttribute("aria-label", t("imageEdit.editSent"));
+    edit.title = t("imageEdit.editSent");
+    edit.innerHTML = ICONS.edit;
+    edit.addEventListener("click", () => void openImageEditor(attachment, "composer"));
+    figure.appendChild(edit);
     return figure;
   }
   if (kind === "audio" || kind === "video") {
@@ -2826,11 +2834,27 @@ const imageEdit = {
   shapes: [],
   // Shapes removed by undo wait here, so redo can put them back in order.
   undone: [],
+  // A crop replaces the base picture, so the stack keeps the previous base.
+  crops: [],
   draft: null,
+  move: null,
+  selected: -1,
   image: null,
+  baseUrl: "",
+  zoom: 1,
+  showOriginal: false,
+  // "pending" edits the attachment in the composer, "composer" copies a sent
+  // picture back into the composer as a new attachment.
+  source: "pending",
   attachment: null,
 };
 const IMAGE_EDIT_MAX_SIDE = 1600;
+const IMAGE_EDIT_ZOOMS = [1, 2, 4];
+// Browsers that cannot blur a canvas region get a blocky pixelate instead.
+const IMAGE_EDIT_FILTER = (() => {
+  const context = document.createElement("canvas").getContext("2d");
+  return Boolean(context) && typeof context.filter === "string";
+})();
 function imageEditCanvas() {
   return $("image-edit-canvas");
 }
@@ -2899,6 +2923,10 @@ function imageEditPaint(context, shape) {
     context.font = `600 ${Math.round(16 * scale + shape.width * 4)}px system-ui, sans-serif`;
     context.textBaseline = "top";
     context.fillText(shape.text, shape.x0, shape.y0);
+  } else if (shape.tool === "blur") {
+    imageEditBlur(context, shape, x, y, width, height);
+  } else if (shape.tool === "number") {
+    imageEditNumber(context, shape);
   }
   context.restore();
 }
@@ -2929,6 +2957,217 @@ function imageEditArrow(context, shape, lineWidth) {
   context.closePath();
   context.fill();
 }
+function imageEditLoad(dataUrl) {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = dataUrl;
+  });
+}
+function imageEditBlur(context, shape, x, y, width, height) {
+  // A blurred block hides a name, a phone number or a key before the picture
+  // leaves the device.
+  const base = imageEdit.image;
+  if (!base || width < 2 || height < 2) return;
+  context.save();
+  context.beginPath();
+  context.rect(x, y, width, height);
+  context.clip();
+  if (IMAGE_EDIT_FILTER) {
+    context.filter = `blur(${Math.max(4, Math.round(width / 18))}px)`;
+    context.drawImage(base, x, y, width, height, x, y, width, height);
+    context.filter = "none";
+  } else {
+    const cell = Math.max(6, Math.round(Math.min(width, height) / 10));
+    const small = document.createElement("canvas");
+    small.width = Math.max(1, Math.round(width / cell));
+    small.height = Math.max(1, Math.round(height / cell));
+    small
+      .getContext("2d")
+      .drawImage(base, x, y, width, height, 0, 0, small.width, small.height);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(small, 0, 0, small.width, small.height, x, y, width, height);
+    context.imageSmoothingEnabled = true;
+  }
+  context.restore();
+}
+function imageEditNumber(context, shape) {
+  const radius = shape.radius || 16;
+  context.save();
+  context.fillStyle = shape.color;
+  context.beginPath();
+  context.arc(shape.x0, shape.y0, radius, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#ffffff";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = `700 ${Math.round(radius * 1.15)}px system-ui, sans-serif`;
+  context.fillText(String(shape.n), shape.x0, shape.y0 + 1);
+  context.restore();
+}
+function imageEditBounds(shape) {
+  if (shape.tool === "pen") {
+    const points = shape.points && shape.points.length ? shape.points : [{ x: shape.x0, y: shape.y0 }];
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    return { x: minX, y: minY, w: Math.max(1, Math.max(...xs) - minX), h: Math.max(1, Math.max(...ys) - minY) };
+  }
+  if (shape.tool === "number") {
+    const radius = shape.radius || 16;
+    return { x: shape.x0 - radius, y: shape.y0 - radius, w: radius * 2, h: radius * 2 };
+  }
+  return {
+    x: Math.min(shape.x0, shape.x1),
+    y: Math.min(shape.y0, shape.y1),
+    w: Math.max(1, Math.abs(shape.x1 - shape.x0)),
+    h: Math.max(1, Math.abs(shape.y1 - shape.y0)),
+  };
+}
+function imageEditOutline(context, shape) {
+  if (!shape) return;
+  const bounds = imageEditBounds(shape);
+  context.save();
+  context.strokeStyle = "#a5b4fc";
+  context.lineWidth = Math.max(1, imageEditScale(context) * 1.5);
+  context.setLineDash([6, 4]);
+  context.strokeRect(bounds.x - 3, bounds.y - 3, bounds.w + 6, bounds.h + 6);
+  context.restore();
+}
+function imageEditHitTest(point) {
+  // The newest mark wins when marks overlap.
+  for (let index = imageEdit.shapes.length - 1; index >= 0; index -= 1) {
+    const bounds = imageEditBounds(imageEdit.shapes[index]);
+    const pad = 4;
+    if (
+      point.x >= bounds.x - pad &&
+      point.x <= bounds.x + bounds.w + pad &&
+      point.y >= bounds.y - pad &&
+      point.y <= bounds.y + bounds.h + pad
+    ) {
+      return index;
+    }
+  }
+  return -1;
+}
+function imageEditMoveShape(shape, dx, dy) {
+  shape.x0 += dx;
+  shape.y0 += dy;
+  shape.x1 += dx;
+  shape.y1 += dy;
+  if (shape.points) {
+    shape.points = shape.points.map((point) => ({ x: point.x + dx, y: point.y + dy }));
+  }
+}
+function imageEditDeleteSelected() {
+  if (imageEdit.selected < 0) return;
+  imageEdit.shapes.splice(imageEdit.selected, 1);
+  imageEdit.selected = -1;
+  imageEdit.undone = [];
+  imageEditRedraw();
+  imageEditAnnounce("imageEdit.announceDelete");
+}
+function imageEditAnnounce(key) {
+  $("image-edit-live").textContent = t(key);
+}
+function imageEditUpdateSize() {
+  const canvas = imageEditCanvas();
+  $("image-edit-size").textContent = `${canvas.width} × ${canvas.height} px`;
+}
+function imageEditApplyZoom() {
+  const canvas = imageEditCanvas();
+  const viewport = $("image-edit-viewport");
+  $("image-edit-zoom").textContent = `${imageEdit.zoom}×`;
+  if (imageEdit.zoom === 1) {
+    canvas.style.width = "";
+    canvas.style.height = "";
+    canvas.style.maxWidth = "";
+    canvas.style.maxHeight = "";
+    viewport.scrollTop = 0;
+    viewport.scrollLeft = 0;
+  } else {
+    canvas.style.width = `${canvas.width * imageEdit.zoom}px`;
+    canvas.style.height = `${canvas.height * imageEdit.zoom}px`;
+    canvas.style.maxWidth = "none";
+    canvas.style.maxHeight = "none";
+  }
+}
+function imageEditStepZoom(direction) {
+  const index = IMAGE_EDIT_ZOOMS.indexOf(imageEdit.zoom);
+  const next = Math.min(
+    IMAGE_EDIT_ZOOMS.length - 1,
+    Math.max(0, (index < 0 ? 0 : index) + direction),
+  );
+  imageEdit.zoom = IMAGE_EDIT_ZOOMS[next];
+  imageEditApplyZoom();
+  imageEditRedraw();
+}
+async function imageEditCrop(shape) {
+  const canvas = imageEditCanvas();
+  const x = Math.max(0, Math.round(Math.min(shape.x0, shape.x1)));
+  const y = Math.max(0, Math.round(Math.min(shape.y0, shape.y1)));
+  const width = Math.min(canvas.width - x, Math.round(Math.abs(shape.x1 - shape.x0)));
+  const height = Math.min(canvas.height - y, Math.round(Math.abs(shape.y1 - shape.y0)));
+  if (width < 16 || height < 16) return;
+  // The crop keeps the marks that were drawn so far, so undo restores the base
+  // picture and its marks instead of a second copy of them.
+  const full = document.createElement("canvas");
+  full.width = canvas.width;
+  full.height = canvas.height;
+  full.getContext("2d").drawImage(canvas, 0, 0);
+  const cropped = document.createElement("canvas");
+  cropped.width = width;
+  cropped.height = height;
+  cropped.getContext("2d").drawImage(full, x, y, width, height, 0, 0, width, height);
+  const dataUrl = cropped.toDataURL("image/png");
+  const image = await imageEditLoad(dataUrl);
+  if (!image) return;
+  imageEdit.crops.push({
+    baseUrl: imageEdit.baseUrl,
+    shapes: imageEdit.shapes,
+    width: canvas.width,
+    height: canvas.height,
+  });
+  imageEdit.image = image;
+  imageEdit.baseUrl = dataUrl;
+  imageEdit.shapes = [];
+  imageEdit.undone = [];
+  imageEdit.selected = -1;
+  canvas.width = width;
+  canvas.height = height;
+  imageEditApplyZoom();
+  imageEditUpdateSize();
+  imageEditRedraw();
+  imageEditAnnounce("imageEdit.announceCrop");
+}
+async function imageEditUndoCrop() {
+  const entry = imageEdit.crops.pop();
+  if (!entry) return;
+  const image = await imageEditLoad(entry.baseUrl);
+  if (!image) return;
+  imageEdit.image = image;
+  imageEdit.baseUrl = entry.baseUrl;
+  imageEdit.shapes = entry.shapes;
+  imageEdit.undone = [];
+  imageEdit.selected = -1;
+  const canvas = imageEditCanvas();
+  canvas.width = entry.width;
+  canvas.height = entry.height;
+  imageEditApplyZoom();
+  imageEditUpdateSize();
+  imageEditRedraw();
+}
+function imageEditDownload() {
+  const name = String(imageEdit.attachment?.name || "image").replace(/\.[^.]+$/, "");
+  const link = document.createElement("a");
+  link.href = imageEditCanvas().toDataURL("image/png");
+  link.download = `${name}-edited.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 function imageEditRedraw() {
   const canvas = imageEditCanvas();
   const context = canvas.getContext("2d");
@@ -2937,11 +3176,19 @@ function imageEditRedraw() {
   if (imageEdit.image) {
     context.drawImage(imageEdit.image, 0, 0, canvas.width, canvas.height);
   }
-  for (const shape of imageEdit.shapes) imageEditPaint(context, shape);
-  if (imageEdit.draft) imageEditPaint(context, imageEdit.draft);
-  $("image-edit-undo").disabled = !imageEdit.shapes.length;
+  if (!imageEdit.showOriginal) {
+    for (const shape of imageEdit.shapes) imageEditPaint(context, shape);
+    if (imageEdit.draft) imageEditPaint(context, imageEdit.draft);
+    if (imageEdit.selected >= 0) {
+      imageEditOutline(context, imageEdit.shapes[imageEdit.selected]);
+    }
+  }
+  $("image-edit-undo").disabled = !imageEdit.shapes.length && !imageEdit.crops.length;
   $("image-edit-redo").disabled = !imageEdit.undone.length;
   $("image-edit-clear").disabled = !imageEdit.shapes.length;
+  $("image-edit-zoom-out").disabled = imageEdit.zoom <= IMAGE_EDIT_ZOOMS[0];
+  $("image-edit-zoom-in").disabled =
+    imageEdit.zoom >= IMAGE_EDIT_ZOOMS[IMAGE_EDIT_ZOOMS.length - 1];
 }
 function imageEditPoint(event) {
   const canvas = imageEditCanvas();
@@ -2965,9 +3212,31 @@ function setImageEditPressed(selector, dataKey, value) {
 }
 function setImageEditTool(tool) {
   imageEdit.tool = tool;
+  imageEdit.move = null;
+  if (tool !== "select") imageEdit.selected = -1;
   setImageEditPressed("[data-image-tool]", "imageTool", imageEdit.tool);
   $("image-edit-text-row").hidden = imageEdit.tool !== "text";
   if (imageEdit.tool === "text") $("image-edit-text").focus();
+  if (imageEdit.open) {
+    imageEditAnnounce(`imageEdit.${imageEdit.tool}`);
+    imageEditRedraw();
+  }
+}
+function undoImageEdit() {
+  const shape = imageEdit.shapes.pop();
+  if (shape) {
+    imageEdit.undone.push(shape);
+    imageEdit.selected = -1;
+    imageEditRedraw();
+    return;
+  }
+  void imageEditUndoCrop();
+}
+function redoImageEdit() {
+  const shape = imageEdit.undone.pop();
+  if (!shape) return;
+  imageEdit.shapes.push(shape);
+  imageEditRedraw();
 }
 function setImageEditColor(color) {
   imageEdit.color = color;
@@ -2984,22 +3253,27 @@ function closeImageEditor() {
   imageEdit.attachment = null;
   $("image-edit-modal").classList.remove("open");
 }
-async function openImageEditor() {
-  if (!pendingAttachment || attachmentKind(pendingAttachment) !== "image") return;
-  const source = imageEditSourceUrl(pendingAttachment);
-  if (!source) return;
-  const image = await new Promise((resolve) => {
-    const element = new Image();
-    element.onload = () => resolve(element);
-    element.onerror = () => resolve(null);
-    element.src = source;
-  });
+async function openImageEditor(
+  attachment = pendingAttachment,
+  source = "pending",
+) {
+  if (!attachment || attachmentKind(attachment) !== "image") return;
+  const dataUrl = imageEditSourceUrl(attachment);
+  const image = dataUrl ? await imageEditLoad(dataUrl) : null;
   if (!image) return;
   imageEdit.image = image;
-  imageEdit.attachment = pendingAttachment;
+  imageEdit.attachment = attachment;
+  imageEdit.source = source;
+  imageEdit.baseUrl = dataUrl;
   imageEdit.shapes = [];
   imageEdit.undone = [];
+  imageEdit.crops = [];
   imageEdit.draft = null;
+  imageEdit.move = null;
+  imageEdit.selected = -1;
+  imageEdit.zoom = 1;
+  imageEdit.showOriginal = false;
+  $("image-edit-compare").setAttribute("aria-pressed", "false");
   const canvas = imageEditCanvas();
   const naturalWidth = image.naturalWidth || 1;
   const naturalHeight = image.naturalHeight || 1;
@@ -3011,8 +3285,10 @@ async function openImageEditor() {
   );
   canvas.width = Math.max(1, Math.round(naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(naturalHeight * scale));
-  $("image-edit-size").textContent = `${canvas.width} × ${canvas.height} px`;
   $("image-edit-text").value = "";
+  $("image-edit-caption").value = "";
+  imageEditApplyZoom();
+  imageEditUpdateSize();
   setImageEditTool(imageEdit.tool);
   imageEditRedraw();
   $("image-edit-modal").classList.add("open");
@@ -3029,7 +3305,8 @@ function imageEditExport(canvas, asPng) {
 }
 async function applyImageEdit() {
   const attachment = imageEdit.attachment;
-  if (!attachment || attachment !== pendingAttachment) {
+  const source = imageEdit.source;
+  if (!attachment || (source === "pending" && attachment !== pendingAttachment)) {
     closeImageEditor();
     return;
   }
@@ -3043,15 +3320,37 @@ async function applyImageEdit() {
     showNotice(t("attachment.tooLarge", { size: ATTACHMENT_MAX_MB }), true);
     return;
   }
-  attachment.data = output.encoded;
-  attachment.size = output.size;
-  attachment.mime_type = output.dataUrl.startsWith("data:image/png")
-    ? "image/png"
-    : "image/jpeg";
-  const thumbnail = await imageThumbnail(output.dataUrl);
-  if (thumbnail) attachment.thumbnail = thumbnail;
+  const caption = $("image-edit-caption").value.trim();
+  const edited = {
+    name: attachment.name,
+    mime_type: output.dataUrl.startsWith("data:image/png")
+      ? "image/png"
+      : "image/jpeg",
+    data: output.encoded,
+    size: output.size,
+    thumbnail: await imageThumbnail(output.dataUrl),
+  };
+  if (source === "pending") {
+    attachment.data = edited.data;
+    attachment.size = edited.size;
+    attachment.mime_type = edited.mime_type;
+    if (edited.thumbnail) attachment.thumbnail = edited.thumbnail;
+  } else {
+    // A picture that was already sent comes back as a new attachment, so the
+    // saved conversation keeps the version the model answered.
+    pendingAttachment = edited;
+    attachmentNoticeKey = "";
+    attachmentNoticeParams = null;
+  }
   closeImageEditor();
   updateAttachmentChip();
+  if (caption) {
+    const input = $("input");
+    const text = input.value.trim();
+    input.value = text ? `${text} ${caption}` : caption;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  $("input").focus();
 }
 $("attachment-thumb").addEventListener("click", () => void openImageEditor());
 $("attachment-thumb").addEventListener("keydown", (event) => {
@@ -3078,12 +3377,76 @@ function imageEditAddText(x, y) {
   imageEdit.undone = [];
   imageEditRedraw();
 }
+function imageEditStartMove(index, point) {
+  const shape = imageEdit.shapes[index];
+  imageEdit.move = {
+    index,
+    from: point,
+    x0: shape.x0,
+    y0: shape.y0,
+    x1: shape.x1,
+    y1: shape.y1,
+    points: shape.points ? shape.points.map((item) => ({ ...item })) : null,
+  };
+}
+function imageEditDragMove(point) {
+  const move = imageEdit.move;
+  const shape = imageEdit.shapes[move.index];
+  const dx = point.x - move.from.x;
+  const dy = point.y - move.from.y;
+  shape.x0 = move.x0 + dx;
+  shape.y0 = move.y0 + dy;
+  shape.x1 = move.x1 + dx;
+  shape.y1 = move.y1 + dy;
+  if (shape.points && move.points) {
+    shape.points = move.points.map((item) => ({
+      x: item.x + dx,
+      y: item.y + dy,
+    }));
+  }
+  imageEditRedraw();
+}
+function imageEditAddNumber(point) {
+  const context = imageEditCanvas().getContext("2d");
+  const scale = context ? imageEditScale(context) : 1;
+  const n =
+    imageEdit.shapes.reduce(
+      (max, shape) => (shape.tool === "number" ? Math.max(max, shape.n) : max),
+      0,
+    ) + 1;
+  imageEdit.shapes.push({
+    tool: "number",
+    color: imageEdit.color,
+    width: imageEdit.width,
+    n,
+    radius: Math.max(12, Math.round(14 * scale)),
+    x0: point.x,
+    y0: point.y,
+    x1: point.x,
+    y1: point.y,
+  });
+  imageEdit.undone = [];
+  imageEditRedraw();
+}
 imageEditCanvas().addEventListener("pointerdown", (event) => {
-  if (!imageEdit.open || !imageEdit.image) return;
+  if (!imageEdit.open || !imageEdit.image || imageEdit.showOriginal) return;
   event.preventDefault();
   const point = imageEditPoint(event);
+  if (imageEdit.tool === "select") {
+    const index = imageEditHitTest(point);
+    imageEdit.selected = index;
+    imageEdit.move = null;
+    if (index >= 0) imageEditStartMove(index, point);
+    imageEditCanvas().setPointerCapture?.(event.pointerId);
+    imageEditRedraw();
+    return;
+  }
   if (imageEdit.tool === "text") {
     imageEditAddText(point.x, point.y);
+    return;
+  }
+  if (imageEdit.tool === "number") {
+    imageEditAddNumber(point);
     return;
   }
   imageEdit.draft = {
@@ -3100,23 +3463,36 @@ imageEditCanvas().addEventListener("pointerdown", (event) => {
   imageEditRedraw();
 });
 imageEditCanvas().addEventListener("pointermove", (event) => {
-  if (!imageEdit.draft) return;
   const point = imageEditPoint(event);
+  if (imageEdit.move) {
+    imageEditDragMove(point);
+    return;
+  }
+  if (!imageEdit.draft) return;
   imageEdit.draft.x1 = point.x;
   imageEdit.draft.y1 = point.y;
   imageEdit.draft.points.push(point);
   imageEditRedraw();
 });
 function finishImageEditStroke(event) {
-  const shape = imageEdit.draft;
-  if (!shape) return;
-  imageEdit.draft = null;
   if (imageEditCanvas().hasPointerCapture?.(event.pointerId)) {
     imageEditCanvas().releasePointerCapture(event.pointerId);
   }
+  if (imageEdit.move) {
+    imageEdit.move = null;
+    return;
+  }
+  const shape = imageEdit.draft;
+  if (!shape) return;
+  imageEdit.draft = null;
   // A tap that never moved is not a mark; a pen stroke needs a few points.
   const moved =
     Math.abs(shape.x1 - shape.x0) >= 4 || Math.abs(shape.y1 - shape.y0) >= 4;
+  if (shape.tool === "crop") {
+    if (moved) void imageEditCrop(shape);
+    else imageEditRedraw();
+    return;
+  }
   const drew = shape.tool === "pen" ? shape.points.length > 2 : moved;
   if (drew) imageEdit.shapes.push(shape);
   imageEdit.undone = [];
@@ -3139,27 +3515,82 @@ document.querySelectorAll("[data-image-width]").forEach((button) => {
     setImageEditWidth(Number(button.dataset.imageWidth)),
   );
 });
-$("image-edit-undo").addEventListener("click", () => {
-  const shape = imageEdit.shapes.pop();
-  if (!shape) return;
-  imageEdit.undone.push(shape);
-  imageEditRedraw();
-});
-$("image-edit-redo").addEventListener("click", () => {
-  const shape = imageEdit.undone.pop();
-  if (!shape) return;
-  imageEdit.shapes.push(shape);
-  imageEditRedraw();
-});
+$("image-edit-undo").addEventListener("click", undoImageEdit);
+$("image-edit-redo").addEventListener("click", redoImageEdit);
 $("image-edit-clear").addEventListener("click", () => {
   imageEdit.shapes = [];
   imageEdit.undone = [];
+  imageEdit.selected = -1;
   imageEditRedraw();
 });
+$("image-edit-zoom-out").addEventListener("click", () => imageEditStepZoom(-1));
+$("image-edit-zoom-in").addEventListener("click", () => imageEditStepZoom(1));
+$("image-edit-compare").addEventListener("click", () => {
+  imageEdit.showOriginal = !imageEdit.showOriginal;
+  $("image-edit-compare").setAttribute(
+    "aria-pressed",
+    String(imageEdit.showOriginal),
+  );
+  imageEditRedraw();
+});
+$("image-edit-download").addEventListener("click", imageEditDownload);
 $("image-edit-apply").addEventListener("click", () => void applyImageEdit());
 $("image-edit-cancel").addEventListener("click", closeImageEditor);
 $("image-edit-modal").addEventListener("click", (event) => {
   if (event.target === $("image-edit-modal")) closeImageEditor();
+});
+// Shortcut keys act only while the editor is open, and never while the user
+// types in the text or caption box.
+document.addEventListener("keydown", (event) => {
+  if (!imageEdit.open) return;
+  const target = event.target;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+    return;
+  }
+  const key = event.key.toLowerCase();
+  const tools = {
+    v: "select",
+    p: "pen",
+    c: "circle",
+    r: "rect",
+    a: "arrow",
+    h: "highlight",
+    t: "text",
+    n: "number",
+    b: "blur",
+    x: "crop",
+  };
+  if (!event.ctrlKey && !event.metaKey && tools[key]) {
+    event.preventDefault();
+    setImageEditTool(tools[key]);
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && key === "z") {
+    event.preventDefault();
+    if (event.shiftKey) redoImageEdit();
+    else undoImageEdit();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && key === "y") {
+    event.preventDefault();
+    redoImageEdit();
+    return;
+  }
+  if ((event.key === "Delete" || event.key === "Backspace") && imageEdit.selected >= 0) {
+    event.preventDefault();
+    imageEditDeleteSelected();
+    return;
+  }
+  if (event.key.startsWith("Arrow") && imageEdit.selected >= 0) {
+    event.preventDefault();
+    const step = event.shiftKey ? 10 : 1;
+    const dx =
+      event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+    const dy =
+      event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+    imageEditMoveShape(imageEdit.shapes[imageEdit.selected], dx, dy);
+    imageEditRedraw();
+  }
 });
 // Escape closes the editor before any page-level shortcut sees the key.
 document.addEventListener(
