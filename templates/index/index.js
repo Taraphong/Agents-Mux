@@ -4430,35 +4430,23 @@ document.addEventListener(
   "visibilitychange",
   connectorRefresh.onVisibilityChange,
 );
-// Another device or a background job can change what a view shows. A change
-// event refreshes the open view at once; the timed refreshes above stay as a
-// fallback for a network that cannot keep a stream open.
+// Another device or a background job can change what a view shows. A visible
+// page holds one change stream and refreshes the open view at once; the timed
+// refreshes above stay as a fallback for a network that cannot keep a stream.
 const LIVE_VIEW_LOADERS = {
   usage: () => loadUsage(),
   schedule: () => loadSchedules({ quiet: true }),
   connectors: () => refreshConnectorStates(),
 };
-// A hidden tab keeps the newest change in mind instead of fetching data
-// nobody sees, and catches up on its open view when it is shown again.
-let liveRefreshPending = false;
 function refreshOpenView() {
   loadHistoryList();
   const loader = LIVE_VIEW_LOADERS[activeView()];
   if (loader) loader();
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden || !liveRefreshPending) return;
-  liveRefreshPending = false;
-  refreshOpenView();
-});
 function applyLiveChange(change) {
-  if (document.hidden) {
-    liveRefreshPending = true;
-    return;
-  }
   const topics = Array.isArray(change.topics) ? change.topics : [];
-  // No topics means the reader fell behind the change buffer, so every visible
-  // view refreshes instead of guessing which one changed.
+  // An empty topic list means the page cannot name what changed, so the open
+  // view refreshes instead of staying stale.
   const everything = !topics.length;
   if (everything || topics.includes("history")) loadHistoryList();
   const view = activeView();
@@ -4469,7 +4457,17 @@ const liveUpdates = createLiveUpdates({
   connect: () => new EventSource("/api/live"),
   onChange: applyLiveChange,
 });
-liveUpdates.start();
+// A hidden tab closes the stream: it must not hold a browser connection and a
+// server thread for data nobody sees. It refreshes when it is shown again.
+function setLiveUpdatesActive() {
+  if (document.hidden) liveUpdates.stop();
+  else liveUpdates.start();
+}
+document.addEventListener("visibilitychange", () => {
+  setLiveUpdatesActive();
+  if (!document.hidden) refreshOpenView();
+});
+setLiveUpdatesActive();
 let memoryStatusCache = null;
 let memoryEntriesCache = { items: [], dreams: "" };
 // Two loads can finish out of order; only the newest may update the caches.
