@@ -297,6 +297,27 @@ body.light-theme .image-edit-text-row input {
 body.light-theme #image-edit-canvas {
   border-color: rgba(15, 23, 42, 0.18);
 }
+/* A narrow screen: the toolbar wraps, so the group dividers would hang at the
+   end of a row. Drop them and give the picture the space they used. */
+@media (max-width: 520px) {
+  #image-edit-modal {
+    padding: 8px;
+  }
+  #image-edit-modal .image-edit-modal {
+    padding: 6px;
+  }
+  .image-edit-sep {
+    display: none;
+  }
+  .image-edit-modal .image-edit-icon,
+  .image-edit-modal .image-edit-swatch {
+    width: 32px;
+    height: 32px;
+  }
+  #image-edit-canvas {
+    max-height: min(52vh, 420px);
+  }
+}
 .image-edit-actions {
   align-items: center;
   gap: 4px;
