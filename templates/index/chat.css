@@ -60,6 +60,10 @@
    everything carries its type badge and size. */
 .message-attachment-card {
   display: block;
+  /* #messages is a flex column; an `overflow: hidden` item gets an automatic
+     minimum height of 0, so a tall transcript would shrink the card to its
+     2px border. Keep attachment cards at their content height. */
+  flex: 0 0 auto;
   margin-top: 10px;
   max-width: 100%;
   white-space: normal;
