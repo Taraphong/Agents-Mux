@@ -2815,6 +2815,254 @@ function attachmentNotice(key, params = null) {
   attachmentNoticeParams = params;
   updateAttachmentChip();
 }
+// Image editor for a pending picture: a circle tool marks a region and the
+// highlighter marks text. Both draw onto a canvas copy of the picture, so the
+// flattened result is the one file the model receives.
+const imageEdit = {
+  open: false,
+  tool: "circle",
+  shapes: [],
+  drag: null,
+  image: null,
+  attachment: null,
+};
+const IMAGE_EDIT_MAX_SIDE = 1600;
+const IMAGE_EDIT_CIRCLE = "#f43f5e";
+const IMAGE_EDIT_HIGHLIGHT = "rgba(250, 204, 21, 0.38)";
+function imageEditCanvas() {
+  return $("image-edit-canvas");
+}
+function imageEditSourceUrl(attachment) {
+  if (!attachment?.data) return "";
+  const mime = attachment.mime_type || "image/png";
+  return `data:${mime};base64,${attachment.data}`;
+}
+function imageEditPaint(context, shape) {
+  const x = Math.min(shape.x0, shape.x1);
+  const y = Math.min(shape.y0, shape.y1);
+  const width = Math.abs(shape.x1 - shape.x0);
+  const height = Math.abs(shape.y1 - shape.y0);
+  context.save();
+  if (shape.tool === "highlight") {
+    // A see-through yellow band keeps the text under it readable, the same way
+    // a marker works on paper.
+    context.fillStyle = IMAGE_EDIT_HIGHLIGHT;
+    context.fillRect(x, y, width, height);
+  } else {
+    // The ring keeps a visible width on a small picture and on a large one.
+    const lineWidth = Math.max(
+      3,
+      Math.round(Math.min(context.canvas.width, context.canvas.height) * 0.008),
+    );
+    context.strokeStyle = IMAGE_EDIT_CIRCLE;
+    context.lineWidth = lineWidth;
+    context.beginPath();
+    context.ellipse(
+      x + width / 2,
+      y + height / 2,
+      Math.max(width / 2, lineWidth / 2),
+      Math.max(height / 2, lineWidth / 2),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    context.stroke();
+  }
+  context.restore();
+}
+function imageEditRedraw() {
+  const canvas = imageEditCanvas();
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (imageEdit.image) {
+    context.drawImage(imageEdit.image, 0, 0, canvas.width, canvas.height);
+  }
+  for (const shape of imageEdit.shapes) imageEditPaint(context, shape);
+  if (imageEdit.drag) imageEditPaint(context, imageEdit.drag);
+  $("image-edit-undo").disabled = !imageEdit.shapes.length;
+  $("image-edit-clear").disabled = !imageEdit.shapes.length;
+}
+function imageEditPoint(event) {
+  const canvas = imageEditCanvas();
+  const rect = canvas.getBoundingClientRect();
+  // The canvas keeps the picture's own pixel size; CSS only scales it down, so
+  // the pointer has to be mapped back to that size before drawing.
+  const scaleX = canvas.width / (rect.width || canvas.width || 1);
+  const scaleY = canvas.height / (rect.height || canvas.height || 1);
+  return {
+    x: Math.min(canvas.width, Math.max(0, (event.clientX - rect.left) * scaleX)),
+    y: Math.min(canvas.height, Math.max(0, (event.clientY - rect.top) * scaleY)),
+  };
+}
+function setImageEditTool(tool) {
+  imageEdit.tool = tool === "highlight" ? "highlight" : "circle";
+  document.querySelectorAll("[data-image-tool]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.imageTool === imageEdit.tool),
+    );
+  });
+}
+function closeImageEditor() {
+  imageEdit.open = false;
+  imageEdit.drag = null;
+  imageEdit.image = null;
+  imageEdit.attachment = null;
+  $("image-edit-modal").classList.remove("open");
+}
+async function openImageEditor() {
+  if (!pendingAttachment || attachmentKind(pendingAttachment) !== "image") return;
+  const source = imageEditSourceUrl(pendingAttachment);
+  if (!source) return;
+  const image = await new Promise((resolve) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => resolve(null);
+    element.src = source;
+  });
+  if (!image) return;
+  imageEdit.image = image;
+  imageEdit.attachment = pendingAttachment;
+  imageEdit.shapes = [];
+  imageEdit.drag = null;
+  const canvas = imageEditCanvas();
+  const naturalWidth = image.naturalWidth || 1;
+  const naturalHeight = image.naturalHeight || 1;
+  // A very large photo is scaled once on open, so drawing stays responsive and
+  // the edited copy still fits the attachment size limit.
+  const scale = Math.min(
+    1,
+    IMAGE_EDIT_MAX_SIDE / Math.max(naturalWidth, naturalHeight),
+  );
+  canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+  setImageEditTool("circle");
+  imageEditRedraw();
+  $("image-edit-modal").classList.add("open");
+  imageEdit.open = true;
+  $("image-edit-apply").focus();
+}
+function imageEditEncode(canvas, asPng) {
+  try {
+    return asPng
+      ? canvas.toDataURL("image/png")
+      : canvas.toDataURL("image/jpeg", 0.92);
+  } catch (error) {
+    return "";
+  }
+}
+function imageEditBytes(dataUrl) {
+  const encoded = dataUrl.split(",")[1] || "";
+  if (!encoded) return null;
+  return { encoded, size: Math.round((encoded.length * 3) / 4) };
+}
+async function applyImageEdit() {
+  const attachment = imageEdit.attachment;
+  if (!attachment || !imageEdit.image || attachment !== pendingAttachment) {
+    closeImageEditor();
+    return;
+  }
+  const canvas = imageEditCanvas();
+  const preferPng = /png/i.test(attachment.mime_type || "");
+  let dataUrl = imageEditEncode(canvas, preferPng);
+  let bytes = imageEditBytes(dataUrl);
+  // A PNG screenshot can grow past the attachment limit; the JPEG copy is
+  // smaller and still readable.
+  if (preferPng && (!bytes || bytes.size > ATTACHMENT_MAX_BYTES)) {
+    dataUrl = imageEditEncode(canvas, false);
+    bytes = imageEditBytes(dataUrl);
+  }
+  if (!bytes || bytes.size > ATTACHMENT_MAX_BYTES) {
+    showNotice(t("attachment.tooLarge", { size: ATTACHMENT_MAX_MB }), true);
+    return;
+  }
+  attachment.data = bytes.encoded;
+  attachment.size = bytes.size;
+  attachment.mime_type = dataUrl.startsWith("data:image/png")
+    ? "image/png"
+    : "image/jpeg";
+  const thumbnail = await imageThumbnail(dataUrl);
+  if (thumbnail) attachment.thumbnail = thumbnail;
+  closeImageEditor();
+  updateAttachmentChip();
+}
+$("attachment-thumb").addEventListener("click", () => void openImageEditor());
+$("attachment-thumb").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  void openImageEditor();
+});
+imageEditCanvas().addEventListener("pointerdown", (event) => {
+  if (!imageEdit.open || !imageEdit.image) return;
+  event.preventDefault();
+  const point = imageEditPoint(event);
+  imageEdit.drag = {
+    tool: imageEdit.tool,
+    x0: point.x,
+    y0: point.y,
+    x1: point.x,
+    y1: point.y,
+  };
+  imageEditCanvas().setPointerCapture?.(event.pointerId);
+  imageEditRedraw();
+});
+imageEditCanvas().addEventListener("pointermove", (event) => {
+  if (!imageEdit.drag) return;
+  const point = imageEditPoint(event);
+  imageEdit.drag.x1 = point.x;
+  imageEdit.drag.y1 = point.y;
+  imageEditRedraw();
+});
+function finishImageEditStroke(event) {
+  if (!imageEdit.drag) return;
+  const shape = imageEdit.drag;
+  imageEdit.drag = null;
+  if (
+    imageEditCanvas().hasPointerCapture?.(event.pointerId)
+  ) {
+    imageEditCanvas().releasePointerCapture(event.pointerId);
+  }
+  // A tap that never moved is not a mark.
+  if (Math.abs(shape.x1 - shape.x0) < 4 || Math.abs(shape.y1 - shape.y0) < 4) {
+    imageEditRedraw();
+    return;
+  }
+  imageEdit.shapes.push(shape);
+  imageEditRedraw();
+}
+imageEditCanvas().addEventListener("pointerup", finishImageEditStroke);
+imageEditCanvas().addEventListener("pointercancel", finishImageEditStroke);
+document.querySelectorAll("[data-image-tool]").forEach((button) => {
+  button.addEventListener("click", () =>
+    setImageEditTool(button.dataset.imageTool),
+  );
+});
+$("image-edit-undo").addEventListener("click", () => {
+  imageEdit.shapes.pop();
+  imageEditRedraw();
+});
+$("image-edit-clear").addEventListener("click", () => {
+  imageEdit.shapes = [];
+  imageEditRedraw();
+});
+$("image-edit-apply").addEventListener("click", () => void applyImageEdit());
+$("image-edit-cancel").addEventListener("click", closeImageEditor);
+$("image-edit-close").addEventListener("click", closeImageEditor);
+$("image-edit-modal").addEventListener("click", (event) => {
+  if (event.target === $("image-edit-modal")) closeImageEditor();
+});
+// Escape closes the editor before any page-level shortcut sees the key.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key !== "Escape" || !imageEdit.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeImageEditor();
+  },
+  true,
+);
 function imageThumbnail(dataUrl, maxSide = 320) {
   // A small JPEG keeps the chat light and fits in the conversation history,
   // unlike the full base64 image which is never written to disk.

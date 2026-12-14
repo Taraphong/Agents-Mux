@@ -302,6 +302,11 @@
                     id="attachment-thumb"
                     class="attachment-thumb"
                     alt=""
+                    role="button"
+                    tabindex="0"
+                    title="แก้ไขรูปภาพ"
+                    data-i18n-title="imageEdit.open"
+                    data-i18n-aria-label="imageEdit.open"
                     hidden
                   />
                   <span
@@ -2826,6 +2831,97 @@
           </div>
           <pre id="gemini-agent-result" class="gemini-result" hidden></pre>
         </section>
+      </div>
+    </div>
+    <div class="modal-backdrop" id="image-edit-modal">
+      <div
+        class="modal image-edit-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="image-edit-title"
+      >
+        <div class="card-head">
+          <h3 id="image-edit-title" data-i18n="imageEdit.title">
+            แก้ไขรูปภาพ
+          </h3>
+          <button
+            class="secondary"
+            id="image-edit-close"
+            type="button"
+            data-i18n="common.close"
+          >
+            ปิด
+          </button>
+        </div>
+        <div
+          class="image-edit-tools"
+          role="group"
+          aria-label="เครื่องมือแก้ไขรูป"
+          data-i18n-aria-label="imageEdit.toolsGroup"
+        >
+          <button
+            class="image-edit-tool"
+            type="button"
+            data-image-tool="circle"
+            aria-pressed="true"
+          >
+            <span class="image-edit-swatch is-circle" aria-hidden="true"></span>
+            <span data-i18n="imageEdit.circle">วงกลม</span>
+          </button>
+          <button
+            class="image-edit-tool"
+            type="button"
+            data-image-tool="highlight"
+            aria-pressed="false"
+          >
+            <span
+              class="image-edit-swatch is-highlight"
+              aria-hidden="true"
+            ></span>
+            <span data-i18n="imageEdit.highlight">ไฮไลข้อความ</span>
+          </button>
+          <span class="image-edit-tools-gap"></span>
+          <button
+            class="secondary"
+            id="image-edit-undo"
+            type="button"
+            data-i18n="imageEdit.undo"
+            disabled
+          >
+            ย้อนกลับ
+          </button>
+          <button
+            class="secondary"
+            id="image-edit-clear"
+            type="button"
+            data-i18n="imageEdit.clearMarks"
+            disabled
+          >
+            ล้างเครื่องหมาย
+          </button>
+        </div>
+        <p class="hint" data-i18n="imageEdit.hint">
+          ลากบนรูปเพื่อวาดวงกลมหรือไฮไลข้อความ แล้วกดใช้รูปที่แก้ไข
+        </p>
+        <div class="image-edit-stage">
+          <canvas id="image-edit-canvas"></canvas>
+        </div>
+        <div class="modal-actions">
+          <button
+            class="modal-cancel"
+            id="image-edit-cancel"
+            type="button"
+            data-i18n="common.cancel"
+          >
+            ยกเลิก</button
+          ><button
+            id="image-edit-apply"
+            type="button"
+            data-i18n="imageEdit.apply"
+          >
+            ใช้รูปที่แก้ไข
+          </button>
+        </div>
       </div>
     </div>
     <div class="modal-backdrop" id="message-modal">

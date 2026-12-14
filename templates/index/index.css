@@ -108,6 +108,78 @@ aside {
   background: #b4233d;
   color: white;
 }
+/* Image editor: the picture is the point, so the dialog is wider than a form
+   and the canvas scales down to fit a phone screen. */
+.image-edit-modal {
+  width: min(760px, 100%);
+}
+.image-edit-modal h3 {
+  margin: 0;
+}
+.image-edit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 10px;
+}
+.image-edit-tools-gap {
+  flex: 1 1 auto;
+}
+.image-edit-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid #3b4b70;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.image-edit-tool[aria-pressed="true"] {
+  border-color: transparent;
+  background: rgba(129, 140, 248, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.7);
+}
+.image-edit-swatch {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+}
+.image-edit-swatch.is-circle {
+  border: 2px solid #f43f5e;
+}
+.image-edit-swatch.is-highlight {
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.55);
+}
+.image-edit-modal .hint {
+  margin: 0 0 10px;
+}
+.image-edit-stage {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border: 1px solid #24304a;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.65);
+}
+#image-edit-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: min(58vh, 520px);
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.image-edit-modal .modal-actions {
+  margin-top: 14px;
+}
 nav button {
   display: block;
   width: 100%;

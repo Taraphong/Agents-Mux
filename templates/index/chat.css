@@ -1225,6 +1225,12 @@ body.light-theme .user .message-action {
   border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.14));
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   object-fit: cover;
+  /* The thumbnail opens the image editor, so it reads as a button. */
+  cursor: zoom-in;
+}
+.attachment-chip.is-image .attachment-thumb:focus-visible {
+  outline: 2px solid var(--indigo, #818cf8);
+  outline-offset: 2px;
 }
 .attachment-chip.is-image .attachment-kind,
 .attachment-chip.is-image .attachment-name {

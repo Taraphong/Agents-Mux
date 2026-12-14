@@ -693,6 +693,16 @@ export const I18N = {
     "attachment.providerUnsupported":
       "ไฟล์ {name} ({mime}) ส่งให้ผู้ให้บริการนี้ไม่ได้ — ไฟล์เสียงและวิดีโอใช้ได้กับ Gemini ส่วน PDF ใช้ได้กับ Gemini หรือ Anthropic",
     "attachment.clear": "ยกเลิกไฟล์แนบ",
+    "imageEdit.open": "แก้ไขรูปภาพ",
+    "imageEdit.title": "แก้ไขรูปภาพ",
+    "imageEdit.toolsGroup": "เครื่องมือแก้ไขรูป",
+    "imageEdit.circle": "วงกลม",
+    "imageEdit.highlight": "ไฮไลข้อความ",
+    "imageEdit.undo": "ย้อนกลับ",
+    "imageEdit.clearMarks": "ล้างเครื่องหมาย",
+    "imageEdit.hint":
+      "ลากบนรูปเพื่อวาดวงกลมหรือไฮไลข้อความ แล้วกดใช้รูปที่แก้ไข",
+    "imageEdit.apply": "ใช้รูปที่แก้ไข",
     "attachment.kindImage": "รูปภาพ",
     "attachment.kindAudio": "เสียง",
     "attachment.kindVideo": "วิดีโอ",
@@ -1646,6 +1656,16 @@ export const I18N = {
     "attachment.providerUnsupported":
       "{name} ({mime}) cannot be sent to this provider — audio and video files work with Gemini, and PDF files work with Gemini or Anthropic",
     "attachment.clear": "Remove attachment",
+    "imageEdit.open": "Edit image",
+    "imageEdit.title": "Edit image",
+    "imageEdit.toolsGroup": "Image tools",
+    "imageEdit.circle": "Circle",
+    "imageEdit.highlight": "Highlight text",
+    "imageEdit.undo": "Undo",
+    "imageEdit.clearMarks": "Clear marks",
+    "imageEdit.hint":
+      "Drag on the picture to draw a circle or highlight text, then apply the edit.",
+    "imageEdit.apply": "Apply edit",
     "attachment.kindImage": "Image",
     "attachment.kindAudio": "Audio",
     "attachment.kindVideo": "Video",
