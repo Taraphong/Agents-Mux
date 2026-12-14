@@ -2820,15 +2820,18 @@ function attachmentNotice(key, params = null) {
 // flattened result is the one file the model receives.
 const imageEdit = {
   open: false,
-  tool: "circle",
+  tool: "pen",
+  color: "#f43f5e",
+  width: 4,
   shapes: [],
-  drag: null,
+  // Shapes removed by undo wait here, so redo can put them back in order.
+  undone: [],
+  draft: null,
   image: null,
   attachment: null,
 };
 const IMAGE_EDIT_MAX_SIDE = 1600;
-const IMAGE_EDIT_CIRCLE = "#f43f5e";
-const IMAGE_EDIT_HIGHLIGHT = "rgba(250, 204, 21, 0.38)";
+const IMAGE_EDIT_TOOLS = ["pen", "circle", "rect", "arrow", "highlight", "text"];
 function imageEditCanvas() {
   return $("image-edit-canvas");
 }
@@ -2837,25 +2840,31 @@ function imageEditSourceUrl(attachment) {
   const mime = attachment.mime_type || "image/png";
   return `data:${mime};base64,${attachment.data}`;
 }
+// Strokes and text keep their visual weight on a small picture and on a large
+// one, because the canvas holds the picture's own pixels.
+function imageEditScale(context) {
+  const longest = Math.max(context.canvas.width, context.canvas.height);
+  return Math.min(3, Math.max(0.6, longest / 700));
+}
 function imageEditPaint(context, shape) {
   const x = Math.min(shape.x0, shape.x1);
   const y = Math.min(shape.y0, shape.y1);
   const width = Math.abs(shape.x1 - shape.x0);
   const height = Math.abs(shape.y1 - shape.y0);
+  const scale = imageEditScale(context);
+  const lineWidth = Math.max(2, shape.width * scale);
   context.save();
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.strokeStyle = shape.color;
+  context.fillStyle = shape.color;
+  context.lineWidth = lineWidth;
   if (shape.tool === "highlight") {
-    // A see-through yellow band keeps the text under it readable, the same way
-    // a marker works on paper.
-    context.fillStyle = IMAGE_EDIT_HIGHLIGHT;
+    // A see-through band keeps the text under it readable, the same way a
+    // marker works on paper.
+    context.fillStyle = imageEditHexToRgba(shape.color, 0.34);
     context.fillRect(x, y, width, height);
-  } else {
-    // The ring keeps a visible width on a small picture and on a large one.
-    const lineWidth = Math.max(
-      3,
-      Math.round(Math.min(context.canvas.width, context.canvas.height) * 0.008),
-    );
-    context.strokeStyle = IMAGE_EDIT_CIRCLE;
-    context.lineWidth = lineWidth;
+  } else if (shape.tool === "circle") {
     context.beginPath();
     context.ellipse(
       x + width / 2,
@@ -2867,8 +2876,57 @@ function imageEditPaint(context, shape) {
       Math.PI * 2,
     );
     context.stroke();
+  } else if (shape.tool === "rect") {
+    context.strokeRect(x, y, width, height);
+  } else if (shape.tool === "arrow") {
+    imageEditArrow(context, shape, lineWidth);
+  } else if (shape.tool === "pen") {
+    const points = shape.points || [];
+    if (points.length < 2) {
+      context.beginPath();
+      context.arc(points[0]?.x || x, points[0]?.y || y, lineWidth / 2, 0, Math.PI * 2);
+      context.fill();
+    } else {
+      context.beginPath();
+      points.forEach((point, index) => {
+        if (index) context.lineTo(point.x, point.y);
+        else context.moveTo(point.x, point.y);
+      });
+      context.stroke();
+    }
+  } else if (shape.tool === "text") {
+    context.font = `600 ${Math.round(16 * scale + shape.width * 4)}px system-ui, sans-serif`;
+    context.textBaseline = "top";
+    context.fillText(shape.text, shape.x0, shape.y0);
   }
   context.restore();
+}
+function imageEditHexToRgba(hex, alpha) {
+  const value = hex.replace("#", "");
+  const red = parseInt(value.slice(0, 2), 16) || 0;
+  const green = parseInt(value.slice(2, 4), 16) || 0;
+  const blue = parseInt(value.slice(4, 6), 16) || 0;
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+function imageEditArrow(context, shape, lineWidth) {
+  const angle = Math.atan2(shape.y1 - shape.y0, shape.x1 - shape.x0);
+  const head = Math.max(10, lineWidth * 3.4);
+  context.beginPath();
+  context.moveTo(shape.x0, shape.y0);
+  context.lineTo(shape.x1, shape.y1);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(shape.x1, shape.y1);
+  context.lineTo(
+    shape.x1 - head * Math.cos(angle - Math.PI / 7),
+    shape.y1 - head * Math.sin(angle - Math.PI / 7),
+  );
+  context.lineTo(
+    shape.x1 - head * Math.cos(angle + Math.PI / 7),
+    shape.y1 - head * Math.sin(angle + Math.PI / 7),
+  );
+  context.closePath();
+  context.fill();
 }
 function imageEditRedraw() {
   const canvas = imageEditCanvas();
@@ -2879,8 +2937,9 @@ function imageEditRedraw() {
     context.drawImage(imageEdit.image, 0, 0, canvas.width, canvas.height);
   }
   for (const shape of imageEdit.shapes) imageEditPaint(context, shape);
-  if (imageEdit.drag) imageEditPaint(context, imageEdit.drag);
+  if (imageEdit.draft) imageEditPaint(context, imageEdit.draft);
   $("image-edit-undo").disabled = !imageEdit.shapes.length;
+  $("image-edit-redo").disabled = !imageEdit.undone.length;
   $("image-edit-clear").disabled = !imageEdit.shapes.length;
 }
 function imageEditPoint(event) {
@@ -2896,17 +2955,37 @@ function imageEditPoint(event) {
   };
 }
 function setImageEditTool(tool) {
-  imageEdit.tool = tool === "highlight" ? "highlight" : "circle";
+  imageEdit.tool = IMAGE_EDIT_TOOLS.includes(tool) ? tool : "pen";
   document.querySelectorAll("[data-image-tool]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
       String(button.dataset.imageTool === imageEdit.tool),
     );
   });
+  $("image-edit-text-row").hidden = imageEdit.tool !== "text";
+  if (imageEdit.tool === "text") $("image-edit-text").focus();
+}
+function setImageEditColor(color) {
+  imageEdit.color = color;
+  document.querySelectorAll("[data-image-color]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.imageColor === imageEdit.color),
+    );
+  });
+}
+function setImageEditWidth(width) {
+  imageEdit.width = width;
+  document.querySelectorAll("[data-image-width]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(Number(button.dataset.imageWidth) === imageEdit.width),
+    );
+  });
 }
 function closeImageEditor() {
   imageEdit.open = false;
-  imageEdit.drag = null;
+  imageEdit.draft = null;
   imageEdit.image = null;
   imageEdit.attachment = null;
   $("image-edit-modal").classList.remove("open");
@@ -2925,7 +3004,8 @@ async function openImageEditor() {
   imageEdit.image = image;
   imageEdit.attachment = pendingAttachment;
   imageEdit.shapes = [];
-  imageEdit.drag = null;
+  imageEdit.undone = [];
+  imageEdit.draft = null;
   const canvas = imageEditCanvas();
   const naturalWidth = image.naturalWidth || 1;
   const naturalHeight = image.naturalHeight || 1;
@@ -2937,7 +3017,9 @@ async function openImageEditor() {
   );
   canvas.width = Math.max(1, Math.round(naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(naturalHeight * scale));
-  setImageEditTool("circle");
+  $("image-edit-size").textContent = `${canvas.width} × ${canvas.height} px`;
+  $("image-edit-text").value = "";
+  setImageEditTool(imageEdit.tool);
   imageEditRedraw();
   $("image-edit-modal").classList.add("open");
   imageEdit.open = true;
@@ -2993,42 +3075,67 @@ $("attachment-thumb").addEventListener("keydown", (event) => {
   event.preventDefault();
   void openImageEditor();
 });
+function imageEditAddText(x, y) {
+  const input = $("image-edit-text");
+  const text = input.value.trim();
+  // With an empty box a click on the picture only asks for the words.
+  if (!text) {
+    input.focus();
+    return;
+  }
+  imageEdit.shapes.push({
+    tool: "text",
+    color: imageEdit.color,
+    width: imageEdit.width,
+    x0: x,
+    y0: y,
+    text,
+  });
+  imageEdit.undone = [];
+  imageEditRedraw();
+}
 imageEditCanvas().addEventListener("pointerdown", (event) => {
   if (!imageEdit.open || !imageEdit.image) return;
   event.preventDefault();
   const point = imageEditPoint(event);
-  imageEdit.drag = {
+  if (imageEdit.tool === "text") {
+    imageEditAddText(point.x, point.y);
+    return;
+  }
+  imageEdit.draft = {
     tool: imageEdit.tool,
+    color: imageEdit.color,
+    width: imageEdit.width,
     x0: point.x,
     y0: point.y,
     x1: point.x,
     y1: point.y,
+    points: [point],
   };
   imageEditCanvas().setPointerCapture?.(event.pointerId);
   imageEditRedraw();
 });
 imageEditCanvas().addEventListener("pointermove", (event) => {
-  if (!imageEdit.drag) return;
+  if (!imageEdit.draft) return;
   const point = imageEditPoint(event);
-  imageEdit.drag.x1 = point.x;
-  imageEdit.drag.y1 = point.y;
+  imageEdit.draft.x1 = point.x;
+  imageEdit.draft.y1 = point.y;
+  imageEdit.draft.points.push(point);
   imageEditRedraw();
 });
 function finishImageEditStroke(event) {
-  if (!imageEdit.drag) return;
-  const shape = imageEdit.drag;
-  imageEdit.drag = null;
-  if (
-    imageEditCanvas().hasPointerCapture?.(event.pointerId)
-  ) {
+  const shape = imageEdit.draft;
+  if (!shape) return;
+  imageEdit.draft = null;
+  if (imageEditCanvas().hasPointerCapture?.(event.pointerId)) {
     imageEditCanvas().releasePointerCapture(event.pointerId);
   }
-  // A tap that never moved is not a mark.
-  if (Math.abs(shape.x1 - shape.x0) < 4 || Math.abs(shape.y1 - shape.y0) < 4) {
-    imageEditRedraw();
-    return;
-  }
-  imageEdit.shapes.push(shape);
+  // A tap that never moved is not a mark; a pen stroke needs a few points.
+  const moved =
+    Math.abs(shape.x1 - shape.x0) >= 4 || Math.abs(shape.y1 - shape.y0) >= 4;
+  const drew = shape.tool === "pen" ? shape.points.length > 2 : moved;
+  if (drew) imageEdit.shapes.push(shape);
+  imageEdit.undone = [];
   imageEditRedraw();
 }
 imageEditCanvas().addEventListener("pointerup", finishImageEditStroke);
@@ -3038,17 +3145,41 @@ document.querySelectorAll("[data-image-tool]").forEach((button) => {
     setImageEditTool(button.dataset.imageTool),
   );
 });
+document.querySelectorAll("[data-image-color]").forEach((button) => {
+  button.addEventListener("click", () =>
+    setImageEditColor(button.dataset.imageColor),
+  );
+});
+document.querySelectorAll("[data-image-width]").forEach((button) => {
+  button.addEventListener("click", () =>
+    setImageEditWidth(Number(button.dataset.imageWidth)),
+  );
+});
+$("image-edit-text").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const canvas = imageEditCanvas();
+  imageEditAddText(Math.round(canvas.width * 0.1), Math.round(canvas.height * 0.45));
+});
 $("image-edit-undo").addEventListener("click", () => {
-  imageEdit.shapes.pop();
+  const shape = imageEdit.shapes.pop();
+  if (!shape) return;
+  imageEdit.undone.push(shape);
+  imageEditRedraw();
+});
+$("image-edit-redo").addEventListener("click", () => {
+  const shape = imageEdit.undone.pop();
+  if (!shape) return;
+  imageEdit.shapes.push(shape);
   imageEditRedraw();
 });
 $("image-edit-clear").addEventListener("click", () => {
   imageEdit.shapes = [];
+  imageEdit.undone = [];
   imageEditRedraw();
 });
 $("image-edit-apply").addEventListener("click", () => void applyImageEdit());
 $("image-edit-cancel").addEventListener("click", closeImageEditor);
-$("image-edit-close").addEventListener("click", closeImageEditor);
 $("image-edit-modal").addEventListener("click", (event) => {
   if (event.target === $("image-edit-modal")) closeImageEditor();
 });

@@ -109,54 +109,152 @@ aside {
   color: white;
 }
 /* Image editor: the picture is the point, so the dialog is wider than a form
-   and the canvas scales down to fit a phone screen. */
+   and the canvas scales down to fit a phone screen. Every control here is an
+   icon with no surface of its own: hover changes the icon colour only, and the
+   chosen tool keeps the accent colour with a heavier stroke. */
 .image-edit-modal {
-  width: min(760px, 100%);
+  width: min(780px, 100%);
+  --ie-ink: #a1a1aa;
+  --ie-ink-hover: #ffffff;
+  --ie-ink-on: #a5b4fc;
+  --ie-apply: #34d399;
+  --ie-apply-hover: #6ee7b7;
+}
+body.light-theme .image-edit-modal {
+  --ie-ink: #525a68;
+  --ie-ink-hover: #0b1020;
+  --ie-ink-on: #4338ca;
+  --ie-apply: #15803d;
+  --ie-apply-hover: #14532d;
 }
 .image-edit-modal h3 {
   margin: 0;
+}
+.image-edit-size {
+  color: var(--muted, #94a3b8);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 .image-edit-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 14px 0 10px;
+  gap: 1px;
+  margin: 12px 0 6px;
 }
-.image-edit-tools-gap {
-  flex: 1 1 auto;
+.image-edit-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 5px;
+  background: var(--line-soft, rgba(148, 163, 184, 0.3));
 }
-.image-edit-tool {
+.image-edit-colors,
+.image-edit-widths {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid #3b4b70;
-  border-radius: 999px;
+  gap: 1px;
+}
+.image-edit-modal .image-edit-icon,
+.image-edit-modal .image-edit-swatch {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
   background: transparent;
-  color: inherit;
+  color: var(--ie-ink);
   font: inherit;
-  font-size: 0.85rem;
   cursor: pointer;
+  box-shadow: none;
+  transition: color 0.15s ease;
 }
-.image-edit-tool[aria-pressed="true"] {
-  border-color: transparent;
-  background: rgba(129, 140, 248, 0.24);
-  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.7);
+.image-edit-modal .image-edit-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.image-edit-swatch {
-  flex: 0 0 auto;
+.image-edit-modal .image-edit-icon:hover:not(:disabled),
+.image-edit-modal .image-edit-swatch:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ie-ink-hover);
+  box-shadow: none;
+  transform: none;
+}
+.image-edit-modal .image-edit-icon:active:not(:disabled),
+.image-edit-modal .image-edit-swatch:active:not(:disabled) {
+  transform: none;
+}
+.image-edit-modal .image-edit-icon:focus-visible,
+.image-edit-modal .image-edit-swatch:focus-visible {
+  outline: 2px solid var(--ie-ink-on);
+  outline-offset: 1px;
+}
+.image-edit-modal .image-edit-icon:disabled {
+  color: var(--ie-ink);
+  opacity: 0.32;
+  cursor: default;
+}
+.image-edit-modal .image-edit-icon[aria-pressed="true"] {
+  color: var(--ie-ink-on);
+  background: transparent;
+}
+.image-edit-modal .image-edit-icon[aria-pressed="true"] svg {
+  stroke-width: 2.4;
+}
+/* The colour dot uses a border and an outline, not a shadow: the theme strips
+   every box-shadow, and a white dot still needs an edge on the light dialog. */
+.image-edit-swatch::before {
+  content: "";
+  box-sizing: border-box;
   width: 14px;
   height: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 999px;
+  background: var(--swatch, #f43f5e);
 }
-.image-edit-swatch.is-circle {
-  border: 2px solid #f43f5e;
+.image-edit-swatch[aria-pressed="true"] {
+  color: var(--ie-ink-on);
 }
-.image-edit-swatch.is-highlight {
-  border-radius: 4px;
-  background: rgba(250, 204, 21, 0.55);
+.image-edit-swatch[aria-pressed="true"]::before {
+  border-color: transparent;
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+body.light-theme .image-edit-swatch::before {
+  border-color: rgba(15, 23, 42, 0.35);
+}
+body.light-theme .image-edit-swatch[aria-pressed="true"]::before {
+  border-color: transparent;
+}
+.image-edit-text-row {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.image-edit-text-row[hidden] {
+  display: none;
+}
+.image-edit-text-row input {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.3));
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.55);
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+}
+body.light-theme .image-edit-text-row input {
+  background: #ffffff;
+  color: #0b1020;
 }
 .image-edit-modal .hint {
   margin: 0 0 10px;
@@ -165,20 +263,32 @@ aside {
   display: grid;
   place-items: center;
   padding: 8px;
-  border: 1px solid #24304a;
+  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.22));
   border-radius: 12px;
-  background: rgba(2, 6, 23, 0.65);
+  background: rgba(2, 6, 23, 0.55);
+}
+body.light-theme .image-edit-stage {
+  background: #eef2f7;
 }
 #image-edit-canvas {
   display: block;
   max-width: 100%;
-  max-height: min(58vh, 520px);
+  max-height: min(60vh, 540px);
   border-radius: 8px;
   cursor: crosshair;
   touch-action: none;
 }
-.image-edit-modal .modal-actions {
-  margin-top: 14px;
+.image-edit-actions {
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+#image-edit-apply {
+  color: var(--ie-apply);
+}
+.image-edit-modal #image-edit-apply:hover:not(:disabled) {
+  color: var(--ie-apply-hover);
+  background: transparent;
 }
 nav button {
   display: block;

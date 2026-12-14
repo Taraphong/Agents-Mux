@@ -2844,82 +2844,307 @@
           <h3 id="image-edit-title" data-i18n="imageEdit.title">
             แก้ไขรูปภาพ
           </h3>
-          <button
-            class="secondary"
-            id="image-edit-close"
-            type="button"
-            data-i18n="common.close"
-          >
-            ปิด
-          </button>
+          <span class="image-edit-size" id="image-edit-size"></span>
         </div>
         <div
           class="image-edit-tools"
-          role="group"
+          role="toolbar"
           aria-label="เครื่องมือแก้ไขรูป"
           data-i18n-aria-label="imageEdit.toolsGroup"
         >
           <button
-            class="image-edit-tool"
+            class="image-edit-icon"
             type="button"
-            data-image-tool="circle"
+            data-image-tool="pen"
             aria-pressed="true"
+            title="ปากกา"
+            data-i18n-title="imageEdit.pen"
+            aria-label="ปากกา"
+            data-i18n-aria-label="imageEdit.pen"
           >
-            <span class="image-edit-swatch is-circle" aria-hidden="true"></span>
-            <span data-i18n="imageEdit.circle">วงกลม</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20h4L20 8l-4-4L4 16v4z" />
+              <path d="M14 6l4 4" />
+            </svg>
           </button>
           <button
-            class="image-edit-tool"
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="circle"
+            aria-pressed="false"
+            title="วงกลม"
+            data-i18n-title="imageEdit.circle"
+            aria-label="วงกลม"
+            data-i18n-aria-label="imageEdit.circle"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="rect"
+            aria-pressed="false"
+            title="สี่เหลี่ยม"
+            data-i18n-title="imageEdit.rect"
+            aria-label="สี่เหลี่ยม"
+            data-i18n-aria-label="imageEdit.rect"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="6" width="16" height="12" rx="2" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="arrow"
+            aria-pressed="false"
+            title="ลูกศร"
+            data-i18n-title="imageEdit.arrow"
+            aria-label="ลูกศร"
+            data-i18n-aria-label="imageEdit.arrow"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 19L19 5" />
+              <path d="M10 5h9v9" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
             type="button"
             data-image-tool="highlight"
             aria-pressed="false"
+            title="ไฮไลข้อความ"
+            data-i18n-title="imageEdit.highlight"
+            aria-label="ไฮไลข้อความ"
+            data-i18n-aria-label="imageEdit.highlight"
           >
-            <span
-              class="image-edit-swatch is-highlight"
-              aria-hidden="true"
-            ></span>
-            <span data-i18n="imageEdit.highlight">ไฮไลข้อความ</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20h16" />
+              <path d="M8 16l-4-4 8-8 4 4-8 8z" />
+            </svg>
           </button>
-          <span class="image-edit-tools-gap"></span>
           <button
-            class="secondary"
+            class="image-edit-icon"
+            type="button"
+            data-image-tool="text"
+            aria-pressed="false"
+            title="ข้อความ"
+            data-i18n-title="imageEdit.text"
+            aria-label="ข้อความ"
+            data-i18n-aria-label="imageEdit.text"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 6h14" />
+              <path d="M12 6v13" />
+            </svg>
+          </button>
+          <span class="image-edit-sep" aria-hidden="true"></span>
+          <span
+            class="image-edit-colors"
+            role="group"
+            aria-label="สี"
+            data-i18n-aria-label="imageEdit.colorGroup"
+          >
+            <button
+              class="image-edit-swatch"
+              type="button"
+              data-image-color="#f43f5e"
+              style="--swatch: #f43f5e"
+              aria-pressed="true"
+              title="แดง"
+              data-i18n-title="imageEdit.colorRed"
+              aria-label="แดง"
+              data-i18n-aria-label="imageEdit.colorRed"
+            ></button>
+            <button
+              class="image-edit-swatch"
+              type="button"
+              data-image-color="#f59e0b"
+              style="--swatch: #f59e0b"
+              aria-pressed="false"
+              title="เหลือง"
+              data-i18n-title="imageEdit.colorAmber"
+              aria-label="เหลือง"
+              data-i18n-aria-label="imageEdit.colorAmber"
+            ></button>
+            <button
+              class="image-edit-swatch"
+              type="button"
+              data-image-color="#22c55e"
+              style="--swatch: #22c55e"
+              aria-pressed="false"
+              title="เขียว"
+              data-i18n-title="imageEdit.colorGreen"
+              aria-label="เขียว"
+              data-i18n-aria-label="imageEdit.colorGreen"
+            ></button>
+            <button
+              class="image-edit-swatch"
+              type="button"
+              data-image-color="#38bdf8"
+              style="--swatch: #38bdf8"
+              aria-pressed="false"
+              title="ฟ้า"
+              data-i18n-title="imageEdit.colorSky"
+              aria-label="ฟ้า"
+              data-i18n-aria-label="imageEdit.colorSky"
+            ></button>
+            <button
+              class="image-edit-swatch"
+              type="button"
+              data-image-color="#f8fafc"
+              style="--swatch: #f8fafc"
+              aria-pressed="false"
+              title="ขาว"
+              data-i18n-title="imageEdit.colorWhite"
+              aria-label="ขาว"
+              data-i18n-aria-label="imageEdit.colorWhite"
+            ></button>
+          </span>
+          <span class="image-edit-sep" aria-hidden="true"></span>
+          <span
+            class="image-edit-widths"
+            role="group"
+            aria-label="ความหนาเส้น"
+            data-i18n-aria-label="imageEdit.widthGroup"
+          >
+            <button
+              class="image-edit-icon"
+              type="button"
+              data-image-width="2"
+              aria-pressed="false"
+              title="เส้นบาง"
+              data-i18n-title="imageEdit.widthThin"
+              aria-label="เส้นบาง"
+              data-i18n-aria-label="imageEdit.widthThin"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12h16" style="stroke-width: 1.4" />
+              </svg>
+            </button>
+            <button
+              class="image-edit-icon"
+              type="button"
+              data-image-width="4"
+              aria-pressed="true"
+              title="เส้นกลาง"
+              data-i18n-title="imageEdit.widthMedium"
+              aria-label="เส้นกลาง"
+              data-i18n-aria-label="imageEdit.widthMedium"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12h16" style="stroke-width: 3" />
+              </svg>
+            </button>
+            <button
+              class="image-edit-icon"
+              type="button"
+              data-image-width="7"
+              aria-pressed="false"
+              title="เส้นหนา"
+              data-i18n-title="imageEdit.widthThick"
+              aria-label="เส้นหนา"
+              data-i18n-aria-label="imageEdit.widthThick"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12h16" style="stroke-width: 5" />
+              </svg>
+            </button>
+          </span>
+          <span class="image-edit-sep" aria-hidden="true"></span>
+          <button
+            class="image-edit-icon"
             id="image-edit-undo"
             type="button"
-            data-i18n="imageEdit.undo"
             disabled
+            title="ย้อนกลับ"
+            data-i18n-title="imageEdit.undo"
+            aria-label="ย้อนกลับ"
+            data-i18n-aria-label="imageEdit.undo"
           >
-            ย้อนกลับ
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 14L4 9l5-5" />
+              <path d="M4 9h9a6 6 0 0 1 0 12h-3" />
+            </svg>
           </button>
           <button
-            class="secondary"
+            class="image-edit-icon"
+            id="image-edit-redo"
+            type="button"
+            disabled
+            title="ทำซ้ำ"
+            data-i18n-title="imageEdit.redo"
+            aria-label="ทำซ้ำ"
+            data-i18n-aria-label="imageEdit.redo"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 14l5-5-5-5" />
+              <path d="M20 9h-9a6 6 0 0 0 0 12h3" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
             id="image-edit-clear"
             type="button"
-            data-i18n="imageEdit.clearMarks"
             disabled
+            title="ล้างเครื่องหมาย"
+            data-i18n-title="imageEdit.clearMarks"
+            aria-label="ล้างเครื่องหมาย"
+            data-i18n-aria-label="imageEdit.clearMarks"
           >
-            ล้างเครื่องหมาย
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16" />
+              <path d="M9 7V4h6v3" />
+              <path d="M6 7l1 13h10l1-13" />
+            </svg>
           </button>
         </div>
+        <div class="image-edit-text-row" id="image-edit-text-row" hidden>
+          <input
+            id="image-edit-text"
+            type="text"
+            maxlength="80"
+            placeholder="พิมพ์ข้อความแล้วคลิกบนรูป"
+            data-i18n-placeholder="imageEdit.textPlaceholder"
+            aria-label="ข้อความ"
+            data-i18n-aria-label="imageEdit.text"
+          />
+        </div>
         <p class="hint" data-i18n="imageEdit.hint">
-          ลากบนรูปเพื่อวาดวงกลมหรือไฮไลข้อความ แล้วกดใช้รูปที่แก้ไข
+          เลือกเครื่องมือ ลากหรือคลิกบนรูป แล้วกดถูกเพื่อใช้รูปที่แก้ไข
         </p>
         <div class="image-edit-stage">
           <canvas id="image-edit-canvas"></canvas>
         </div>
-        <div class="modal-actions">
+        <div class="modal-actions image-edit-actions">
           <button
-            class="modal-cancel"
+            class="image-edit-icon"
             id="image-edit-cancel"
             type="button"
-            data-i18n="common.cancel"
+            title="ยกเลิก"
+            data-i18n-title="imageEdit.cancel"
+            aria-label="ยกเลิก"
+            data-i18n-aria-label="imageEdit.cancel"
           >
-            ยกเลิก</button
-          ><button
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" />
+              <path d="M18 6L6 18" />
+            </svg>
+          </button>
+          <button
+            class="image-edit-icon"
             id="image-edit-apply"
             type="button"
-            data-i18n="imageEdit.apply"
+            title="ใช้รูปที่แก้ไข"
+            data-i18n-title="imageEdit.apply"
+            aria-label="ใช้รูปที่แก้ไข"
+            data-i18n-aria-label="imageEdit.apply"
           >
-            ใช้รูปที่แก้ไข
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 13l4 4L19 7" />
+            </svg>
           </button>
         </div>
       </div>
