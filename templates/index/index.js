@@ -2815,9 +2815,9 @@ function attachmentNotice(key, params = null) {
   attachmentNoticeParams = params;
   updateAttachmentChip();
 }
-// Image editor for a pending picture: a circle tool marks a region and the
-// highlighter marks text. Both draw onto a canvas copy of the picture, so the
-// flattened result is the one file the model receives.
+// Image editor for a pending picture: pen, circle, rectangle, arrow, highlighter
+// and text draw onto a canvas copy of the picture, so the flattened result is
+// the one file the model receives.
 const imageEdit = {
   open: false,
   tool: "pen",
@@ -2831,7 +2831,6 @@ const imageEdit = {
   attachment: null,
 };
 const IMAGE_EDIT_MAX_SIDE = 1600;
-const IMAGE_EDIT_TOOLS = ["pen", "circle", "rect", "arrow", "highlight", "text"];
 function imageEditCanvas() {
   return $("image-edit-canvas");
 }
@@ -2883,8 +2882,10 @@ function imageEditPaint(context, shape) {
   } else if (shape.tool === "pen") {
     const points = shape.points || [];
     if (points.length < 2) {
+      // The first dot of a stroke, drawn before the pointer has moved.
+      const first = points[0] || { x, y };
       context.beginPath();
-      context.arc(points[0]?.x || x, points[0]?.y || y, lineWidth / 2, 0, Math.PI * 2);
+      context.arc(first.x, first.y, lineWidth / 2, 0, Math.PI * 2);
       context.fill();
     } else {
       context.beginPath();
@@ -2954,34 +2955,27 @@ function imageEditPoint(event) {
     y: Math.min(canvas.height, Math.max(0, (event.clientY - rect.top) * scaleY)),
   };
 }
-function setImageEditTool(tool) {
-  imageEdit.tool = IMAGE_EDIT_TOOLS.includes(tool) ? tool : "pen";
-  document.querySelectorAll("[data-image-tool]").forEach((button) => {
+function setImageEditPressed(selector, dataKey, value) {
+  document.querySelectorAll(selector).forEach((button) => {
     button.setAttribute(
       "aria-pressed",
-      String(button.dataset.imageTool === imageEdit.tool),
+      String(button.dataset[dataKey] === String(value)),
     );
   });
+}
+function setImageEditTool(tool) {
+  imageEdit.tool = tool;
+  setImageEditPressed("[data-image-tool]", "imageTool", imageEdit.tool);
   $("image-edit-text-row").hidden = imageEdit.tool !== "text";
   if (imageEdit.tool === "text") $("image-edit-text").focus();
 }
 function setImageEditColor(color) {
   imageEdit.color = color;
-  document.querySelectorAll("[data-image-color]").forEach((button) => {
-    button.setAttribute(
-      "aria-pressed",
-      String(button.dataset.imageColor === imageEdit.color),
-    );
-  });
+  setImageEditPressed("[data-image-color]", "imageColor", imageEdit.color);
 }
 function setImageEditWidth(width) {
   imageEdit.width = width;
-  document.querySelectorAll("[data-image-width]").forEach((button) => {
-    button.setAttribute(
-      "aria-pressed",
-      String(Number(button.dataset.imageWidth) === imageEdit.width),
-    );
-  });
+  setImageEditPressed("[data-image-width]", "imageWidth", imageEdit.width);
 }
 function closeImageEditor() {
   imageEdit.open = false;
@@ -3023,48 +3017,38 @@ async function openImageEditor() {
   imageEditRedraw();
   $("image-edit-modal").classList.add("open");
   imageEdit.open = true;
-  $("image-edit-apply").focus();
+  $("image-edit-modal").querySelector("[data-image-tool]").focus();
 }
-function imageEditEncode(canvas, asPng) {
-  try {
-    return asPng
-      ? canvas.toDataURL("image/png")
-      : canvas.toDataURL("image/jpeg", 0.92);
-  } catch (error) {
-    return "";
-  }
-}
-function imageEditBytes(dataUrl) {
+// PNG keeps text crisp; JPEG keeps a large screenshot under the size limit.
+function imageEditExport(canvas, asPng) {
+  const dataUrl = asPng
+    ? canvas.toDataURL("image/png")
+    : canvas.toDataURL("image/jpeg", 0.92);
   const encoded = dataUrl.split(",")[1] || "";
-  if (!encoded) return null;
-  return { encoded, size: Math.round((encoded.length * 3) / 4) };
+  return { dataUrl, encoded, size: Math.round((encoded.length * 3) / 4) };
 }
 async function applyImageEdit() {
   const attachment = imageEdit.attachment;
-  if (!attachment || !imageEdit.image || attachment !== pendingAttachment) {
+  if (!attachment || attachment !== pendingAttachment) {
     closeImageEditor();
     return;
   }
   const canvas = imageEditCanvas();
   const preferPng = /png/i.test(attachment.mime_type || "");
-  let dataUrl = imageEditEncode(canvas, preferPng);
-  let bytes = imageEditBytes(dataUrl);
-  // A PNG screenshot can grow past the attachment limit; the JPEG copy is
-  // smaller and still readable.
-  if (preferPng && (!bytes || bytes.size > ATTACHMENT_MAX_BYTES)) {
-    dataUrl = imageEditEncode(canvas, false);
-    bytes = imageEditBytes(dataUrl);
+  let output = imageEditExport(canvas, preferPng);
+  if (preferPng && output.size > ATTACHMENT_MAX_BYTES) {
+    output = imageEditExport(canvas, false);
   }
-  if (!bytes || bytes.size > ATTACHMENT_MAX_BYTES) {
+  if (!output.encoded || output.size > ATTACHMENT_MAX_BYTES) {
     showNotice(t("attachment.tooLarge", { size: ATTACHMENT_MAX_MB }), true);
     return;
   }
-  attachment.data = bytes.encoded;
-  attachment.size = bytes.size;
-  attachment.mime_type = dataUrl.startsWith("data:image/png")
+  attachment.data = output.encoded;
+  attachment.size = output.size;
+  attachment.mime_type = output.dataUrl.startsWith("data:image/png")
     ? "image/png"
     : "image/jpeg";
-  const thumbnail = await imageThumbnail(dataUrl);
+  const thumbnail = await imageThumbnail(output.dataUrl);
   if (thumbnail) attachment.thumbnail = thumbnail;
   closeImageEditor();
   updateAttachmentChip();
@@ -3154,12 +3138,6 @@ document.querySelectorAll("[data-image-width]").forEach((button) => {
   button.addEventListener("click", () =>
     setImageEditWidth(Number(button.dataset.imageWidth)),
   );
-});
-$("image-edit-text").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
-  event.preventDefault();
-  const canvas = imageEditCanvas();
-  imageEditAddText(Math.round(canvas.width * 0.1), Math.round(canvas.height * 0.45));
 });
 $("image-edit-undo").addEventListener("click", () => {
   const shape = imageEdit.shapes.pop();
