@@ -120,6 +120,23 @@ aside {
   --ie-apply: #34d399;
   --ie-apply-hover: #6ee7b7;
 }
+/* The editor has no panel of its own: the picture and its controls sit straight
+   over the dimmed page, so no extra surface is drawn behind them. */
+#image-edit-modal .image-edit-modal,
+body.light-theme #image-edit-modal .image-edit-modal {
+  padding: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* With no panel the page would show between the controls, so this one dialog
+   dims the page further. The cover is the dialog's own, not a card around it. */
+#image-edit-modal {
+  background: #0b0b0b;
+}
+body.light-theme #image-edit-modal {
+  background: #f7f7f7;
+}
 body.light-theme .image-edit-modal {
   --ie-ink: #525a68;
   --ie-ink-hover: #0b1020;
@@ -241,20 +258,21 @@ body.light-theme .image-edit-swatch[aria-pressed="true"]::before {
 .image-edit-text-row[hidden] {
   display: none;
 }
-.image-edit-text-row input {
+.image-edit-text-row input,
+body.light-theme .image-edit-text-row input {
   flex: 1 1 auto;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.3));
-  border-radius: 9px;
-  background: rgba(2, 6, 23, 0.55);
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--ie-ink);
+  border-radius: 0;
+  background: transparent;
   color: inherit;
   font: inherit;
   font-size: 0.88rem;
 }
 body.light-theme .image-edit-text-row input {
-  background: #ffffff;
-  color: #0b1020;
+  color: var(--ie-ink-hover);
 }
 .image-edit-modal .hint {
   margin: 0 0 10px;
@@ -262,21 +280,22 @@ body.light-theme .image-edit-text-row input {
 .image-edit-stage {
   display: grid;
   place-items: center;
-  padding: 8px;
-  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.22));
-  border-radius: 12px;
-  background: rgba(2, 6, 23, 0.55);
-}
-body.light-theme .image-edit-stage {
-  background: #eef2f7;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 #image-edit-canvas {
   display: block;
   max-width: 100%;
   max-height: min(60vh, 540px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
   cursor: crosshair;
   touch-action: none;
+}
+/* A white picture needs a dark edge on the light screen. */
+body.light-theme #image-edit-canvas {
+  border-color: rgba(15, 23, 42, 0.18);
 }
 .image-edit-actions {
   align-items: center;
