@@ -700,7 +700,7 @@ export const I18N = {
     "imageEdit.circle": "วงกลม",
     "imageEdit.rect": "สี่เหลี่ยม",
     "imageEdit.arrow": "ลูกศร",
-    "imageEdit.highlight": "ไฮไลข้อความ",
+    "imageEdit.highlight": "ไฮไลต์ข้อความ",
     "imageEdit.text": "ข้อความ",
     "imageEdit.textPlaceholder": "พิมพ์ข้อความแล้วคลิกบนรูป",
     "imageEdit.colorGroup": "สี",
