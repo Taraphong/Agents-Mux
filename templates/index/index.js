@@ -4438,8 +4438,24 @@ const LIVE_VIEW_LOADERS = {
   schedule: () => loadSchedules({ quiet: true }),
   connectors: () => refreshConnectorStates(),
 };
+// A hidden tab keeps the newest change in mind instead of fetching data
+// nobody sees, and catches up on its open view when it is shown again.
+let liveRefreshPending = false;
+function refreshOpenView() {
+  loadHistoryList();
+  const loader = LIVE_VIEW_LOADERS[activeView()];
+  if (loader) loader();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !liveRefreshPending) return;
+  liveRefreshPending = false;
+  refreshOpenView();
+});
 function applyLiveChange(change) {
-  if (document.hidden) return;
+  if (document.hidden) {
+    liveRefreshPending = true;
+    return;
+  }
   const topics = Array.isArray(change.topics) ? change.topics : [];
   // No topics means the reader fell behind the change buffer, so every visible
   // view refreshes instead of guessing which one changed.
