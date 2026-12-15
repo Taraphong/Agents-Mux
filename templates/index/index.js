@@ -5115,7 +5115,17 @@ async function resumeActiveTurn() {
     // The turn may have been cancelled (Stop, or another page): the divider is
     // the whole result, so no error bubble is added for it.
     if (data.cancelled) {
-      if (!messages.some((message) => message.content === USER_STOP_DIVIDER)) {
+      if (sessionToken !== chatSessionToken) {
+        await appendAssistantToHistory(
+          targetConversationId,
+          {
+            role: "divider",
+            content: USER_STOP_DIVIDER,
+            message_id: newMessageId(),
+          },
+          targetGeneration,
+        );
+      } else if (!messages.some((message) => message.content === USER_STOP_DIVIDER)) {
         addUserStopDivider();
         messages.push({
           role: "divider",
