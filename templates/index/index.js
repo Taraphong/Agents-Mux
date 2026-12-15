@@ -11,6 +11,7 @@ import { connectorCardState } from "./connector-card.js?v=1";
 import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
+import { createLiveUpdates } from "./live.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./agent-steps.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
@@ -2334,7 +2335,12 @@ document.querySelectorAll("nav button").forEach((button) =>
     // The dashboard reads the ledger on every visit so the totals are current
     // after a chat turn or a scheduled job.
     if (button.dataset.view === "usage") loadUsage();
-    if (button.dataset.view === "logs") loadLogs();
+    if (button.dataset.view === "logs") {
+      loadLogs();
+      logsRefresh.start();
+    } else {
+      logsRefresh.stop();
+    }
     updateLogsScrollTopVisibility();
     closeSidebar();
   }),
@@ -5229,6 +5235,55 @@ document.addEventListener(
   "visibilitychange",
   connectorRefresh.onVisibilityChange,
 );
+// Another device or a background job can change what a view shows. A visible
+// page holds one change stream and refreshes the open view at once; the timed
+// refreshes above stay as a fallback for a network that cannot keep a stream.
+const LIVE_VIEW_LOADERS = {
+  usage: () => loadUsage(),
+  schedule: () => loadSchedules({ quiet: true }),
+  connectors: () => refreshConnectorStates(),
+  memory: () => loadMemory(),
+};
+function refreshOpenView() {
+  loadHistoryList();
+  const loader = LIVE_VIEW_LOADERS[activeView()];
+  if (loader) loader();
+}
+function applyLiveChange(change) {
+  const topics = Array.isArray(change.topics) ? change.topics : [];
+  // An empty topic list means the page cannot name what changed, so the open
+  // view refreshes instead of staying stale.
+  const everything = !topics.length;
+  if (everything || topics.includes("history")) loadHistoryList();
+  const view = activeView();
+  const loader = LIVE_VIEW_LOADERS[view];
+  if (loader && (everything || topics.includes(view))) loader();
+}
+// The log list grows with every server event, so a change stream would refetch
+// a whole list for each line. A slow refresh while the view is open is enough.
+const logsRefresh = createViewRefresh({
+  view: "logs",
+  refresh: loadLogs,
+  activeView,
+  isHidden: () => document.hidden,
+  intervalMs: 15000,
+});
+document.addEventListener("visibilitychange", logsRefresh.onVisibilityChange);
+const liveUpdates = createLiveUpdates({
+  connect: () => new EventSource("/api/live"),
+  onChange: applyLiveChange,
+});
+// A hidden tab closes the stream: it must not hold a browser connection and a
+// server thread for data nobody sees. It refreshes when it is shown again.
+function setLiveUpdatesActive() {
+  if (document.hidden) liveUpdates.stop();
+  else liveUpdates.start();
+}
+document.addEventListener("visibilitychange", () => {
+  setLiveUpdatesActive();
+  if (!document.hidden) refreshOpenView();
+});
+setLiveUpdatesActive();
 let memoryStatusCache = null;
 let memoryEntriesCache = { items: [], dreams: "" };
 // Two loads can finish out of order; only the newest may update the caches.
@@ -5335,7 +5390,11 @@ function renderMemoryEntries(items) {
 }
 async function loadMemory() {
   const generation = ++memoryLoadGeneration;
-  $("memory-entries").innerHTML = `<p class="hint">${escapeHtml(t("memory.loading"))}</p>`;
+  // A live refresh keeps the entries on screen instead of flashing the
+  // placeholder every time another device runs the engine.
+  if (!memoryLoaded) {
+    $("memory-entries").innerHTML = `<p class="hint">${escapeHtml(t("memory.loading"))}</p>`;
+  }
   try {
     const [statusResponse, entriesResponse] = await Promise.all([
       fetch("/api/memory/status"),

@@ -32,6 +32,8 @@ import sqlite3
 import uuid
 from typing import Any
 
+from core.live import publish as publish_live_change
+
 from .config import (
     DATABASE_FILE,
     DREAMS_FILE,
@@ -277,6 +279,10 @@ def run(
         if connection is not None:
             connection.close()
         _RUN_LOCK.release()
+        if not dry_run:
+            # A memory view open on another device shows the new entries and
+            # counts at once. A dry run writes nothing, so it tells nobody.
+            publish_live_change("memory")
 
 
 def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -375,6 +381,7 @@ def reindex() -> dict[str, int]:
             "memory.reindex",
             "Reset the memory index; the next run rebuilds it from history",
         )
+        publish_live_change("memory")
         return {"ok": True}
     finally:
         _RUN_LOCK.release()

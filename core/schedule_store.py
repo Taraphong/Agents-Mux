@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from core.config import SCHEDULE_FILE
+from core.live import publish as publish_live_change
 
 
 SCHEDULE_LOCK = threading.Lock()
@@ -73,6 +74,8 @@ def save_schedules(jobs: list[dict[str, Any]]) -> None:
     finally:
         if temp_path.exists():
             temp_path.unlink(missing_ok=True)
+    # A saved job or a finished run changes the schedule a page is showing.
+    publish_live_change("schedule")
 
 
 def cron_values(

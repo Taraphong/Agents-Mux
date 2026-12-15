@@ -10,6 +10,7 @@ import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
 import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
 import { createViewRefresh } from "../../templates/index/view-refresh.js";
+import { createLiveUpdates } from "../../templates/index/live.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -171,6 +172,52 @@ test("a view refresh polls only on its own visible view", () => {
   hidden = false; refresh.onVisibilityChange(); assert.equal(calls, 2);
   refresh.stop(); assert.equal(clears, 1);
   assert.equal(schedulesSignature([{ id: "a", last_run_at: "old" }]), schedulesSignature([{ id: "a", last_run_at: "new" }]));
+});
+
+test("live changes merge into one refresh and a dropped stream reconnects", () => {
+  const listeners = {};
+  const changes = [];
+  const timers = [];
+  let opens = 0;
+  let closes = 0;
+  const source = {
+    addEventListener(type, fn) { listeners[type] = fn; },
+    close() { closes += 1; },
+    onerror: null,
+  };
+  const updates = createLiveUpdates({
+    connect: () => { opens += 1; return source; },
+    onChange: (change) => changes.push(change),
+    setTimeoutFn: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimeoutFn: () => {},
+    reconnectMs: 4000,
+    debounceMs: 250,
+  });
+  updates.start();
+  updates.start();
+  assert.equal(opens, 1);
+  // Two changes from one turn cause one refresh with both views.
+  listeners.change({ data: JSON.stringify({ revision: 3, topics: ["usage"] }) });
+  listeners.change({ data: JSON.stringify({ revision: 4, topics: ["history"] }) });
+  assert.equal(changes.length, 0);
+  timers.find((timer) => timer.ms === 250).fn();
+  assert.deepEqual(changes.at(-1), { revision: 4, topics: ["usage", "history"] });
+  // A damaged event still means "something changed", so the open view refreshes.
+  listeners.change({ data: "not json" });
+  timers.filter((timer) => timer.ms === 250).at(-1).fn();
+  assert.deepEqual(changes.at(-1), { revision: 0, topics: [] });
+  // A dropped stream closes and opens again after the delay.
+  source.onerror();
+  assert.equal(closes, 1);
+  timers.filter((timer) => timer.ms === 4000).at(-1).fn();
+  assert.equal(opens, 2);
+  // A change made while the stream was down is not replayed, so a page that
+  // reconnects reads its open view again once the stream is back.
+  source.onopen();
+  timers.filter((timer) => timer.ms === 250).at(-1).fn();
+  assert.deepEqual(changes.at(-1), { revision: 0, topics: [] });
+  updates.stop();
+  assert.equal(closes, 2);
 });
 
 test("retry labels use the pending local run time and hide expired jobs", () => {

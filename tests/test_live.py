@@ -1,0 +1,78 @@
+"""The live change signal behind the page's instant refresh."""
+
+import json
+
+import core.live as live
+
+
+def make_client():
+    from flask import Flask
+
+    from routes.index import index_bp
+
+    app = Flask(__name__)
+    app.register_blueprint(index_bp)
+    return app.test_client()
+
+
+def chunk_text(chunk: object) -> str:
+    return chunk.decode() if isinstance(chunk, bytes) else str(chunk)
+
+
+def test_publish_wakes_a_reader_with_the_changed_views():
+    start = live.revision()
+    live.publish("usage")
+    revision, topics = live.wait_since(start, timeout=0)
+    assert revision == start + 1
+    assert topics == ("usage",)
+
+
+def test_memory_changes_are_a_known_view():
+    start = live.revision()
+    live.publish("memory")
+    assert live.wait_since(start, timeout=0)[1] == ("memory",)
+
+
+def test_only_known_view_names_are_published():
+    start = live.revision()
+    # An unknown name is dropped, so a caller cannot send arbitrary text to
+    # every open page.
+    live.publish("api-key=secret")
+    live.publish("")
+    assert live.revision() == start
+
+
+def test_a_wait_without_a_change_keeps_the_revision():
+    current = live.revision()
+    revision, topics = live.wait_since(current, timeout=0.01)
+    assert revision == current
+    assert topics == ()
+
+
+def test_the_live_endpoint_streams_one_change_event():
+    client = make_client()
+    response = client.get("/api/live")
+    assert response.status_code == 200
+    assert response.mimetype == "text/event-stream"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Accel-Buffering"] == "no"
+    stream = response.response
+    # The stream opens at the current revision, so only later changes arrive.
+    assert chunk_text(next(stream)) == "retry: 3000\n\n"
+    assert chunk_text(next(stream)) == ": connected\n\n"
+    live.publish("usage")
+    event = chunk_text(next(stream))
+    assert event.startswith("event: change\n")
+    payload = json.loads(event.split("data: ", 1)[1])
+    assert payload["topics"] == ["usage"]
+    # The event names the changed view only; no conversation data travels on it.
+    assert set(payload) == {"revision", "topics"}
+    stream.close()
+
+
+def test_one_reader_does_not_consume_another_readers_topics():
+    start = live.revision()
+    live.publish("schedule")
+    assert live.wait_since(start, timeout=0)[1] == ("schedule",)
+    # A second page that reads the same window still learns what changed.
+    assert live.wait_since(start, timeout=0)[1] == ("schedule",)
