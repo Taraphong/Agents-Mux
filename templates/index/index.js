@@ -8367,6 +8367,7 @@ $("custom-key-value").addEventListener("keydown", (event) => {
   }
 });
 $("save").addEventListener("click", async () => {
+  if ($("save").disabled) return;
   const body = collectSettingsBody();
   const apiKey = body.api_key.trim();
   // Snapshot the shortlist so the chat picker is only refetched (a network
