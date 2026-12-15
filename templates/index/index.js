@@ -356,6 +356,7 @@ let scheduleModelsRequest = 0;
 let memoryModelsRequest = 0;
 let currentFallbackModels = [];
 let currentFallbackSelected = "";
+let fallbackModelsRequestGeneration = 0;
 function setModelStatus(key, vars = {}, title = "") {
   modelStatus = { key, vars, title };
   $("model_status").textContent = t(key, vars);
@@ -6263,14 +6264,17 @@ function updateFallbackModelOptions(models, selected = "") {
   currentFallbackSelected = select.value;
 }
 async function fetchFallbackModels(provider, selected = "") {
+  const generation = ++fallbackModelsRequestGeneration;
   try {
     const r = await fetch(`/api/models?provider=${encodeURIComponent(provider)}`);
     const data = await r.json();
+    if (generation !== fallbackModelsRequestGeneration) return;
     updateFallbackModelOptions(
       r.ok && Array.isArray(data.models) ? data.models : MODEL_OPTIONS[provider]?.models || [],
       selected,
     );
   } catch (e) {
+    if (generation !== fallbackModelsRequestGeneration) return;
     updateFallbackModelOptions(MODEL_OPTIONS[provider]?.models || [], selected);
   }
 }
@@ -7523,7 +7527,14 @@ function updateDiscordTokenHint() {
     ? t("settings.discordTokenHintHas")
     : t("settings.discordTokenHintMissing");
 }
+let settingsLoadGeneration = 0;
 async function loadSettings() {
+  const generation = ++settingsLoadGeneration;
+  // Invalidate option fetches started by an older settings load before they
+  // can repaint a picker while this response is pending.
+  modelsRequestGeneration += 1;
+  memoryModelsRequest += 1;
+  fallbackModelsRequestGeneration += 1;
   let s;
   try {
     const r = await fetch("/api/settings");
