@@ -2049,7 +2049,8 @@ function closeMessageEditor() {
   editingMessageIndex = null;
 }
 async function saveMessageEdit() {
-  if (editingMessageIndex === null) return;
+  const confirmButton = $("message-modal-confirm");
+  if (editingMessageIndex === null || confirmButton.disabled) return;
   const nextText = $("message-modal-input").value.trim();
   if (!nextText) {
     showNotice(t("message.editEmpty"), true);
