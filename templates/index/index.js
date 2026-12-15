@@ -8823,6 +8823,8 @@ $("create-skill").addEventListener("click", async () => {
     $("new-skill-description").focus();
     return;
   }
+  button.disabled = true;
+  try {
   const r = await fetch("/api/skills", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -8838,6 +8840,11 @@ $("create-skill").addEventListener("click", async () => {
   $("new-skill-content").value = "";
   await loadSettings();
   showNotice(t("settings.createSkillDone"));
+  } catch (error) {
+    showNotice(t("settings.createSkillFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
 $("skills").addEventListener("change", async () => {
   const name = $("skills").value;
@@ -8845,13 +8852,18 @@ $("skills").addEventListener("change", async () => {
   const response = await fetch(`/api/skills/${encodeURIComponent(name)}`);
   if (!response.ok) return;
   const data = await response.json();
+  if ($("skills").value !== name) return;
   $("new-skill-name").value = data.name;
   $("new-skill-description").value = data.description || "";
   $("new-skill-content").value = data.content;
 });
 $("update-skill").addEventListener("click", async () => {
+  const button = $("update-skill");
+  if (button.disabled) return;
   const name = $("skills").value;
   if (!name) return;
+  button.disabled = true;
+  try {
   const response = await fetch(`/api/skills/${encodeURIComponent(name)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -8860,9 +8872,17 @@ $("update-skill").addEventListener("click", async () => {
       content: $("new-skill-content").value,
     }),
   });
-  if (response.ok) showNotice(t("settings.skillSaved"));
+  if (!response.ok) throw new Error("skill update failed");
+  showNotice(t("settings.skillSaved"));
+  } catch (error) {
+    showNotice(t("settings.createSkillFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
 $("delete-skill").addEventListener("click", async () => {
+  const button = $("delete-skill");
+  if (button.disabled) return;
   const name = $("skills").value;
   if (!name) return;
   if (
@@ -8873,6 +8893,8 @@ $("delete-skill").addEventListener("click", async () => {
     }))
   )
     return;
+  button.disabled = true;
+  try {
   const response = await fetch(`/api/skills/${encodeURIComponent(name)}`, { method: "DELETE" });
   if (response.ok) {
     await loadSettings();
@@ -8880,6 +8902,13 @@ $("delete-skill").addEventListener("click", async () => {
     $("new-skill-description").value = "";
     $("new-skill-content").value = "";
     showNotice(t("settings.skillDeleted"));
+  } else {
+    throw new Error("skill delete failed");
+  }
+  } catch (error) {
+    showNotice(t("settings.createSkillFailed"), true);
+  } finally {
+    button.disabled = false;
   }
 });
 $("test").addEventListener("click", async () => {
