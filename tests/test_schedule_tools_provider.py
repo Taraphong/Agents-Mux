@@ -37,6 +37,20 @@ def test_create_schedule_stores_the_provider_and_model(job_store):
     assert job_store[0]["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 
+def test_create_schedule_accepts_numeric_enabled_value(job_store):
+    result = tools._handle_create_schedule(
+        {
+            "name": "Weather",
+            "schedule": "0 8 * * *",
+            "prompt": "Report the weather",
+            "enabled": 1,
+        },
+        True,
+    )
+
+    assert result["job"]["enabled"] is True
+
+
 def test_create_schedule_rejects_an_unknown_provider(job_store):
     with pytest.raises(ValueError, match="Unknown provider"):
         tools._handle_create_schedule(
@@ -94,6 +108,25 @@ def test_update_schedule_changes_the_provider_and_model(job_store):
     assert result["job"]["model"] == "deepseek-chat"
     assert job_store[0]["provider"] == "deepseek"
     assert job_store[0]["model"] == "deepseek-chat"
+
+
+def test_update_schedule_accepts_numeric_enabled_and_preserves_unknown(job_store):
+    job_store.append(
+        {
+            "id": "job-1",
+            "name": "Weather",
+            "schedule": "0 8 * * *",
+            "prompt": "Report the weather",
+            "enabled": True,
+        }
+    )
+
+    tools._handle_update_schedule({"job_id": "job-1", "enabled": 0}, True)
+    assert job_store[0]["enabled"] is False
+
+    job_store[0]["enabled"] = True
+    tools._handle_update_schedule({"job_id": "job-1", "enabled": "yes"}, True)
+    assert job_store[0]["enabled"] is True
 
 
 def test_update_schedule_clears_the_provider_and_removes_the_old_model(job_store):
