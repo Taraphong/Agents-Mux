@@ -16,6 +16,7 @@
     "templates/index/connector-card.js",
     "templates/index/history.js",
     "templates/index/live.js",
+    "templates/index/history-seen.js",
     "templates/index/schedules.js",
     "templates/index/settings.js",
     "templates/index/view-refresh.js",

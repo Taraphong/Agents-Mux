@@ -17,7 +17,9 @@ from collections import deque
 
 # The page view ids a write can change. A name outside this set is ignored, so
 # a new caller cannot leak an arbitrary string to every open page.
-TOPICS = frozenset({"history", "usage", "schedule", "connectors", "memory"})
+TOPICS = frozenset(
+    {"history", "usage", "schedule", "connectors", "memory", "logs", "presence"}
+)
 
 # How many recent changes a reader can still map to view names. A reader that
 # fell further behind refreshes its open view anyway, because the revision moved.
@@ -61,3 +63,39 @@ def wait_since(after: int, timeout: float = 20.0) -> tuple[int, tuple[str, ...]]
             {topic for change_revision, topic in _changes if change_revision > after}
         )
         return current, tuple(topics)
+
+
+# How many open change streams each paired device holds. A device counts as
+# online while at least one visible page of it listens to the stream.
+_STREAMS_LOCK = threading.Lock()
+_STREAMS: dict[str, int] = {}
+
+
+def stream_open(session_id: str) -> None:
+    """Count one more open change stream for a paired device."""
+    key = str(session_id or "")
+    if not key:
+        return
+    with _STREAMS_LOCK:
+        _STREAMS[key] = _STREAMS.get(key, 0) + 1
+    publish("presence")
+
+
+def stream_close(session_id: str) -> None:
+    """Count one open change stream closed; forget the device at zero."""
+    key = str(session_id or "")
+    if not key:
+        return
+    with _STREAMS_LOCK:
+        left = _STREAMS.get(key, 0) - 1
+        if left > 0:
+            _STREAMS[key] = left
+        else:
+            _STREAMS.pop(key, None)
+    publish("presence")
+
+
+def online_sessions() -> frozenset[str]:
+    """Return the paired devices that hold at least one open stream."""
+    with _STREAMS_LOCK:
+        return frozenset(_STREAMS)

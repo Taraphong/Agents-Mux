@@ -11,6 +11,12 @@ import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } fro
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
 import { createViewRefresh } from "../../templates/index/view-refresh.js";
 import { createLiveUpdates } from "../../templates/index/live.js";
+import {
+  markSeen,
+  parseSeen,
+  seedSeen,
+  unreadIds,
+} from "../../templates/index/history-seen.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -218,6 +224,36 @@ test("live changes merge into one refresh and a dropped stream reconnects", () =
   assert.deepEqual(changes.at(-1), { revision: 0, topics: [] });
   updates.stop();
   assert.equal(closes, 2);
+});
+
+test("history seen marks only conversations that changed on another device", () => {
+  // A damaged stored value starts over instead of throwing.
+  assert.deepEqual(parseSeen("{oops"), { ready: false, items: {} });
+  const items = [
+    { id: "a", updated_at: "2026-01-01T10:00:00" },
+    { id: "b", updated_at: "2026-01-01T09:00:00" },
+  ];
+  const first = seedSeen({ ready: false, items: {} }, items);
+  assert.equal(first.ready, true);
+  // The first load leaves no conversation unread.
+  assert.deepEqual([...unreadIds(first, items, null)], []);
+  // Another device updates "b"; "a" stays read.
+  const later = items.map((item) =>
+    item.id === "b" ? { ...item, updated_at: "2026-01-01T11:00:00" } : item,
+  );
+  assert.deepEqual([...unreadIds(first, later, "a")], ["b"]);
+  // The open conversation is never marked unread.
+  assert.deepEqual([...unreadIds(first, later, "b")], []);
+  // Marking read returns the same object when nothing changed.
+  const marked = markSeen(first, "b", "2026-01-01T11:00:00");
+  assert.notEqual(marked, first);
+  assert.equal(markSeen(marked, "b", "2026-01-01T11:00:00"), marked);
+  assert.deepEqual([...unreadIds(marked, later, "a")], []);
+  // A conversation created after the first visit is unread.
+  const fresh = [...later, { id: "c", updated_at: "2026-01-01T12:00:00" }];
+  assert.deepEqual([...unreadIds(marked, fresh, "a")], ["c"]);
+  // Round trip through storage keeps the same state.
+  assert.deepEqual(parseSeen(JSON.stringify(marked)), marked);
 });
 
 test("retry labels use the pending local run time and hide expired jobs", () => {
