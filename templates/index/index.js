@@ -2576,7 +2576,7 @@ $("chat-form").addEventListener("submit", async (event) => {
   hideSlashMenu();
   // Another device already works in this conversation: one turn at a time
   // keeps the saved transcript in one order.
-  if (runningTurnFor(liveState.turns, conversationId)) {
+  if (runningTurnFor(liveWorkState.turns, conversationId)) {
     showNotice(t("live.sendBlocked"), true);
     return;
   }
@@ -5304,8 +5304,10 @@ setLiveUpdatesActive();
 // Work another device started, and tool approvals that wait for an answer, are
 // read from one small endpoint. The change events above refresh it, so a page
 // that is open shows the same waiting work without a reload.
-let liveState = { turns: [], approvals: [] };
-let liveStateRequest = 0;
+// Named apart from the Gemini Live session state above: a second top-level
+// `liveState` stops the whole page script with a duplicate declaration.
+let liveWorkState = { turns: [], approvals: [] };
+let liveWorkRequest = 0;
 function canNotify() {
   return "Notification" in window && Notification.permission === "granted";
 }
@@ -5332,7 +5334,7 @@ async function requestNotificationPermission() {
 }
 function updateAttentionTitle() {
   const base = document.title.replace(/^● /, "");
-  const waiting = liveState.approvals.length > 0 && document.hidden;
+  const waiting = liveWorkState.approvals.length > 0 && document.hidden;
   document.title = waiting ? `● ${base}` : base;
 }
 function announceLiveChanges(change) {
@@ -5349,12 +5351,12 @@ function announceLiveChanges(change) {
 function renderLiveIndicators() {
   const approvals = $("live-approvals-banner");
   if (approvals) {
-    approvals.hidden = !liveState.approvals.length;
+    approvals.hidden = !liveWorkState.approvals.length;
     $("live-approvals-text").textContent = liveState.approvals.length
-      ? t("live.approvals", { count: liveState.approvals.length })
+      ? t("live.approvals", { count: liveWorkState.approvals.length })
       : "";
   }
-  const turn = runningTurnFor(liveState.turns, conversationId);
+  const turn = runningTurnFor(liveWorkState.turns, conversationId);
   const turnBanner = $("live-turn-banner");
   if (turnBanner) {
     // Our own turn already shows its waiting state in the transcript.
@@ -5366,18 +5368,18 @@ function renderLiveIndicators() {
   updateAttentionTitle();
 }
 async function refreshLiveState() {
-  const request = ++liveStateRequest;
+  const request = ++liveWorkRequest;
   try {
     const response = await fetch("/api/live/state", { cache: "no-store" });
     if (!response.ok) return;
     const data = await response.json();
-    if (request !== liveStateRequest) return;
+    if (request !== liveWorkRequest) return;
     const next = {
       turns: Array.isArray(data.turns) ? data.turns : [],
       approvals: pendingApprovals(data.approvals),
     };
-    const change = liveTransition(liveState, next);
-    liveState = next;
+    const change = liveTransition(liveWorkState, next);
+    liveWorkState = next;
     renderLiveIndicators();
     announceLiveChanges(change);
   } catch (error) {
@@ -5385,7 +5387,7 @@ async function refreshLiveState() {
   }
 }
 $("live-approvals-open")?.addEventListener("click", () => {
-  const first = liveState.approvals[0];
+  const first = liveWorkState.approvals[0];
   if (first) void openConversation(first.conversation_id);
 });
 document.addEventListener("visibilitychange", updateAttentionTitle);
