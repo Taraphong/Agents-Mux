@@ -17,7 +17,9 @@ from collections import deque
 
 # The page view ids a write can change. A name outside this set is ignored, so
 # a new caller cannot leak an arbitrary string to every open page.
-TOPICS = frozenset({"history", "usage", "schedule", "connectors", "memory"})
+TOPICS = frozenset(
+    {"history", "usage", "schedule", "connectors", "memory", "approvals", "turns"}
+)
 
 # How many recent changes a reader can still map to view names. A reader that
 # fell further behind refreshes its open view anyway, because the revision moved.

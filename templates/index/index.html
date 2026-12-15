@@ -8,6 +8,7 @@
     />
     <title>AI Control Center</title>
     <link rel="stylesheet" href="{{ asset_url('index', 'index.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('index', 'live.css') }}" />
   </head>
   <body data-approval-placeholder="{{ approval_placeholder }}">
     <div class="app">
@@ -226,6 +227,21 @@
         <h1 id="page-title" class="page-title" data-i18n="chat.title">
           แชตกับ AI
         </h1>
+        <div class="live-banners" id="live-banners">
+          <div class="live-banner" id="live-approvals-banner" role="status" hidden>
+            <span id="live-approvals-text"></span>
+            <button
+              type="button"
+              id="live-approvals-open"
+              data-i18n="live.approvalsOpen"
+            >
+              เปิดบทสนทนา
+            </button>
+          </div>
+          <div class="live-banner live-banner-quiet" id="live-turn-banner" role="status" hidden>
+            <span id="live-turn-text" data-i18n="live.turnRunning"></span>
+          </div>
+        </div>
         <button
           class="mobile-menu-toggle"
           id="mobile-menu-toggle"
