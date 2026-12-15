@@ -9,6 +9,7 @@ from typing import Any
 import requests
 from flask import jsonify, request
 
+from core import live
 from core.log import log_event
 from core.messages import request_language, status_message
 from core.model_cache import remember_model_names
@@ -106,6 +107,10 @@ def apply_settings_update():
         start_discord_bot()
     else:
         stop_discord_bot()
+    # Another open page shows a notice that the settings changed elsewhere.
+    # Published last, so a page that reloads at once reads the new cache and
+    # the refreshed bot state, never the values about to be replaced.
+    live.publish("settings")
     return jsonify(
         {
             "ok": True,

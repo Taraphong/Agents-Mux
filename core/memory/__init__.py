@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from typing import Any
 
@@ -143,6 +144,7 @@ def run(
         connection = _connect()
         connection.isolation_level = None
         connection.execute("BEGIN")
+        _set_progress("light", notify=not dry_run)
         light = light_sleep(connection, config, run_id, dry_run)
         stats.update(
             {
@@ -155,6 +157,7 @@ def run(
                 )
             }
         )
+        _set_progress("rem", notify=not dry_run)
         rem, model_reply = rem_sleep(
             connection, config, settings or {}, run_id, language, stats
         )
@@ -167,6 +170,7 @@ def run(
         stats["themes"] = list(
             dict.fromkeys(group["theme"][:40] for group in list(rem.values())[:5])
         )
+        _set_progress("deep", notify=not dry_run)
         scored, evaluated = score_candidates(connection, config, model_reply)
         stats["scored"] = evaluated
         stats["passed"] = len(scored)
@@ -279,10 +283,36 @@ def run(
         if connection is not None:
             connection.close()
         _RUN_LOCK.release()
+        _set_progress("", notify=not dry_run)
         if not dry_run:
             # A memory view open on another device shows the new entries and
             # counts at once. A dry run writes nothing, so it tells nobody.
             publish_live_change("memory")
+
+
+_PROGRESS_LOCK = threading.Lock()
+_PROGRESS: dict[str, Any] = {}
+
+
+def progress() -> dict[str, Any]:
+    """Report the phase a run is working on now, or an empty dict when idle."""
+    with _PROGRESS_LOCK:
+        return dict(_PROGRESS)
+
+
+def _set_progress(phase: str, *, notify: bool = True) -> None:
+    """Record the running phase and tell open memory views about it.
+
+    A dry run keeps the phase readable for the page that asked for it, but
+    *notify* is false there: a preview writes nothing, so it tells nobody.
+    """
+    with _PROGRESS_LOCK:
+        if phase:
+            _PROGRESS.update({"phase": phase, "started_at": _iso()})
+        else:
+            _PROGRESS.clear()
+    if notify:
+        publish_live_change("memory")
 
 
 def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -333,6 +363,7 @@ def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
         "base_url": config["base_url"],
         "window_end": config["window_end"],
         "running": is_running(),
+        "progress": progress(),
         "idle_seconds": int(idle_seconds()),
         "last_run_at": last_run,
         "last_run_status": last_status,

@@ -2,7 +2,7 @@
 export function schedulesSignature(items) {
   return JSON.stringify((items || []).map((job) => [
     job.id, job.name, job.schedule, job.model, job.enabled, job.last_status,
-    job.retry_at, job.prompt, job.discord_channel_id,
+    job.retry_at, job.prompt, job.discord_channel_id, Boolean(job.running),
   ]));
 }
 

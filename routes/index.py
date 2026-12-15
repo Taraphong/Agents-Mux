@@ -471,9 +471,14 @@ def logs_delete():
 @index_bp.get("/api/schedules")
 def schedules_get():
     """List scheduled jobs and the server timezone."""
-    return jsonify(
-        {"items": load_schedules(), "timezone": datetime.now().astimezone().tzname()}
-    )
+    # Load the jobs before the running snapshot, so a job that starts or ends
+    # between the two cannot be marked with the wrong state.
+    items = load_schedules()
+    with SCHEDULE_RUNNING_LOCK:
+        running = set(SCHEDULE_RUNNING)
+    for item in items:
+        item["running"] = str(item.get("id") or "") in running
+    return jsonify({"items": items, "timezone": datetime.now().astimezone().tzname()})
 
 
 @index_bp.post("/api/schedules")
@@ -2939,6 +2944,9 @@ def _execute_tool_batch(
     calls ran. Each finished call is reported through ``emit`` (SSE) and logged
     with the turn id, round, call id and duration so a chain is traceable.
     """
+    if usage:
+        # The page shows the tokens this turn has spent so far while it works.
+        context.emit("usage", {"turn_id": context.turn_id, "usage": usage})
     gated_call = _gated_tool_call(tool_requests, context.settings, context.command_mode)
     if gated_call is not None:
         return "halt", (

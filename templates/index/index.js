@@ -2326,6 +2326,9 @@ document.querySelectorAll("nav button").forEach((button) =>
     $(`${surface}-view`).classList.add("active");
     updatePageTitle();
     if (button.dataset.view === "settings") {
+      // The form is about to reload with fresh values, so the notice that
+      // settings changed elsewhere is no longer useful here.
+      hideSettingsBanner();
       loadSettings();
       loadAuthSessions();
       loadServerStatus();
@@ -4793,6 +4796,7 @@ async function sendChatMessage(
   const busyOwner = ++sendSequence;
   chatBusyOwner = busyOwner;
   chatBusy = true;
+  resetLiveTokens();
   // The same button is the Stop control now, so it stays enabled and switches
   // its icon/label until the turn ends.
   updateSendState();
@@ -4877,6 +4881,10 @@ async function sendChatMessage(
       "/api/chat",
       payload,
       (name, event) => {
+        if (name === "usage") {
+          addLiveTokens(event);
+          return;
+        }
         if (!agentMode || !agentProgress) return;
         if (name === "tool_start") appendAgentToolStart(agentProgress, event);
         else if (name === "tool_result")
@@ -5015,6 +5023,7 @@ async function sendChatMessage(
       activeTurn = null;
       chatBusy = false;
       chatBusyOwner = 0;
+      resetLiveTokens();
       pendingSkill = null;
       updateSkillChip();
       updateSendState();
@@ -5038,6 +5047,7 @@ async function resumeActiveTurn() {
   const busyOwner = ++sendSequence;
   chatBusyOwner = busyOwner;
   chatBusy = true;
+  resetLiveTokens();
   const turn = { id: entry.turn_id, abort: new AbortController() };
   activeTurn = turn;
   addTypingIndicator(entry.started_at);
@@ -5074,6 +5084,10 @@ async function resumeActiveTurn() {
       throw new Error(data.error || t("chat.error"));
     }
     const final = await readAgentEventStream(response, (name, event) => {
+      if (name === "usage") {
+        addLiveTokens(event);
+        return;
+      }
       if (!agentMode || !agentProgress) return;
       if (name === "tool_start") appendAgentToolStart(agentProgress, event);
       else if (name === "tool_result")
@@ -5187,6 +5201,7 @@ async function resumeActiveTurn() {
       activeTurn = null;
       chatBusy = false;
       chatBusyOwner = 0;
+      resetLiveTokens();
       updateSendState();
       $("input").focus();
       refreshContextReport();
@@ -5213,7 +5228,7 @@ function renderSchedules(items) {
     .map(
       (job) => `
     <div class="schedule-item" data-schedule-id="${escapeHtml(job.id)}">
-      <strong>${escapeHtml(job.name)}</strong>
+      <strong>${escapeHtml(job.name)}</strong>${job.running ? ` <span class="schedule-running">${escapeHtml(t("schedule.running"))}</span>` : ""}
       <small>${escapeHtml(job.schedule)} · ${job.provider ? `${escapeHtml(PROVIDER_LABELS_WEB[job.provider] || job.provider)} · ` : ""}${job.model ? `${escapeHtml(t("schedule.modelLabel", { model: job.model }))} · ` : ""}${job.enabled ? t("schedule.enabled") : t("schedule.disabled")} · ${escapeHtml(scheduleStatusText(job.last_status))}${scheduleRetryText(job, t) ? ` · ${escapeHtml(scheduleRetryText(job, t))}` : ""}</small>
       <small>${escapeHtml(job.prompt)}</small>
       ${job.discord_channel_id ? `<small>${escapeHtml(t("schedule.discordChannel", { id: job.discord_channel_id }))}</small>` : ""}
@@ -5292,6 +5307,41 @@ function refreshOpenView() {
   const loader = LIVE_VIEW_LOADERS[activeView()];
   if (loader) loader();
 }
+$("live-settings-reload")?.addEventListener("click", () =>
+  window.location.reload(),
+);
+// The Settings view reloads its form on arrival, so the "changed elsewhere"
+// notice has done its job once the user gets there.
+function hideSettingsBanner() {
+  const banner = $("live-settings-banner");
+  if (banner) banner.hidden = true;
+}
+// The tokens the running turn has spent so far, summed from the per-round
+// usage events the agent loop sends while it works.
+let liveTurnTokens = 0;
+function renderLiveTokens() {
+  const element = $("live-tokens");
+  if (!element) return;
+  const show = liveTurnTokens > 0 && chatBusy;
+  element.hidden = !show;
+  element.textContent = show
+    ? t("live.tokensTurn", { count: liveTurnTokens.toLocaleString() })
+    : "";
+}
+function resetLiveTokens() {
+  liveTurnTokens = 0;
+  renderLiveTokens();
+}
+function addLiveTokens(event) {
+  const usage = event && event.usage ? event.usage : event;
+  const total = Number(
+    usage?.total_tokens ??
+      Number(usage?.input_tokens || 0) + Number(usage?.output_tokens || 0),
+  );
+  if (!Number.isFinite(total) || total <= 0) return;
+  liveTurnTokens += total;
+  renderLiveTokens();
+}
 function applyLiveChange(change) {
   const topics = Array.isArray(change.topics) ? change.topics : [];
   // An empty topic list means the page cannot name what changed, so the open
@@ -5313,6 +5363,11 @@ function applyLiveChange(change) {
     logsLoaded
   ) {
     loadLogs();
+  }
+  // The settings page itself saves and reloads; a banner there would be noise.
+  if (!everything && topics.includes("settings") && activeView() !== "settings") {
+    const banner = $("live-settings-banner");
+    if (banner) banner.hidden = false;
   }
   const view = activeView();
   const loader = LIVE_VIEW_LOADERS[view];
@@ -5463,6 +5518,12 @@ function numberValue(id, fallback) {
   const value = Number(raw);
   return Number.isFinite(value) ? value : fallback;
 }
+function memoryPhaseLabel(phase) {
+  if (phase === "light") return t("memory.phaseLight");
+  if (phase === "rem") return t("memory.phaseRem");
+  if (phase === "deep") return t("memory.phaseDeep");
+  return phase;
+}
 function memoryStatusLabel(value) {
   if (value === "ok") return t("memory.statusOk");
   if (value === "degraded") return t("memory.statusDegraded");
@@ -5499,7 +5560,14 @@ function renderMemoryStatus(data) {
         status: memoryStatusLabel(data.last_run_status),
       })
     : t("memory.neverRun");
-  const extra = `${last}${data.running ? ` · ${t("memory.running")}` : ""}${
+  // A run names the phase it works on now, so a long pass shows progress.
+  const phase = data.progress && data.progress.phase ? String(data.progress.phase) : "";
+  const runningText = phase
+    ? t("memory.runningPhase", { phase: memoryPhaseLabel(phase) })
+    : data.running
+      ? t("memory.running")
+      : "";
+  const extra = `${last}${runningText ? ` · ${runningText}` : ""}${
     stats.promoted !== undefined
       ? ` · ${t("memory.lastRunPromoted", { count: stats.promoted })}`
       : ""
