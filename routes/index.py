@@ -329,6 +329,9 @@ def _approval_response(
     approval_id, approval_expires_at = request_tool_approval(
         tool_request["name"], tool_request["arguments"]
     )
+    # A command that waits is this device's business too, not only the page
+    # that started the turn.
+    _approvals_changed()
     return {
         "answer": APPROVAL_PLACEHOLDER,
         "provider": provider,
@@ -1229,6 +1232,7 @@ def history_clear_approval(conversation_id: str):
             # Only a single-use token is removed, so a locked conversation can
             # still be cleaned up without changing its content.
             _write_history_record(path, record)
+            _approvals_changed()
         return jsonify({"ok": True, "cleared": cleared})
 
 
@@ -1434,6 +1438,7 @@ def history_append(conversation_id: str):
         return jsonify(
             {"error": status_message(request_language(), "history_not_found")}
         ), 404
+    _approvals_changed()
     return jsonify(record)
 
 
@@ -1467,7 +1472,11 @@ def history_save():
                     }
                 ), 409
             return jsonify(record)
-        return jsonify(save_history(body))
+        saved = save_history(body)
+        # A saved message can carry a waiting approval, and the page that saved
+        # it is not the only one that must see it.
+        _approvals_changed()
+        return jsonify(saved)
     except HistoryInvalidSource:
         return jsonify(
             {"error": status_message(request_language(), "history_source_invalid")}
@@ -2668,6 +2677,9 @@ def _register_agent_turn(
             state["kind"] = "agent" if kind == "agent" else "chat"
             state["started_at"] = now
         AGENT_TURN_CHANGED.notify_all()
+    # Every open page learns that work started, so it can say so and refuse to
+    # send a second turn into the same conversation.
+    live.publish("turns")
 
 
 def _finish_agent_turn(turn_id: str) -> None:
@@ -2678,8 +2690,10 @@ def _finish_agent_turn(turn_id: str) -> None:
             return
         state["seen_at"] = time.time()
         if state.get("resumable") or state.get("cancelled"):
+            live.publish("turns")
             return
         ACTIVE_AGENT_TURNS.pop(turn_id, None)
+    live.publish("turns")
 
 
 def _publish_agent_event(turn_id: str, name: str, data: Any) -> None:
@@ -3917,6 +3931,84 @@ def chat_turn_stream(turn_id: str):
 
 # How often an idle change stream reassures the proxy that it is still open.
 LIVE_KEEPALIVE_SECONDS = 20
+# A scan of the history files runs at most this often; the page asks when it
+# loads and on every approval event, and the files change slowly.
+APPROVAL_SCAN_SECONDS = 2.0
+_APPROVALS_CACHE: dict[str, Any] = {"at": 0.0, "items": []}
+
+
+def _approvals_changed() -> None:
+    """Tell every page that the waiting approvals may have changed.
+
+    The scan cache is dropped too: a page that asks at once must not receive
+    the list from before this change.
+    """
+    _APPROVALS_CACHE["at"] = 0.0
+    live.publish("approvals")
+
+
+def _pending_approvals() -> list[dict[str, Any]]:
+    """List the tool approvals that are still waiting, oldest file first.
+
+    The stored message is the source of truth: the approval token lives in the
+    conversation record, so a second device can offer the same button.
+    """
+    now = time.time()
+    if now - float(_APPROVALS_CACHE.get("at") or 0) < APPROVAL_SCAN_SECONDS:
+        return list(_APPROVALS_CACHE.get("items") or [])
+    items: list[dict[str, Any]] = []
+    try:
+        paths = sorted(HISTORY_ROOT.rglob("*.json"))
+    except OSError:
+        paths = []
+    for path in paths:
+        record = read_history_file(path)
+        if not record:
+            continue
+        messages = record.get("messages")
+        if not isinstance(messages, list):
+            continue
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+            request_item = message.get("tool_request")
+            expires = message.get("approval_expires_at")
+            if not isinstance(request_item, dict):
+                continue
+            if not isinstance(expires, (int, float)) or float(expires) <= now:
+                continue
+            items.append(
+                {
+                    "conversation_id": str(record.get("id") or ""),
+                    "title": str(record.get("title") or "")[:100],
+                    "tool": str(request_item.get("name") or "")[:60],
+                    "expires_at": float(expires),
+                }
+            )
+    items = items[:20]
+    _APPROVALS_CACHE["at"] = now
+    _APPROVALS_CACHE["items"] = items
+    return list(items)
+
+
+@index_bp.get("/api/live/state")
+def live_state():
+    """Report the work and the waiting approvals that every page follows."""
+    now = time.time()
+    with ACTIVE_AGENT_TURNS_LOCK:
+        _prune_agent_turns(now)
+        turns = [
+            {
+                "conversation_id": str(state.get("conversation_id") or ""),
+                "kind": str(state.get("kind") or "chat"),
+                "started_at": float(state.get("started_at") or 0),
+            }
+            for state in ACTIVE_AGENT_TURNS.values()
+            if state.get("resumable")
+            and not state.get("done")
+            and state.get("conversation_id")
+        ]
+    return no_store(jsonify({"turns": turns, "approvals": _pending_approvals()}))
 
 
 @index_bp.get("/api/live")

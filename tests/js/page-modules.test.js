@@ -11,12 +11,7 @@ import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } fro
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
 import { createViewRefresh } from "../../templates/index/view-refresh.js";
 import { createLiveUpdates } from "../../templates/index/live.js";
-import {
-  markSeen,
-  parseSeen,
-  seedSeen,
-  unreadIds,
-} from "../../templates/index/history-seen.js";
+import { liveTransition, pendingApprovals, runningTurnFor } from "../../templates/index/live-state.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -226,40 +221,32 @@ test("live changes merge into one refresh and a dropped stream reconnects", () =
   assert.equal(closes, 2);
 });
 
-test("history seen marks only conversations that changed on another device", () => {
-  // A damaged stored value starts over instead of throwing.
-  assert.deepEqual(parseSeen("{oops"), { ready: false, items: {} });
-  const items = [
-    { id: "a", updated_at: "2026-01-01T10:00:00" },
-    { id: "b", updated_at: "2026-01-01T09:00:00" },
-  ];
-  // An empty list does not become the baseline, or every later conversation
-  // would show as unread.
-  assert.deepEqual(seedSeen({ ready: false, items: {} }, []), {
-    ready: false,
-    items: {},
-  });
-  const first = seedSeen({ ready: false, items: {} }, items);
-  assert.equal(first.ready, true);
-  // The first load leaves no conversation unread.
-  assert.deepEqual([...unreadIds(first, items, null)], []);
-  // Another device updates "b"; "a" stays read.
-  const later = items.map((item) =>
-    item.id === "b" ? { ...item, updated_at: "2026-01-01T11:00:00" } : item,
+test("live state finds running work and only unexpired approvals", () => {
+  const now = 1_700_000_000_000;
+  const turns = [{ conversation_id: "chat-1", kind: "agent", started_at: 1 }];
+  assert.equal(runningTurnFor(turns, "chat-1")?.kind, "agent");
+  assert.equal(runningTurnFor(turns, "chat-2"), null);
+  assert.equal(runningTurnFor(turns, null), null);
+  const approvals = pendingApprovals(
+    [
+      { conversation_id: "chat-1", tool: "run_command", expires_at: now / 1000 + 60 },
+      { conversation_id: "chat-2", tool: "write_file", expires_at: now / 1000 - 60 },
+      { tool: "no-id" },
+    ],
+    now,
   );
-  assert.deepEqual([...unreadIds(first, later, "a")], ["b"]);
-  // The open conversation is never marked unread.
-  assert.deepEqual([...unreadIds(first, later, "b")], []);
-  // Marking read returns the same object when nothing changed.
-  const marked = markSeen(first, "b", "2026-01-01T11:00:00");
-  assert.notEqual(marked, first);
-  assert.equal(markSeen(marked, "b", "2026-01-01T11:00:00"), marked);
-  assert.deepEqual([...unreadIds(marked, later, "a")], []);
-  // A conversation created after the first visit is unread.
-  const fresh = [...later, { id: "c", updated_at: "2026-01-01T12:00:00" }];
-  assert.deepEqual([...unreadIds(marked, fresh, "a")], ["c"]);
-  // Round trip through storage keeps the same state.
-  assert.deepEqual(parseSeen(JSON.stringify(marked)), marked);
+  assert.deepEqual(approvals.map((item) => item.conversation_id), ["chat-1"]);
+  // A turn that ran before and is gone now counts as finished, once.
+  const change = liveTransition(
+    { turns, approvals: [] },
+    { turns: [], approvals: [{ conversation_id: "chat-1", tool: "run_command" }] },
+  );
+  assert.deepEqual(change.finished, ["chat-1"]);
+  assert.equal(change.approvals, 1);
+  // Nothing moved: no notice.
+  const quiet = liveTransition({ turns, approvals: [] }, { turns, approvals: [] });
+  assert.deepEqual(quiet.finished, []);
+  assert.equal(quiet.approvals, 0);
 });
 
 test("retry labels use the pending local run time and hide expired jobs", () => {

@@ -27,6 +27,50 @@ def test_publish_wakes_a_reader_with_the_changed_views():
     assert topics == ("usage",)
 
 
+def test_live_state_reports_a_running_turn():
+    from routes import index as index_routes
+
+    client = make_client()
+    index_routes._register_agent_turn(
+        "turn-live-state", resumable=True, conversation_id="c" * 36, kind="agent"
+    )
+    try:
+        body = client.get("/api/live/state").get_json()
+    finally:
+        index_routes.ACTIVE_AGENT_TURNS.pop("turn-live-state", None)
+    assert [turn["conversation_id"] for turn in body["turns"]] == ["c" * 36]
+    assert body["approvals"] == []
+
+
+def test_live_state_lists_a_waiting_approval(tmp_path, monkeypatch):
+    import json
+    import time
+
+    from routes import index as index_routes
+
+    record = {
+        "id": "a" * 36,
+        "title": "waiting",
+        "messages": [
+            {
+                "role": "assistant",
+                "tool_request": {"name": "run_command"},
+                "approval_expires_at": time.time() + 300,
+            }
+        ],
+    }
+    (tmp_path / f"2026-01-01_{'a' * 36}.json").write_text(
+        json.dumps(record), encoding="utf-8"
+    )
+    monkeypatch.setattr(index_routes, "HISTORY_ROOT", tmp_path)
+    monkeypatch.setattr(
+        index_routes, "_APPROVALS_CACHE", {"at": 0.0, "items": []}, raising=False
+    )
+    body = make_client().get("/api/live/state").get_json()
+    assert [item["conversation_id"] for item in body["approvals"]] == ["a" * 36]
+    assert body["approvals"][0]["tool"] == "run_command"
+
+
 def test_memory_changes_are_a_known_view():
     start = live.revision()
     live.publish("memory")
