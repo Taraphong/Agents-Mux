@@ -60,12 +60,48 @@
    everything carries its type badge and size. */
 .message-attachment-card {
   display: block;
+  /* #messages is a flex column; an `overflow: hidden` item gets an automatic
+     minimum height of 0, so a tall transcript would shrink the card to its
+     2px border. Keep attachment cards at their content height. */
+  flex: 0 0 auto;
   margin-top: 10px;
   max-width: 100%;
   white-space: normal;
 }
 .message-attachment-image {
+  position: relative;
   margin: 0;
+}
+/* A sent picture opens in the viewer on click; the pencil sends it back to the
+   editor, and the result waits in the composer. */
+.message-attachment-image .message-attachment-edit {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  cursor: pointer;
+}
+.message-attachment-edit svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.message-attachment-image .message-attachment-edit:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.98);
+  box-shadow: none;
+  transform: none;
 }
 .message-attachment-image img {
   display: block;
@@ -75,6 +111,32 @@
   border: 1px solid var(--line, #263555);
   object-fit: cover;
   cursor: zoom-in;
+}
+/* A sent file stands above its text bubble as its own block, so the bubble
+   holds only the words and the file (picture, player or card) is not squeezed
+   into it. */
+.message-attachment-standalone {
+  align-self: flex-end;
+  max-width: min(82%, 340px);
+  margin: 11px 0 0;
+}
+.message-attachment-standalone img {
+  max-width: 100%;
+}
+/* The picture is the whole card, so its zoom button adds no frame of its own. */
+.message-attachment-image button {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.message-attachment-image button:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  transform: none;
 }
 .message-attachment-caption {
   display: flex;
@@ -1195,6 +1257,12 @@ body.light-theme .user .message-action {
   border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.14));
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   object-fit: cover;
+  /* The thumbnail opens the image editor, so it reads as a button. */
+  cursor: zoom-in;
+}
+.attachment-chip.is-image .attachment-thumb:focus-visible {
+  outline: 2px solid var(--indigo, #818cf8);
+  outline-offset: 2px;
 }
 .attachment-chip.is-image .attachment-kind,
 .attachment-chip.is-image .attachment-name {
