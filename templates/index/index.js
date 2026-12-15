@@ -4302,6 +4302,9 @@ async function compactContext({ automatic = false, turnId = null, signal = null 
     return false;
   }
   const start = Number(contextCompaction?.through) || 0;
+  const targetConversationId = conversationId;
+  const targetCompactionCount = compactionCount;
+  const requestSession = chatSessionToken;
   const pending = messages.slice(start);
   if (pending.length <= CONTEXT_KEEP_RECENT) {
     if (!automatic) addCommandResult(t("context.nothingToCompact"), true);
@@ -4346,13 +4349,23 @@ async function compactContext({ automatic = false, turnId = null, signal = null 
       if (!automatic) addCommandResult(t("context.nothingToCompact"), true);
       return false;
     }
-    contextCompaction = {
+    const compaction = {
       summary: data.summary,
       through: start + data.covered,
       covered: data.covered,
       before: beforeTokens,
       at: new Date().toISOString(),
     };
+    if (conversationId !== targetConversationId || chatSessionToken !== requestSession) {
+      if (targetConversationId) {
+        await updateHistory(targetConversationId, {
+          compaction,
+          compaction_count: targetCompactionCount + 1,
+        });
+      }
+      return true;
+    }
+    contextCompaction = compaction;
     compactionCount += 1;
     await persistCompaction();
     await refreshContextReport();
