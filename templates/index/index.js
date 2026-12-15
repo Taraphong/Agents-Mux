@@ -2058,6 +2058,8 @@ async function saveMessageEdit() {
     showNotice(t("message.editBusy"), true);
     return;
   }
+  confirmButton.disabled = true;
+  try {
   const index = editingMessageIndex;
   const prefix = messages.slice(0, index);
   const targetConversationId = conversationId;
@@ -2105,6 +2107,9 @@ async function saveMessageEdit() {
   // The old answer went away with the edited prompt, so ask the AI again
   // right away instead of only putting the text back in the composer.
   await sendChatMessage(nextText, null, nextText);
+  } finally {
+    confirmButton.disabled = false;
+  }
 }
 $("message-modal-cancel").addEventListener("click", closeMessageEditor);
 $("message-modal-confirm").addEventListener("click", saveMessageEdit);
