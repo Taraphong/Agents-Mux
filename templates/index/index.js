@@ -5954,6 +5954,11 @@ $("schedule-form").addEventListener("submit", async (event) => {
   resetScheduleForm();
   await loadSchedules();
   showNotice(t(editing ? "schedule.updated" : "schedule.added"));
+  } catch (error) {
+    showNotice(t("schedule.addFailed"), true);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 $("schedule-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-schedule-action]");
@@ -5978,24 +5983,43 @@ $("schedule-list").addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.scheduleAction === "run") {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
     const response = await fetch(`/api/schedules/${id}/run`, { method: "POST" });
     const data = await response.json();
+    if (!response.ok) throw new Error(data.error || t("schedule.addFailed"));
     showNotice(data.error || t("schedule.started"), !response.ok);
     await loadSchedules();
+    } catch (error) {
+      showNotice(error.message || t("schedule.addFailed"), true);
+    } finally {
+      button.disabled = false;
+    }
     return;
   }
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
   if (button.dataset.scheduleAction === "delete") {
-    await fetch(`/api/schedules/${id}`, { method: "DELETE" });
+    const response = await fetch(`/api/schedules/${id}`, { method: "DELETE" });
+    if (!response.ok) throw new Error(t("schedule.addFailed"));
   } else {
-    await fetch(`/api/schedules/${id}`, {
+    const response = await fetch(`/api/schedules/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         enabled: button.dataset.enabled !== "true",
       }),
     });
+    if (!response.ok) throw new Error(t("schedule.addFailed"));
   }
   await loadSchedules();
+  } catch (error) {
+    showNotice(error.message || t("schedule.addFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
 function showNotice(text, error = false) {
   if (error) {
