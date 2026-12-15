@@ -694,7 +694,10 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
                 "Access to files or folders holding secrets is not allowed"
             )
     else:
-        root = resolve_tool_path(requested_path, must_exist=True)
+        # Check the project boundary and protected names before requiring the
+        # target to exist. Protected runtime folders may be absent in a fresh
+        # checkout, but must still be rejected as protected paths.
+        root = resolve_tool_path(requested_path)
         root_text = os.path.normpath(str(root))
         if root_text == PROJECT_ROOT_TEXT:
             root_text = PROJECT_ROOT_TEXT + os.sep
@@ -717,6 +720,8 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
             raise PermissionError(
                 "Access to files or folders holding secrets is not allowed"
             )
+    if not root.exists():
+        raise FileNotFoundError(f"Path not found: {requested_path}")
     if not root.is_dir():
         raise ValueError("This path is not a folder")
     files: list[str] = []
