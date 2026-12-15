@@ -9032,22 +9032,23 @@ async function openConversation(id) {
   }
   const record = await response.json();
   if (loadToken !== historyLoadToken) return;
-  invalidateChatSession();
-  temporaryChat = false;
-  updateTemporaryIndicator();
-  conversationId = record.id;
-  conversationCreatedAt = record.created_at;
-  conversationGeneration = record.generation || record.created_at;
   // The record says whether this chat was already carried into work mode, on
   // any device, so the question is not asked a second time here. A mark that
   // points at a deleted work record did not move anything, so that chat can
   // still be carried and its question comes back.
   const handoffWorkId =
     typeof record.handoff?.work_id === "string" ? record.handoff.work_id : "";
-  conversationHandoffId =
-    handoffWorkId && (await handoffWorkExists(handoffWorkId))
-      ? handoffWorkId
-      : "";
+  const existingHandoff = handoffWorkId
+    ? await handoffWorkExists(handoffWorkId)
+    : false;
+  if (loadToken !== historyLoadToken) return false;
+  invalidateChatSession();
+  temporaryChat = false;
+  updateTemporaryIndicator();
+  conversationId = record.id;
+  conversationCreatedAt = record.created_at;
+  conversationGeneration = record.generation || record.created_at;
+  conversationHandoffId = existingHandoff ? handoffWorkId : "";
   if (handoffWorkId && !conversationHandoffId) {
     forgetOfferAnswered(localStorage, record.id);
   }
