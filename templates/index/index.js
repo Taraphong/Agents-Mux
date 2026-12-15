@@ -5352,7 +5352,7 @@ function renderLiveIndicators() {
   const approvals = $("live-approvals-banner");
   if (approvals) {
     approvals.hidden = !liveWorkState.approvals.length;
-    $("live-approvals-text").textContent = liveState.approvals.length
+    $("live-approvals-text").textContent = liveWorkState.approvals.length
       ? t("live.approvals", { count: liveWorkState.approvals.length })
       : "";
   }
