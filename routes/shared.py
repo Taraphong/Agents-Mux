@@ -99,8 +99,6 @@ def apply_settings_update():
             {"error": status_message(request_language(), exc.key, **exc.details)}
         ), 400
     save_settings(current)
-    # Another open page shows a notice that the settings changed elsewhere.
-    live.publish("settings")
     STATUS_CACHE.clear()
     if current.get("discord_enabled"):
         # A running bot reads settings per turn; refresh its model list and
@@ -109,6 +107,10 @@ def apply_settings_update():
         start_discord_bot()
     else:
         stop_discord_bot()
+    # Another open page shows a notice that the settings changed elsewhere.
+    # Published last, so a page that reloads at once reads the new cache and
+    # the refreshed bot state, never the values about to be replaced.
+    live.publish("settings")
     return jsonify(
         {
             "ok": True,

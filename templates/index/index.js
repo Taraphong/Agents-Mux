@@ -2326,6 +2326,9 @@ document.querySelectorAll("nav button").forEach((button) =>
     $(`${surface}-view`).classList.add("active");
     updatePageTitle();
     if (button.dataset.view === "settings") {
+      // The form is about to reload with fresh values, so the notice that
+      // settings changed elsewhere is no longer useful here.
+      hideSettingsBanner();
       loadSettings();
       loadAuthSessions();
       loadServerStatus();
@@ -4878,6 +4881,10 @@ async function sendChatMessage(
       "/api/chat",
       payload,
       (name, event) => {
+        if (name === "usage") {
+          addLiveTokens(event);
+          return;
+        }
         if (!agentMode || !agentProgress) return;
         if (name === "tool_start") appendAgentToolStart(agentProgress, event);
         else if (name === "tool_result")
@@ -5194,6 +5201,7 @@ async function resumeActiveTurn() {
       activeTurn = null;
       chatBusy = false;
       chatBusyOwner = 0;
+      resetLiveTokens();
       updateSendState();
       $("input").focus();
       refreshContextReport();
@@ -5302,6 +5310,12 @@ function refreshOpenView() {
 $("live-settings-reload")?.addEventListener("click", () =>
   window.location.reload(),
 );
+// The Settings view reloads its form on arrival, so the "changed elsewhere"
+// notice has done its job once the user gets there.
+function hideSettingsBanner() {
+  const banner = $("live-settings-banner");
+  if (banner) banner.hidden = true;
+}
 // The tokens the running turn has spent so far, summed from the per-round
 // usage events the agent loop sends while it works.
 let liveTurnTokens = 0;
