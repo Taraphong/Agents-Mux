@@ -9,6 +9,8 @@ import hmac
 
 from flask import Blueprint, jsonify, redirect, render_template, request
 
+from core import live
+
 from core.auth import (
     AUTH_LOCK,
     auth_now,
@@ -145,6 +147,7 @@ def auth_sessions_list():
                 "last_seen_at": item.get("last_seen_at"),
                 "expires_at": item.get("expires_at"),
                 "current": item.get("id") == current.get("id"),
+                "online": str(item.get("id") or "") in live.online_sessions(),
             }
             for item in state["sessions"]
         ]

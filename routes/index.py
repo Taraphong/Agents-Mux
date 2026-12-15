@@ -20,7 +20,7 @@ from flask import (
 )
 
 from core import memory
-from core.auth import no_store
+from core.auth import current_auth_session, no_store
 from core.chat_guard import (
     answer_issues,
     chat_answer_repair_instruction,
@@ -77,7 +77,7 @@ from core.history import (
     save_work_handoff,
 )
 from core.http_cache import compress_response
-from core.log import APP_LOGS, APP_LOG_LOCK, log_event
+from core.log import APP_LOGS, APP_LOG_LOCK, last_seq, log_event
 from core.messages import normalize_language, request_language, status_message
 from core.model_cache import MODEL_LIST_ERROR_LOGGED, forget_model_names
 from core.prompts import build_system_prompt
@@ -430,10 +430,24 @@ def tools_execute():
 
 @index_bp.get("/api/logs")
 def logs_get():
-    """Return the in-memory diagnostic log entries."""
+    """Return the in-memory diagnostic log entries.
+
+    With ``?after=<seq>`` only the records written after that number come back,
+    so an open log view appends new lines instead of replacing its whole list.
+    """
+    after_arg = request.args.get("after")
+    after: int | None = None
+    if after_arg is not None:
+        try:
+            after = int(after_arg)
+        except ValueError:
+            after = None
     with APP_LOG_LOCK:
         items = list(APP_LOGS)
-    return jsonify({"items": items})
+        newest = last_seq()
+    if after is not None:
+        items = [item for item in items if int(item.get("seq") or 0) > after]
+    return jsonify({"items": items, "last_seq": newest})
 
 
 @index_bp.delete("/api/logs")
@@ -4007,21 +4021,34 @@ def live_changes():
     it.
     """
 
+    # A paired device counts as online while one of its visible pages holds
+    # this stream, so the device list in Settings can show who is connected.
+    session = current_auth_session() or {}
+    session_id = str(session.get("id") or "")
+
     def generate():
-        position = live.revision()
-        # The browser waits this long before it opens a dropped stream again.
-        yield "retry: 3000\n\n"
-        yield ": connected\n\n"
-        while True:
-            previous = position
-            position, topics = live.wait_since(position, timeout=LIVE_KEEPALIVE_SECONDS)
-            if position == previous:
-                # No change arrived, or the reader fell further behind than the
-                # buffer: keep the connection open and let the page poll.
-                yield ": keepalive\n\n"
-                continue
-            payload = {"revision": position, "topics": list(topics)}
-            yield f"event: change\ndata: {json.dumps(payload)}\n\n"
+        if session_id:
+            live.stream_open(session_id)
+        try:
+            position = live.revision()
+            # The browser waits this long before it opens a dropped stream again.
+            yield "retry: 3000\n\n"
+            yield ": connected\n\n"
+            while True:
+                previous = position
+                position, topics = live.wait_since(
+                    position, timeout=LIVE_KEEPALIVE_SECONDS
+                )
+                if position == previous:
+                    # No change arrived, or the reader fell further behind than the
+                    # buffer: keep the connection open and let the page poll.
+                    yield ": keepalive\n\n"
+                    continue
+                payload = {"revision": position, "topics": list(topics)}
+                yield f"event: change\ndata: {json.dumps(payload)}\n\n"
+        finally:
+            if session_id:
+                live.stream_close(session_id)
 
     response = Response(stream_with_context(generate()), mimetype="text/event-stream")
     response.headers["Cache-Control"] = "no-store"

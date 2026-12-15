@@ -13,6 +13,13 @@ import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
 import { liveTransition, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
+import {
+  HISTORY_SEEN_KEY,
+  markSeen,
+  parseSeen,
+  seedSeen,
+  unreadIds,
+} from "./history-seen.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./agent-steps.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
@@ -318,6 +325,9 @@ let currentLogs = [];
 let logsFilter = "system";
 const AGENT_LOG_PREFIXES = ["chat.", "tool.", "provider.", "schedule.", "discord."];
 let logsLoaded = false;
+// The number of the newest log line this page has; null loads the whole list.
+let logsLastSeq = null;
+const LOG_WINDOW = 1000;
 let logsError = "";
 let emptyConversationMode = "ready";
 let modelStatus = { key: "settings.modelNotFetched", vars: {}, title: "" };
@@ -2508,9 +2518,32 @@ async function loadLogs() {
   logsError = "";
   if (!logsLoaded) renderLogs();
   try {
-    const response = await fetch("/api/logs");
-    const data = await response.json();
-    currentLogs = Array.isArray(data.items) ? data.items : [];
+    let after = logsLastSeq;
+    let response = await fetch(
+      after === null ? "/api/logs" : `/api/logs?after=${after}`,
+    );
+    let data = await response.json();
+    let newest = typeof data.last_seq === "number" ? data.last_seq : null;
+    if (after !== null && (newest === null || newest < after)) {
+      // The server restarted and its counter began again, so a tail would miss
+      // the lines it wrote since. Read the whole list instead.
+      after = null;
+      response = await fetch("/api/logs");
+      data = await response.json();
+      newest = typeof data.last_seq === "number" ? data.last_seq : null;
+    }
+    const incoming = Array.isArray(data.items) ? data.items : [];
+    if (after === null) {
+      // First load, an older server, or a restarted server: replace the list.
+      currentLogs = incoming;
+    } else if (incoming.length) {
+      // Append only the lines that arrived since the last load.
+      currentLogs = currentLogs.concat(incoming);
+    }
+    if (newest !== null) logsLastSeq = newest;
+    if (currentLogs.length > LOG_WINDOW) {
+      currentLogs = currentLogs.slice(-LOG_WINDOW);
+    }
     logsLoaded = true;
   } catch (error) {
     logsError = error.message;
@@ -2558,6 +2591,7 @@ $("delete-logs").addEventListener("click", async () => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "delete failed");
     currentLogs = [];
+    logsLastSeq = 0;
     logsLoaded = true;
     renderLogs();
   } catch (error) {
@@ -5272,6 +5306,14 @@ function applyLiveChange(change) {
     return;
   }
   if (everything || topics.includes("history")) loadHistoryList();
+  if (everything || topics.includes("presence")) loadAuthSessions();
+  if (
+    (everything || topics.includes("logs")) &&
+    activeView() === "logs" &&
+    logsLoaded
+  ) {
+    loadLogs();
+  }
   const view = activeView();
   const loader = LIVE_VIEW_LOADERS[view];
   if (loader && (everything || topics.includes(view))) loader();
@@ -6961,6 +7003,15 @@ function renderAuthSessions(status = null, items = null, offlineKey = "") {
     meta.textContent = `${prefix}${t("auth.lastSeen", {
       time: formatAuthTime(item.last_seen_at),
     })}`;
+    if (item.online === true) {
+      // The device holds an open page right now.
+      const dot = document.createElement("span");
+      dot.className = "auth-online-dot";
+      dot.title = t("auth.online");
+      dot.setAttribute("role", "img");
+      dot.setAttribute("aria-label", t("auth.online"));
+      meta.append(" · ", dot, ` ${t("auth.online")}`);
+    }
     info.append(label, meta);
     const action = document.createElement("button");
     action.type = "button";
@@ -8785,13 +8836,16 @@ const HISTORY_ITEM_ICON =
 // icon-only rail where the "Pinned" heading is hidden.
 const HISTORY_PIN_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" /></svg>';
-function historyRows(items) {
+function historyRows(items, unread = new Set()) {
   return items
     .map((item) => {
       const title = escapeHtml(item.title || t("history.untitled"));
-      const ariaLabel = item.pinned
-        ? `${title} · ${escapeHtml(t("history.pinned"))}`
-        : title;
+      const isUnread = unread.has(item.id);
+      const unreadText = escapeHtml(t("history.unread"));
+      const ariaLabel = `${isUnread ? `${unreadText} · ` : ""}${title}${item.pinned ? ` · ${escapeHtml(t("history.pinned"))}` : ""}`;
+      const unreadDot = isUnread
+        ? `<span class="history-unread" title="${unreadText}"></span>`
+        : "";
       const classes = [
         "history-row",
         item.id === conversationId ? "active" : "",
@@ -8813,12 +8867,37 @@ function historyRows(items) {
         item.locked ? t("history.unlock") : t("history.lock"),
       );
       const deleteLabel = escapeHtml(t("history.delete"));
-      return `<div class="${classes}" data-history-row="${escapeHtml(item.id)}"><button class="history-item" data-history-id="${escapeHtml(item.id)}" title="${title}" aria-label="${ariaLabel}"><span class="history-icon">${HISTORY_ITEM_ICON}</span><span class="history-label">${pin}${lockedBadge}${title}</span></button><div class="history-actions"><button class="history-action" data-history-action="rename" data-history-id="${escapeHtml(item.id)}" title="${renameLabel}" aria-label="${renameLabel}">${ICONS.edit}</button><button class="history-action" data-history-action="${item.pinned ? "unpin" : "pin"}" data-history-id="${escapeHtml(item.id)}" title="${pinLabel}" aria-label="${pinLabel}">${item.pinned ? ICONS.pinFilled : ICONS.pin}</button><button class="history-action" data-history-action="${item.locked ? "unlock" : "lock"}" data-history-id="${escapeHtml(item.id)}" title="${lockLabel}" aria-label="${lockLabel}">${item.locked ? ICONS.unlock : ICONS.lock}</button><button class="history-action" data-history-action="delete" data-history-id="${escapeHtml(item.id)}" title="${deleteLabel}" aria-label="${deleteLabel}">${ICONS.trash}</button></div></div>`;
+      return `<div class="${classes}" data-history-row="${escapeHtml(item.id)}"><button class="history-item" data-history-id="${escapeHtml(item.id)}" title="${title}" aria-label="${ariaLabel}"><span class="history-icon">${HISTORY_ITEM_ICON}</span><span class="history-label">${unreadDot}${pin}${lockedBadge}${title}</span></button><div class="history-actions"><button class="history-action" data-history-action="rename" data-history-id="${escapeHtml(item.id)}" title="${renameLabel}" aria-label="${renameLabel}">${ICONS.edit}</button><button class="history-action" data-history-action="${item.pinned ? "unpin" : "pin"}" data-history-id="${escapeHtml(item.id)}" title="${pinLabel}" aria-label="${pinLabel}">${item.pinned ? ICONS.pinFilled : ICONS.pin}</button><button class="history-action" data-history-action="${item.locked ? "unlock" : "lock"}" data-history-id="${escapeHtml(item.id)}" title="${lockLabel}" aria-label="${lockLabel}">${item.locked ? ICONS.unlock : ICONS.lock}</button><button class="history-action" data-history-action="delete" data-history-id="${escapeHtml(item.id)}" title="${deleteLabel}" aria-label="${deleteLabel}">${ICONS.trash}</button></div></div>`;
     })
     .join("");
 }
+let historySeen = parseSeen(readHistorySeenRaw());
+function readHistorySeenRaw() {
+  try {
+    return localStorage.getItem(HISTORY_SEEN_KEY);
+  } catch (error) {
+    return null;
+  }
+}
+function rememberHistorySeen(next) {
+  historySeen = next;
+  try {
+    localStorage.setItem(HISTORY_SEEN_KEY, JSON.stringify(next));
+  } catch (error) {
+    // Storage blocked: the dots still work for this page.
+  }
+}
 function renderHistoryList(items) {
   currentHistoryItems = items;
+  const seeded = seedSeen(historySeen, items);
+  if (seeded !== historySeen) rememberHistorySeen(seeded);
+  // The open conversation counts as read up to its current version.
+  const activeItem = items.find((item) => item.id === conversationId);
+  if (activeItem) {
+    const marked = markSeen(historySeen, activeItem.id, activeItem.updated_at);
+    if (marked !== historySeen) rememberHistorySeen(marked);
+  }
+  const unread = unreadIds(historySeen, items, conversationId);
   const pinned = items.filter((item) => item.pinned);
   const grouped = {};
   items
@@ -8829,12 +8908,12 @@ function renderHistoryList(items) {
       (grouped[day] ||= []).push(item);
     });
   const pinnedHtml = pinned.length
-    ? `<div class="history-day"><span class="history-pin">${HISTORY_PIN_ICON}</span>${escapeHtml(t("history.pinned"))}</div>${historyRows(pinned)}`
+    ? `<div class="history-day"><span class="history-pin">${HISTORY_PIN_ICON}</span>${escapeHtml(t("history.pinned"))}</div>${historyRows(pinned, unread)}`
     : "";
   const daysHtml = Object.entries(grouped)
     .map(
       ([day, dayItems]) =>
-        `<div class="history-day">${escapeHtml(day)}</div>${historyRows(dayItems)}`,
+        `<div class="history-day">${escapeHtml(day)}</div>${historyRows(dayItems, unread)}`,
     )
     .join("");
   $("history-list").innerHTML =

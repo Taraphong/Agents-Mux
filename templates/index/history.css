@@ -26,6 +26,26 @@
   align-items: center;
   border-radius: 8px;
 }
+/* A conversation that changed on another device since it was last opened. */
+.history-unread {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #60a5fa;
+  vertical-align: middle;
+}
+
+/* A paired device that holds an open page right now. */
+.auth-online-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  vertical-align: middle;
+}
 .history-row:hover {
   background: #202b49;
 }

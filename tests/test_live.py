@@ -114,6 +114,47 @@ def test_the_live_endpoint_streams_one_change_event():
     stream.close()
 
 
+def test_logs_after_returns_only_newer_records(monkeypatch, tmp_path):
+    import core.log as log_module
+
+    monkeypatch.setattr(log_module, "LOG_FILE", tmp_path / "app.log")
+    client = make_client()
+    full = client.get("/api/logs").get_json()
+    assert isinstance(full["last_seq"], int)
+    marker = "after-marker-1"
+    log_module.log_event("live-test", marker)
+    tail = client.get(f"/api/logs?after={full['last_seq']}").get_json()
+    # A background thread may log at the same time, so keep this record only.
+    assert all(int(item.get("seq") or 0) > full["last_seq"] for item in tail["items"])
+    items = [item for item in tail["items"] if item.get("event") == "live-test"]
+    assert len(items) == 1
+    assert items[0]["message"] == marker
+    assert items[0]["seq"] > 0
+    assert tail["last_seq"] >= items[0]["seq"]
+
+
+def test_an_open_stream_marks_its_device_online():
+    start = live.revision()
+    live.stream_open("device-1")
+    try:
+        assert "device-1" in live.online_sessions()
+        assert live.wait_since(start, timeout=0)[1] == ("presence",)
+    finally:
+        live.stream_close("device-1")
+    assert "device-1" not in live.online_sessions()
+
+
+def test_a_device_stays_online_while_any_stream_is_open():
+    live.stream_open("device-2")
+    live.stream_open("device-2")
+    live.stream_close("device-2")
+    try:
+        assert "device-2" in live.online_sessions()
+    finally:
+        live.stream_close("device-2")
+    assert "device-2" not in live.online_sessions()
+
+
 def test_one_reader_does_not_consume_another_readers_topics():
     start = live.revision()
     live.publish("schedule")

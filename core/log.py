@@ -17,6 +17,7 @@ from flask import g, has_request_context
 
 from core.config import LOG_FILE
 from core.env import env_int
+from core.live import publish as publish_live_change
 from core.redaction import redact_secrets
 
 # The in-memory log is a rolling window: a server that runs for weeks on Termux
@@ -33,6 +34,27 @@ LOG_RETENTION_DAYS = env_int("AI_WEB_LOG_RETENTION_DAYS", 30, 0)
 # instead of on every event.
 LOG_PRUNE_INTERVAL_SECONDS = 3600
 _last_prune_at = 0.0
+# Each new record carries a number that only grows, so an open page can ask
+# for the records after the last one it has instead of the whole list.
+_seq = 0
+_SEQ_LOCK = threading.Lock()
+# Logs are written for many small events; the page is told at most this often.
+LOG_SIGNAL_SECONDS = 2.0
+_last_log_signal = 0.0
+
+
+def _next_seq() -> int:
+    """Return the next record number."""
+    global _seq
+    with _SEQ_LOCK:
+        _seq += 1
+        return _seq
+
+
+def last_seq() -> int:
+    """Return the number of the newest record, or 0 before the first one."""
+    with _SEQ_LOCK:
+        return _seq
 
 
 def _record_time(line: str) -> datetime | None:
@@ -116,6 +138,7 @@ def log_event(event: str, message: str, **details: Any) -> None:
             continue
         safe_details[key] = redact_secrets(str(value))[:500]
     record = {
+        "seq": _next_seq(),
         "time": datetime.now().astimezone().isoformat(timespec="seconds"),
         "event": str(event)[:60],
         "message": redact_secrets(str(message))[:500],
@@ -136,3 +159,10 @@ def log_event(event: str, message: str, **details: Any) -> None:
     # details stay in APP_LOGS/log file below, where redaction has run, so a
     # credential can never be written here as clear text.
     LOGGER.info("%s", event)
+    # Tell open pages that new lines exist, but not for every single line: a
+    # burst of events must not wake the stream once per line.
+    global _last_log_signal
+    now = time.monotonic()
+    if now - _last_log_signal >= LOG_SIGNAL_SECONDS:
+        _last_log_signal = now
+        publish_live_change("logs")
