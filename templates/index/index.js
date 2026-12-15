@@ -2523,7 +2523,12 @@ logsScrollContainers().forEach((element) => {
   element.addEventListener("scroll", updateLogsScrollTopVisibility, { passive: true });
 });
 $("logs-scroll-top").addEventListener("click", scrollLogsToTop);
+let logsLoadInFlight = false;
+let logsLoadGeneration = 0;
 async function loadLogs() {
+  if (logsLoadInFlight) return;
+  logsLoadInFlight = true;
+  const generation = logsLoadGeneration;
   logsError = "";
   if (!logsLoaded) renderLogs();
   try {
@@ -2541,6 +2546,7 @@ async function loadLogs() {
       data = await response.json();
       newest = typeof data.last_seq === "number" ? data.last_seq : null;
     }
+    if (generation !== logsLoadGeneration) return;
     const incoming = Array.isArray(data.items) ? data.items : [];
     if (after === null) {
       // First load, an older server, or a restarted server: replace the list.
@@ -2555,9 +2561,12 @@ async function loadLogs() {
     }
     logsLoaded = true;
   } catch (error) {
+    if (generation !== logsLoadGeneration) return;
     logsError = error.message;
+  } finally {
+    if (generation === logsLoadGeneration) logsLoadInFlight = false;
   }
-  renderLogs();
+  if (generation === logsLoadGeneration) renderLogs();
 }
 $("refresh-logs").addEventListener("click", loadLogs);
 $("save-logs").addEventListener("click", async () => {
@@ -2596,6 +2605,8 @@ $("delete-logs").addEventListener("click", async () => {
   const button = $("delete-logs");
   button.disabled = true;
   try {
+    logsLoadGeneration += 1;
+    logsLoadInFlight = false;
     const response = await fetch("/api/logs", { method: "DELETE" });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "delete failed");
