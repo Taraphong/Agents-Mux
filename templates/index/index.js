@@ -5926,12 +5926,16 @@ async function refreshScheduleModels(provider, selected = "") {
 }
 $("schedule-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const submitButton = $("schedule-submit");
+  if (submitButton.disabled) return;
   const editing = Boolean(currentScheduleEditingId);
   const provider = $("schedule-provider").value;
   const model = $("schedule-model").value;
   if (provider && !model) {
     return showNotice(t("schedule.modelRequired"), true);
   }
+  submitButton.disabled = true;
+  try {
   const response = await fetch(editing ? `/api/schedules/${currentScheduleEditingId}` : "/api/schedules", {
     method: editing ? "PATCH" : "POST",
     headers: { "Content-Type": "application/json" },
