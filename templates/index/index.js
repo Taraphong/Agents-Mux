@@ -7531,6 +7531,7 @@ async function loadSettings() {
     // the status instead of an unhandled rejection.
     if (!r.ok) throw new Error(`${r.status}`);
     s = await r.json();
+    if (generation !== settingsLoadGeneration) return;
   } catch (error) {
     showNotice(t("settings.loadFailed", { error: error.message }), true);
     return;
@@ -7558,12 +7559,15 @@ async function loadSettings() {
   // this card, not the rest of the form.
   try {
     await renderToolApprovalPolicies(s.tool_approval_policies);
+    if (generation !== settingsLoadGeneration) return;
   } catch (error) {
+    if (generation !== settingsLoadGeneration) return;
     showNotice(
       t("settings.toolApprovalsLoadFailed", { error: error.message }),
       true,
     );
   }
+  if (generation !== settingsLoadGeneration) return;
   visibleModels =
     s.visible_models && typeof s.visible_models === "object"
       ? { ...s.visible_models }
@@ -7684,11 +7688,14 @@ async function loadSettings() {
   $("api_key").value = "";
   updateApiKeyHint($("provider").value);
   await fetchModels($("provider").value, s.model ?? "");
+  if (generation !== settingsLoadGeneration) return;
   await refreshMemoryModelOptions($("memory_provider").value);
+  if (generation !== settingsLoadGeneration) return;
   await fetchFallbackModels(
     $("fallback_provider_select").value,
     s.fallback_model ?? "",
   );
+  if (generation !== settingsLoadGeneration) return;
   updateRanges();
 }
 function updateRanges() {
@@ -8318,9 +8325,9 @@ $("save").addEventListener("click", async () => {
     $("save").disabled = false;
     $("save").textContent = t("settings.save");
   };
+  $("save").disabled = true;
   try {
     if (apiKey && apiKey !== "••••••••") {
-      $("save").disabled = true;
       $("save").textContent = t("notice.testing");
       const testResponse = await fetch("/api/settings/test", {
         method: "POST",
