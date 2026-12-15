@@ -80,10 +80,13 @@ def test_logs_after_returns_only_newer_records(monkeypatch, tmp_path):
     marker = "after-marker-1"
     log_module.log_event("live-test", marker)
     tail = client.get(f"/api/logs?after={full['last_seq']}").get_json()
-    assert [item["event"] for item in tail["items"]] == ["live-test"]
-    assert tail["items"][0]["message"] == marker
-    assert tail["items"][0]["seq"] > 0
-    assert tail["last_seq"] == full["last_seq"] + 1
+    # A background thread may log at the same time, so keep this record only.
+    assert all(int(item.get("seq") or 0) > full["last_seq"] for item in tail["items"])
+    items = [item for item in tail["items"] if item.get("event") == "live-test"]
+    assert len(items) == 1
+    assert items[0]["message"] == marker
+    assert items[0]["seq"] > 0
+    assert tail["last_seq"] >= items[0]["seq"]
 
 
 def test_an_open_stream_marks_its_device_online():

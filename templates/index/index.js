@@ -2517,19 +2517,22 @@ async function loadLogs() {
   logsError = "";
   if (!logsLoaded) renderLogs();
   try {
-    const after = logsLastSeq;
-    const response = await fetch(
+    let after = logsLastSeq;
+    let response = await fetch(
       after === null ? "/api/logs" : `/api/logs?after=${after}`,
     );
-    const data = await response.json();
+    let data = await response.json();
+    let newest = typeof data.last_seq === "number" ? data.last_seq : null;
+    if (after !== null && (newest === null || newest < after)) {
+      // The server restarted and its counter began again, so a tail would miss
+      // the lines it wrote since. Read the whole list instead.
+      after = null;
+      response = await fetch("/api/logs");
+      data = await response.json();
+      newest = typeof data.last_seq === "number" ? data.last_seq : null;
+    }
     const incoming = Array.isArray(data.items) ? data.items : [];
-    const newest = typeof data.last_seq === "number" ? data.last_seq : null;
-    if (
-      after === null ||
-      newest === null ||
-      logsLastSeq === null ||
-      newest < logsLastSeq
-    ) {
+    if (after === null) {
       // First load, an older server, or a restarted server: replace the list.
       currentLogs = incoming;
     } else if (incoming.length) {
