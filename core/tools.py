@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from core.boolean import parse_bool
 from core.config import (
     APPROVAL_TTL_SECONDS,
     AUTH_FILE,
@@ -539,7 +540,7 @@ def _handle_create_schedule(
         "model": model,
         "discord_channel_id": discord_channel_id,
         "key_names": key_names,
-        "enabled": bool(arguments.get("enabled", True)),
+        "enabled": parse_bool(arguments.get("enabled", True), False),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "last_run_at": None,
         "last_status": None,
@@ -674,7 +675,7 @@ def _handle_update_schedule(
         if "key_names" in arguments:
             job["key_names"] = normalize_key_names(arguments["key_names"])
         if "enabled" in arguments:
-            job["enabled"] = bool(arguments["enabled"])
+            job["enabled"] = parse_bool(arguments["enabled"], job.get("enabled", True))
         save_schedules(jobs)
     log_event("schedule.updated", f"Updated scheduled job {job['name']}", job=job_id)
     return tool_ok(

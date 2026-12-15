@@ -133,6 +133,21 @@ def test_logs_after_returns_only_newer_records(monkeypatch, tmp_path):
     assert tail["last_seq"] >= items[0]["seq"]
 
 
+def test_logs_endpoint_skips_records_with_invalid_sequence_numbers(monkeypatch):
+    from routes import index as index_routes
+
+    monkeypatch.setattr(
+        index_routes,
+        "APP_LOGS",
+        __import__("collections").deque(
+            [{"seq": "oops", "event": "bad"}, {"seq": 2, "event": "ok"}]
+        ),
+    )
+    response = make_client().get("/api/logs?after=1")
+    assert response.status_code == 200
+    assert [item["event"] for item in response.get_json()["items"]] == ["ok"]
+
+
 def test_an_open_stream_marks_its_device_online():
     start = live.revision()
     live.stream_open("device-1")
