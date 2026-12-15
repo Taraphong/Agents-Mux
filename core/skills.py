@@ -18,6 +18,7 @@ only when a workflow step needs them (progressive disclosure).
 import json
 import os
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -242,8 +243,23 @@ def skill_document(name: str, description: str | None, content: str) -> str:
     return "---\n" + "\n".join(lines) + f"\n---\n\n{body}\n"
 
 
-def _write_skill_file(directory: Path, relative_path: str, content: Any) -> str:
-    """Write one resource file, keeping it inside scripts/, references/ or assets/."""
+def _atomic_write_text(path: Path, content: str, executable: bool = False) -> None:
+    """Write *content* via a temp file in the same folder, then replace."""
+    temp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temp_path.write_text(content, encoding="utf-8")
+        if executable:
+            temp_path.chmod(0o755)
+        os.replace(temp_path, path)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink(missing_ok=True)
+
+
+def _skill_resource_target(
+    directory: Path, relative_path: str, content: Any
+) -> tuple[str, Path]:
+    """Validate one resource and return its normalized path and target file."""
     if not isinstance(content, str):
         raise ValueError("Skill resource contents must be text")
     if len(content.encode("utf-8")) > TOOL_MAX_WRITE_BYTES:
@@ -261,12 +277,19 @@ def _write_skill_file(directory: Path, relative_path: str, content: Any) -> str:
     # CodeQL's py/path-injection query accepts elsewhere in the project.
     if not target_text.startswith(SKILLS_ROOT_TEXT + os.sep):
         raise PermissionError("The skill resource path is outside the allowed folder")
-    path = Path(target_text)
+    return "/".join(parts), Path(target_text)
+
+
+def _write_skill_file(directory: Path, relative_path: str, content: Any) -> str:
+    """Write one resource file, keeping it inside scripts/, references/ or assets/."""
+    normalized, path = _skill_resource_target(directory, relative_path, content)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    if parts[0] == "scripts" and path.suffix in {".sh", ".py"}:
-        path.chmod(0o755)
-    return "/".join(parts)
+    _atomic_write_text(
+        path,
+        content,
+        executable=normalized.startswith("scripts/") and path.suffix in {".sh", ".py"},
+    )
+    return normalized
 
 
 def save_skill(
@@ -306,11 +329,25 @@ def save_skill(
     if not target_text.startswith(SKILLS_ROOT_TEXT + os.sep):
         raise PermissionError("The skill path is outside the allowed folder")
     directory.mkdir(parents=True, exist_ok=True)
+    # Validate every resource before writing any of them, so an invalid entry
+    # late in the map cannot leave new resources paired with a missing or
+    # stale SKILL.md.
+    targets = [
+        _skill_resource_target(directory, str(relative_path), file_content)
+        for relative_path, file_content in (files or {}).items()
+    ]
     written = []
-    for relative_path, file_content in (files or {}).items():
-        written.append(_write_skill_file(directory, str(relative_path), file_content))
+    for (normalized, path), file_content in zip(targets, (files or {}).values()):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_text(
+            path,
+            file_content,
+            executable=normalized.startswith("scripts/")
+            and path.suffix in {".sh", ".py"},
+        )
+        written.append(normalized)
     path = Path(target_text)
-    path.write_text(document, encoding="utf-8")
+    _atomic_write_text(path, document)
     meta, _body = parse_skill_frontmatter(document)
     return {
         "name": directory.name,

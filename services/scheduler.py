@@ -418,7 +418,50 @@ def start_job(job: dict[str, Any]) -> None:
     threading.Thread(target=execute_schedule, args=(job,), daemon=True).start()
 
 
-def run_due_jobs(now: datetime) -> None:
+def _missed_occurrence(job: dict[str, Any], now: datetime) -> datetime | None:
+    """Return the most recent cron minute <= now that has not run yet.
+
+    Only occurrences at or after the job's creation and after its recorded
+    last run count: a job created after today's occurrence (or one that
+    already ran it) must not fire at once when the server restarts. The
+    lookback is bounded so a long-dead server replays at most one run.
+    """
+    try:
+        created_at = datetime.fromisoformat(str(job.get("created_at") or ""))
+    except ValueError:
+        created_at = None
+    if created_at is not None and created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=now.tzinfo)
+    last_run: datetime | None = None
+    last_key = str(job.get("last_run_key") or "")
+    if last_key:
+        try:
+            last_run = datetime.strptime(last_key, "%Y-%m-%d %H:%M").replace(
+                tzinfo=now.tzinfo
+            )
+        except ValueError:
+            last_run = None
+    candidate = now.replace(second=0, microsecond=0)
+    earliest = candidate - timedelta(days=8)
+    while candidate >= earliest:
+        try:
+            if cron_matches(str(job.get("schedule") or ""), candidate):
+                break
+        except (TypeError, ValueError):
+            return None
+        candidate -= timedelta(minutes=1)
+    else:
+        return None
+    if created_at is not None and candidate < created_at.replace(
+        second=0, microsecond=0
+    ):
+        return None
+    if last_run is not None and candidate <= last_run:
+        return None
+    return candidate
+
+
+def run_due_jobs(now: datetime, catch_up: bool = False) -> None:
     """Start every enabled job whose cron matches this minute.
 
     Kept apart from the loop so the cron decision can be tested without waiting
@@ -433,20 +476,30 @@ def run_due_jobs(now: datetime) -> None:
         # minute, which for a daily job used to be a whole day later.
         pending_retry = retry_moment(job.get("retry_at"))
         is_retry = pending_retry is not None and pending_retry <= now
+        effective_key = minute_key
         if not is_retry:
-            if job.get("last_run_key") == minute_key:
+            # On the first check after a restart, an occurrence that passed
+            # while the server was down (or suspended) runs once instead of
+            # being silently skipped until the next occurrence.
+            missed = _missed_occurrence(job, now) if catch_up else None
+            if missed is not None and missed < now.replace(second=0, microsecond=0):
+                effective_key = missed.strftime("%Y-%m-%d %H:%M")
+            elif job.get("last_run_key") == minute_key:
                 continue
-            try:
-                due = cron_matches(job["schedule"], now)
-            except (KeyError, TypeError, ValueError):
-                # Only a broken cron expression lands here: a save failure below must
-                # not be reported as an invalid schedule.
-                update_schedule(
-                    job.get("id", ""), last_status="failed", last_error="invalid_cron"
-                )
-                continue
-            if not due:
-                continue
+            else:
+                try:
+                    due = cron_matches(job["schedule"], now)
+                except (KeyError, TypeError, ValueError):
+                    # Only a broken cron expression lands here: a save failure below must
+                    # not be reported as an invalid schedule.
+                    update_schedule(
+                        job.get("id", ""),
+                        last_status="failed",
+                        last_error="invalid_cron",
+                    )
+                    continue
+                if not due:
+                    continue
         job_id = str(job.get("id") or "")
         if not job_id:
             continue
@@ -476,10 +529,14 @@ def run_due_jobs(now: datetime) -> None:
                 # chain: inheriting the old count made a frequent job give up
                 # after three failures spread over unrelated runs.
                 job.update(
-                    {"last_run_key": minute_key, "retry_at": "", "retry_attempt": 0}
+                    {
+                        "last_run_key": effective_key,
+                        "retry_at": "",
+                        "retry_attempt": 0,
+                    }
                 )
                 update_schedule(
-                    job_id, last_run_key=minute_key, retry_at="", retry_attempt=0
+                    job_id, last_run_key=effective_key, retry_at="", retry_attempt=0
                 )
             start_job(job)
         except Exception:
@@ -491,19 +548,21 @@ def run_due_jobs(now: datetime) -> None:
 def schedule_loop() -> None:
     """Check due jobs every 15 seconds and dispatch them in threads."""
     last_minute = ""
+    first_check = True
     while True:
         now = datetime.now().astimezone()
         minute_key = now.strftime("%Y-%m-%d %H:%M")
         if minute_key != last_minute:
             last_minute = minute_key
             try:
-                run_due_jobs(now)
+                run_due_jobs(now, catch_up=first_check)
             except OSError as exc:
                 log_event(
                     "schedule.error",
                     "Could not read or save the scheduled jobs",
                     error=str(exc),
                 )
+            first_check = False
         time.sleep(15)
 
 

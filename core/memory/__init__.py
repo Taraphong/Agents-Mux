@@ -61,7 +61,6 @@ from .index import (
     _get_meta,
     _session,
     _set_meta,
-    capabilities,
     ensure_storage,
     safe_capabilities,
 )
@@ -325,27 +324,39 @@ def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
             ensure_storage()
     except sqlite3.DatabaseError:
         pass
-    with _session() as connection:
-        counts = {
-            row["state"]: int(row["count"])
-            for row in connection.execute(
-                "SELECT state, COUNT(*) AS count FROM candidate GROUP BY state"
+    # A corrupt or locked database must degrade to an empty report, not a
+    # 500: the status page is how the user would see what is wrong.
+    counts: dict[str, int] = {}
+    last_run = ""
+    last_status = ""
+    last_date = ""
+    last_stats = "{}"
+    stored_messages = 0
+    conversations = 0
+    try:
+        with _session() as connection:
+            counts = {
+                row["state"]: int(row["count"])
+                for row in connection.execute(
+                    "SELECT state, COUNT(*) AS count FROM candidate GROUP BY state"
+                )
+            }
+            last_run = _get_meta(connection, "last_run_at", "")
+            last_status = _get_meta(connection, "last_run_status", "")
+            last_date = _get_meta(connection, "last_run_date", "")
+            last_stats = _get_meta(connection, "last_stats", "{}")
+            stored_messages = int(
+                connection.execute("SELECT COUNT(*) AS count FROM message").fetchone()[
+                    "count"
+                ]
             )
-        }
-        last_run = _get_meta(connection, "last_run_at", "")
-        last_status = _get_meta(connection, "last_run_status", "")
-        last_date = _get_meta(connection, "last_run_date", "")
-        last_stats = _get_meta(connection, "last_stats", "{}")
-        stored_messages = int(
-            connection.execute("SELECT COUNT(*) AS count FROM message").fetchone()[
-                "count"
-            ]
-        )
-        conversations = int(
-            connection.execute("SELECT COUNT(*) AS count FROM source").fetchone()[
-                "count"
-            ]
-        )
+            conversations = int(
+                connection.execute("SELECT COUNT(*) AS count FROM source").fetchone()[
+                    "count"
+                ]
+            )
+    except sqlite3.DatabaseError:
+        pass
     try:
         parsed_stats = json.loads(last_stats)
     except json.JSONDecodeError:
@@ -379,7 +390,7 @@ def status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
             "dreams_file": str(DREAMS_FILE),
             "database": str(DATABASE_FILE),
         },
-        "capabilities": capabilities(),
+        "capabilities": safe_capabilities(),
     }
 
 

@@ -15,6 +15,7 @@ from core.auth import (
     AUTH_LOCK,
     auth_now,
     auth_session_tokens,
+    clear_pairing_failures,
     consume_pairing_key,
     create_auth_session,
     current_auth_session,
@@ -22,9 +23,8 @@ from core.auth import (
     hash_auth_token,
     load_auth_state,
     no_store,
-    pairing_attempt_allowed,
     prune_auth_state,
-    record_pairing_failure,
+    record_pairing_attempt,
     revoke_auth_session,
     save_auth_state,
 )
@@ -97,15 +97,17 @@ def auth_pair():
         return jsonify({"ok": True, "redirect": "/"})
     body = request.get_json(silent=True) or {}
     client_ip = request.remote_addr or "unknown"
-    if not pairing_attempt_allowed(client_ip):
+    # Count the attempt before checking the key: parallel requests cannot all
+    # slip past the limit before a failure is recorded.
+    if not record_pairing_attempt(client_ip):
         return jsonify(
             {"error": status_message(request_language(), "pairing_rate_limited")}
         ), 429
     if not consume_pairing_key(body.get("key")):
-        record_pairing_failure(client_ip)
         return jsonify(
             {"error": status_message(request_language(), "pairing_key_invalid")}
         ), 401
+    clear_pairing_failures(client_ip)
     token = create_auth_session(
         label=str(body.get("label") or ""),
         user_agent=request.headers.get("User-Agent", ""),

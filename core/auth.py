@@ -33,6 +33,10 @@ from core.config import (
 
 AUTH_LOCK = threading.Lock()
 AUTH_PAIRING_FAILURES: dict[str, list[float]] = {}
+# Cap on tracked client addresses. When the table is full, a *new* address is
+# denied instead of evicting another client's counter (which an attacker
+# could use to reset their own budget by flooding the table).
+AUTH_PAIRING_FAILURE_LIMIT = 500
 
 
 def empty_auth_state() -> dict[str, Any]:
@@ -175,53 +179,75 @@ def consume_pairing_key(raw_key: Any) -> bool:
     return matched
 
 
+def _recent_pairing_stamps(client_ip: str, now: float) -> list[float]:
+    """Prune one client's expired failure stamps. Caller must hold AUTH_LOCK."""
+    recent = [
+        stamp
+        for stamp in AUTH_PAIRING_FAILURES.get(client_ip, [])
+        if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
+    ]
+    if recent:
+        AUTH_PAIRING_FAILURES[client_ip] = recent
+    else:
+        AUTH_PAIRING_FAILURES.pop(client_ip, None)
+    return recent
+
+
+def _prune_pairing_failures(now: float) -> None:
+    """Age out every client's expired stamps. Caller must hold AUTH_LOCK."""
+    for ip in list(AUTH_PAIRING_FAILURES.keys()):
+        _recent_pairing_stamps(ip, now)
+
+
 def pairing_attempt_allowed(client_ip: str) -> bool:
     """Rate-limit pairing attempts per client address."""
     now = time.time()
     with AUTH_LOCK:
-        stamps = AUTH_PAIRING_FAILURES.get(client_ip, [])
-        recent = [
-            stamp for stamp in stamps if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
-        ]
-        if recent:
-            AUTH_PAIRING_FAILURES[client_ip] = recent
-        else:
-            AUTH_PAIRING_FAILURES.pop(client_ip, None)
+        recent = _recent_pairing_stamps(client_ip, now)
+        if client_ip not in AUTH_PAIRING_FAILURES and (
+            len(AUTH_PAIRING_FAILURES) >= AUTH_PAIRING_FAILURE_LIMIT
+        ):
+            return False
         return len(recent) < AUTH_PAIRING_MAX_FAILURES
+
+
+def record_pairing_attempt(client_ip: str) -> bool:
+    """Count one pairing attempt atomically; False when the budget is spent.
+
+    Counting at admission (rather than after a failure is known) closes the
+    race where parallel requests all pass the check before any failure is
+    recorded. A successful pairing clears the counter again.
+    """
+    now = time.time()
+    with AUTH_LOCK:
+        _prune_pairing_failures(now)
+        recent = AUTH_PAIRING_FAILURES.get(client_ip, [])
+        if len(recent) >= AUTH_PAIRING_MAX_FAILURES:
+            return False
+        if client_ip not in AUTH_PAIRING_FAILURES and (
+            len(AUTH_PAIRING_FAILURES) >= AUTH_PAIRING_FAILURE_LIMIT
+        ):
+            return False
+        AUTH_PAIRING_FAILURES[client_ip] = [*recent, now]
+        return True
+
+
+def clear_pairing_failures(client_ip: str) -> None:
+    """Forget one client's failure stamps after a successful pairing."""
+    with AUTH_LOCK:
+        AUTH_PAIRING_FAILURES.pop(client_ip, None)
 
 
 def record_pairing_failure(client_ip: str) -> None:
     """Remember a failed pairing attempt for rate limiting."""
     with AUTH_LOCK:
         now = time.time()
-        # Age out old entries for every known IP so the dict cannot grow
-        # without limit from spoofed or rotated addresses.
-        for ip in list(AUTH_PAIRING_FAILURES.keys()):
-            stamps = [
-                stamp
-                for stamp in AUTH_PAIRING_FAILURES[ip]
-                if now - stamp < AUTH_PAIRING_FAILURE_WINDOW
-            ]
-            if stamps:
-                AUTH_PAIRING_FAILURES[ip] = stamps
-            else:
-                AUTH_PAIRING_FAILURES.pop(ip, None)
-        # Cap the dict size: when full and client_ip is not already tracked,
-        # evict an entry other than client_ip so the attacker cannot reset
-        # their own counter by filling the dict.
-        if client_ip not in AUTH_PAIRING_FAILURES and len(AUTH_PAIRING_FAILURES) >= 500:
-            candidates = [ip for ip in AUTH_PAIRING_FAILURES if ip != client_ip]
-            if candidates:
-                oldest_ip = min(
-                    candidates,
-                    key=lambda ip: (
-                        min(AUTH_PAIRING_FAILURES[ip])
-                        if AUTH_PAIRING_FAILURES[ip]
-                        else now
-                    ),
-                )
-                AUTH_PAIRING_FAILURES.pop(oldest_ip, None)
-        AUTH_PAIRING_FAILURES.setdefault(client_ip, []).append(time.time())
+        _prune_pairing_failures(now)
+        if client_ip not in AUTH_PAIRING_FAILURES and (
+            len(AUTH_PAIRING_FAILURES) >= AUTH_PAIRING_FAILURE_LIMIT
+        ):
+            return
+        AUTH_PAIRING_FAILURES.setdefault(client_ip, []).append(now)
 
 
 def create_auth_session(

@@ -32,6 +32,14 @@ def mask_unterminated_pem(text: str, starts_inside: bool = False) -> str:
     ranges: list[tuple[int, int]] = []
     inside = starts_inside
     opened_at = 0
+    # A BEGIN can sit further back than the lookback window (or straddle the
+    # cut) while its END is in this text: an END seen before any BEGIN means
+    # the text from the start belongs to that key block, so mask from the top.
+    if not inside:
+        first = next(PEM_MARKER_PATTERN.finditer(text), None)
+        if first is not None and not first.group(0).startswith("-----BEGIN"):
+            inside = True
+            opened_at = 0
     for match in PEM_MARKER_PATTERN.finditer(text):
         if match.group(0).startswith("-----BEGIN"):
             if not inside:
@@ -63,7 +71,14 @@ def mask_url_credentials(value: Any) -> str:
         scheme = match.group("scheme")
         userinfo = match.group("userinfo")
         user = userinfo.split(":", 1)[0] if ":" in userinfo else ""
-        return f"{scheme}{user}:{MASKED_VALUE}@" if user else f"{scheme}{MASKED_VALUE}@"
+        password = userinfo.split(":", 1)[1] if ":" in userinfo else ""
+        # "https://TOKEN:@host" carries the whole credential as the user name;
+        # only a real user:password pair keeps the user name readable.
+        return (
+            f"{scheme}{user}:{MASKED_VALUE}@"
+            if user and password
+            else f"{scheme}{MASKED_VALUE}@"
+        )
 
     return URL_USERINFO_PATTERN.sub(replace, text)
 
@@ -80,7 +95,7 @@ def redact_command_output(text: str, secrets_found: list[str]) -> str:
 # OpenWeather calls carry the key as `appid=`, and a model that saw such a URL
 # can echo it, so the parameter is masked like the other key names.
 SECRET_QUERY_PATTERN = re.compile(
-    r"([?&](?:key|api_key|api-key|appid|token|access_token)=)[^&\s\"'<>]+",
+    r"([?&](?:key|api[_-]?key|appid|token|access[_-]?token|password)=)[^&\s\"'<>]+",
     re.IGNORECASE,
 )
 
