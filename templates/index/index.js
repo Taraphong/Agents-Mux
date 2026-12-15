@@ -13,6 +13,13 @@ import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
 import { liveTransition, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
+import {
+  HISTORY_SEEN_KEY,
+  markSeen,
+  parseSeen,
+  seedSeen,
+  unreadIds,
+} from "./history-seen.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./agent-steps.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
