@@ -8882,6 +8882,8 @@ loadUpdateState().then(() => {
   if (updateState.running) pollUpdateState();
 });
 $("create-skill").addEventListener("click", async () => {
+  const button = $("create-skill");
+  if (button.disabled) return;
   const name = $("new-skill-name").value.trim();
   const description = $("new-skill-description").value.trim();
   const content = $("new-skill-content").value.trim();
