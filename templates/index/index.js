@@ -8674,6 +8674,10 @@ async function loadUpdateState(options = {}) {
     } else if (savedSource === "branch" && savedTarget) {
       $("update-source").value = "branch";
       $("update-branch").value = savedTarget;
+    } else if (savedSource === "latest") {
+      $("update-source").value = "latest";
+      $("update-tag").value = "";
+      $("update-branch").value = "";
     } else {
       $("update-source").value = "branch";
       $("update-branch").value = "main";
