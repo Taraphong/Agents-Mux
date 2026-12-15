@@ -137,8 +137,8 @@ def split_discord_message(text: str, limit: int = 2000) -> list[str]:
     while len(text) > limit:
         # Break just after the last newline inside the limit so joining the
         # chunks reproduces the original text exactly.
-        newline = text.rfind("\n", 0, limit + 1)
-        cut = newline + 1 if newline > 0 else limit
+        newline = text.rfind("\n", 0, limit)
+        cut = newline + 1 if newline >= 0 else limit
         chunks.append(text[:cut])
         text = text[cut:]
     if text:

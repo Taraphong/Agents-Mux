@@ -221,6 +221,23 @@ def test_split_falls_back_to_a_hard_cut_for_one_long_line():
     assert [len(chunk) for chunk in chunks] == [2000, 2000, 500]
 
 
+@pytest.mark.parametrize(
+    "text,limit",
+    [
+        ("a" * 5 + "\nrest", 5),
+        ("a" * 4 + "\nrest", 5),
+        ("\n" + "a" * 6, 5),
+        ("a\nb\nc\nd\ne\nf\ng\nh", 3),
+        ("x\ny", 1),
+    ],
+)
+def test_split_chunks_never_exceed_limit_and_preserves_text(text, limit):
+    chunks = discord_bot.split_discord_message(text, limit=limit)
+
+    assert all(len(chunk) <= limit for chunk in chunks)
+    assert "".join(chunks) == text
+
+
 def test_split_keeps_short_text_and_answers_empty_text():
     assert discord_bot.split_discord_message("hello") == ["hello"]
     assert discord_bot.split_discord_message("") == ["(No response text)"]
