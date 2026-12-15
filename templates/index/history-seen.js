@@ -51,6 +51,9 @@ export function parseSeen(raw) {
  */
 export function seedSeen(state, items) {
   if (state.ready) return state;
+  // An empty list is not a baseline: waiting for the first real list keeps a
+  // conversation that appears later from being marked unread.
+  if (!Array.isArray(items) || !items.length) return state;
   /** @type {Record<string, string>} */
   const next = { ...state.items };
   for (const item of Array.isArray(items) ? items : []) {

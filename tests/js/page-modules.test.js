@@ -233,6 +233,12 @@ test("history seen marks only conversations that changed on another device", () 
     { id: "a", updated_at: "2026-01-01T10:00:00" },
     { id: "b", updated_at: "2026-01-01T09:00:00" },
   ];
+  // An empty list does not become the baseline, or every later conversation
+  // would show as unread.
+  assert.deepEqual(seedSeen({ ready: false, items: {} }, []), {
+    ready: false,
+    items: {},
+  });
   const first = seedSeen({ ready: false, items: {} }, items);
   assert.equal(first.ready, true);
   // The first load leaves no conversation unread.
