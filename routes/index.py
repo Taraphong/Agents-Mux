@@ -1091,6 +1091,13 @@ def status_get():
     if probe_provider:
         settings["provider"] = normalize_provider(probe_provider)
     probing = bool(probe_provider) or "model" in request.args
+    if probing:
+        # An explicit probe can make the server call the provider with an
+        # arbitrary model name; keep that at probe volume instead of the
+        # cached, lenient saved-model answer below.
+        limited = rate_limit_response("probe")
+        if limited:
+            return limited
     if "model" in request.args:
         settings["model"] = str(request.args.get("model") or "").strip()[:200]
     # Only an explicit probe demands that the model exists in the provider's
@@ -1705,6 +1712,9 @@ def history_title():
 @index_bp.get("/api/models")
 def models_get():
     """Return provider models, falling back to a static list on failure."""
+    limited = rate_limit_response("probe")
+    if limited:
+        return limited
     settings = load_settings()
     provider = normalize_provider(
         request.args.get("provider", settings.get("provider", "openai"))
@@ -1715,6 +1725,9 @@ def models_get():
 @index_bp.post("/api/models")
 def models_post():
     """Return provider models for a key submitted before it is saved."""
+    limited = rate_limit_response("probe")
+    if limited:
+        return limited
     settings = load_settings()
     body = request.get_json(silent=True) or {}
     provider = normalize_provider(
@@ -1840,6 +1853,10 @@ def gemini_capabilities_get():
     settings = load_settings()
     language = normalize_language(request.args.get("lang"))
     force = request.args.get("refresh") == "1"
+    if force:
+        limited = rate_limit_response("test")
+        if limited:
+            return limited
     return jsonify(gemini_capabilities(settings, language, force=force))
 
 
@@ -3000,7 +3017,7 @@ def _execute_tool_batch(
                 "tool.failed",
                 f"Tool {tool_request['name']} failed",
                 tool=tool_request["name"],
-                error=str(exc)[:300],
+                error=redact_secrets(str(exc))[:300],
             )
         finally:
             TOOL_CANCEL.reset(cancel_token)
@@ -3702,7 +3719,7 @@ def _run_agent_turn(
                 "provider.network_error",
                 "Could not reach the provider",
                 provider=provider,
-                error=str(exc)[:300],
+                error=redact_secrets(str(exc))[:300],
             )
             status = 504 if isinstance(exc, requests.Timeout) else 502
             return {
@@ -3876,7 +3893,9 @@ def _stream_agent_response(
                 )
         except Exception as exc:  # a stream must always end with an event
             log_event(
-                "chat.stream_failed", "The agent stream failed", error=str(exc)[:300]
+                "chat.stream_failed",
+                "The agent stream failed",
+                error=redact_secrets(str(exc))[:300],
             )
             payload = {"error": status_message(request_language(), "chat_failed")}
             status = 500

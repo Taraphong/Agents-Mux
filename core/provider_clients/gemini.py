@@ -55,6 +55,31 @@ def configure_helpers(source):
 register_helper_consumer(configure_helpers)
 
 
+def _stream_error(error: Any) -> RuntimeError:
+    """Build the error for an in-band provider failure."""
+    message = ""
+    code = ""
+    status = ""
+    if isinstance(error, dict):
+        message = str(error.get("message") or error.get("detail") or "")
+        code = str(error.get("code") or "")
+        status = str(error.get("status") or "")
+    elif error is not None:
+        message = str(error)
+    detail = message.strip()[:200] or "unknown"
+    labels: list[str] = []
+    if code:
+        labels.append(f"code={code}")
+    if status and status != code:
+        labels.append(f"status={status}")
+    prefix = (
+        f"Gemini stream error ({', '.join(labels)}): "
+        if labels
+        else "Gemini stream error: "
+    )
+    return RuntimeError(f"{prefix}{detail}"[:300])
+
+
 def _merge_gemini_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     """Fold the streamed candidates back into one generateContent response."""
     parts: list[dict[str, Any]] = []
@@ -63,6 +88,8 @@ def _merge_gemini_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     finish_reason = ""
     usage: dict[str, Any] | None = None
     for chunk in chunks:
+        if chunk.get("error"):
+            raise _stream_error(chunk["error"])
         if isinstance(chunk.get("usageMetadata"), dict):
             usage = chunk["usageMetadata"]
         candidates = chunk.get("candidates")
@@ -71,6 +98,8 @@ def _merge_gemini_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
         for candidate in candidates:
             if not isinstance(candidate, dict):
                 continue
+            if candidate.get("error"):
+                raise _stream_error(candidate["error"])
             content = candidate.get("content")
             if isinstance(content, dict):
                 for part in content.get("parts") or []:
@@ -222,7 +251,8 @@ def _call_gemini_impl(
     for attempt in range(3):
         response = provider_post(
             request_url,
-            params={"alt": "sse", "key": key},
+            params={"alt": "sse"},
+            headers={"x-goog-api-key": key},
             json=request_payload,
             timeout=90,
         )

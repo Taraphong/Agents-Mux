@@ -49,6 +49,26 @@ def configure_helpers(source):
 register_helper_consumer(configure_helpers)
 
 
+def _materialized_input(raw: str, stop_reason: str) -> dict[str, Any]:
+    """Parse streamed tool input, refusing to invent arguments for a cut-off call."""
+    text = raw.strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        raise ProviderEmptyResponse(
+            f"Anthropic tool call arguments were truncated or invalid (finishReason={stop_reason or 'none'})",
+            stop_reason,
+        ) from None
+    if not isinstance(parsed, dict):
+        raise ProviderEmptyResponse(
+            f"Anthropic tool call arguments were not a JSON object (finishReason={stop_reason or 'none'})",
+            stop_reason,
+        )
+    return parsed
+
+
 def _data_from_events(body: str) -> dict[str, Any]:
     """Rebuild a messages response from the events of a streamed answer."""
     blocks: dict[int, dict[str, Any]] = {}
@@ -98,14 +118,9 @@ def _data_from_events(body: str) -> dict[str, Any]:
             ):
                 partial_json.setdefault(index, []).append(delta["partial_json"])
         elif kind == "content_block_stop" and isinstance(index, int):
-            block = blocks.get(index)
-            if block is not None and block.get("type") == "tool_use":
-                raw = "".join(partial_json.get(index, [])).strip()
-                try:
-                    parsed = json.loads(raw) if raw else {}
-                except json.JSONDecodeError:
-                    parsed = {}
-                block["input"] = parsed if isinstance(parsed, dict) else {}
+            # Tool input is materialized after the loop, once the stop reason
+            # is known and even if this stop event never arrives.
+            pass
         elif kind == "message_delta":
             delta = payload.get("delta")
             if isinstance(delta, dict) and delta.get("stop_reason"):
@@ -116,6 +131,12 @@ def _data_from_events(body: str) -> dict[str, Any]:
             error = payload.get("error")
             detail = error.get("message") if isinstance(error, dict) else None
             raise RuntimeError(f"Anthropic stream error: {detail or 'unknown'}")
+    for block_index in sorted(blocks):
+        block = blocks[block_index]
+        if block.get("type") == "tool_use":
+            block["input"] = _materialized_input(
+                "".join(partial_json.get(block_index, [])), stop_reason
+            )
     return {
         "content": [blocks[index] for index in sorted(blocks)],
         "usage": usage,
@@ -241,15 +262,29 @@ def _call_anthropic_impl(
     ]
     if raw_tool_uses:
         tool_calls = []
+        stop_reason_value = str(data.get("stop_reason") or "")
         for block in raw_tool_uses:
             name = block.get("name")
             input_data = block.get("input", {})
             if isinstance(name, str) and name:
+                if isinstance(input_data, dict):
+                    arguments = input_data
+                elif input_data is None or (
+                    isinstance(input_data, str) and not input_data.strip()
+                ):
+                    arguments = {}
+                elif isinstance(input_data, str):
+                    arguments = _materialized_input(input_data, stop_reason_value)
+                else:
+                    raise ProviderEmptyResponse(
+                        f"Anthropic tool call arguments were not a JSON object for {name} (finishReason={stop_reason_value or 'none'})",
+                        stop_reason_value,
+                    )
                 tool_calls.append(
                     {
                         "id": block.get("id", ""),
                         "name": name,
-                        "arguments": input_data if isinstance(input_data, dict) else {},
+                        "arguments": arguments,
                     }
                 )
     if not text and not tool_calls:

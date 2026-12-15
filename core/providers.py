@@ -43,6 +43,7 @@ from core.provider_catalog import (
     PROVIDER_ENV_KEYS,
     PROVIDER_LABELS,
 )
+from core.redaction import redact_secrets
 from core.settings import (
     load_settings,
     normalize_provider,
@@ -67,6 +68,7 @@ FALLBACK_MODELS = {
     "custom": [],
 }
 STATUS_CACHE_TTL = 300
+STATUS_CACHE_LIMIT = 512
 # Each entry keeps the checked key so a result is only reused for the same key;
 # the key stays in memory, where the loaded settings already hold it.
 STATUS_CACHE: dict[str, tuple[float, str, dict[str, Any]]] = {}
@@ -233,7 +235,7 @@ def list_models(
     if provider == "gemini":
         response = provider_models_get(
             f"{get_base_url('gemini', settings)}/models",
-            params={"key": key},
+            headers={"x-goog-api-key": key},
             timeout=timeout,
         )
         models = response.json().get("models", [])
@@ -315,7 +317,7 @@ def refresh_model_names(provider: str, settings: dict[str, Any]) -> None:
                 "discord.models",
                 "Could not fetch the model list in the background; using the fallback list",
                 provider=provider,
-                error=str(exc)[:200],
+                error=redact_secrets(str(exc))[:200],
             )
     if names:
         remember_model_names(provider, names)
@@ -504,7 +506,7 @@ def provider_key_check(
         if provider == "gemini":
             response = requests.get(
                 f"{base_url}/models",
-                params={"key": key},
+                headers={"x-goog-api-key": key},
                 timeout=20,
                 allow_redirects=False,
             )
@@ -616,6 +618,8 @@ def provider_key_check(
             "status": None,
         }
     STATUS_CACHE[cache_key] = (time.time(), key, result)
+    while len(STATUS_CACHE) > STATUS_CACHE_LIMIT:
+        STATUS_CACHE.pop(next(iter(STATUS_CACHE)))
     return {**result, "cached": False}
 
 
@@ -736,13 +740,14 @@ def gemini_model_metadata(
     if not key:
         raise RuntimeError("No Gemini API key is configured")
     models: list[dict[str, Any]] = []
-    params = {"key": key, "pageSize": "1000"}
+    params = {"pageSize": "1000"}
     seen_tokens: set[str] = set()
     # pageSize only bounds a single page, so follow nextPageToken until the
     # catalog ends; a repeated token would otherwise loop forever.
     for _ in range(20):
         response = provider_models_get(
             f"{gemini_base_url(settings)}/models",
+            headers={"x-goog-api-key": key},
             params=params,
             timeout=timeout,
         )
@@ -1153,6 +1158,10 @@ def clean_messages(
             entry["tool_calls"] = item["tool_calls"]
         if item.get("tool_call_id"):
             entry["tool_call_id"] = item["tool_call_id"]
+        if item.get("tool_call_name"):
+            entry["tool_call_name"] = item["tool_call_name"]
+        if item.get("name"):
+            entry["name"] = item["name"]
         # Replay data a provider needs on a tool-continuation turn: Anthropic's
         # signed thinking blocks and Gemini's signed parts must survive cleaning.
         if isinstance(item.get("thinking_blocks"), list):
@@ -1842,7 +1851,7 @@ def call_provider_reply(
                 "provider.retry",
                 "Retrying the provider after a network error",
                 provider=provider,
-                error=str(exc)[:200],
+                error=redact_secrets(str(exc))[:200],
             )
             time.sleep(1)
         except Exception as exc:

@@ -62,7 +62,7 @@ def loop(monkeypatch):
         def __init__(self):
             self.minutes = []
             self.sleeps = []
-            self.due = lambda now: self.minutes.append(now)
+            self.due = lambda now, catch_up=False: self.minutes.append((now, catch_up))
 
         def run(self, times, stop_after_sleeps):
             pending = list(times)
@@ -153,14 +153,17 @@ def test_an_invalid_cron_marks_the_job_failed(job_env):
 def test_the_loop_checks_each_new_minute_only(loop):
     loop.run([at(6, 0), at(6, 0), at(6, 1)], stop_after_sleeps=3)
 
-    assert [moment.minute for moment in loop.minutes] == [0, 1]
+    assert [(moment.minute, catch_up) for moment, catch_up in loop.minutes] == [
+        (0, True),
+        (1, False),
+    ]
     assert loop.sleeps == [15, 15, 15]
 
 
 def test_the_loop_keeps_running_when_the_jobs_cannot_be_read(loop, monkeypatch):
     events = []
 
-    def broken(now):
+    def broken(now, catch_up=False):
         raise OSError("cannot read the scheduled jobs")
 
     loop.due = broken
@@ -171,3 +174,47 @@ def test_the_loop_keeps_running_when_the_jobs_cannot_be_read(loop, monkeypatch):
     loop.run([at(6, 0)], stop_after_sleeps=1)
 
     assert events == ["schedule.error"]
+
+
+def test_a_missed_occurrence_runs_once_on_the_first_check_after_restart(job_env):
+    job_env["jobs"] = [{**JOB, "created_at": "2026-11-25T05:00:00+07:00"}]
+
+    scheduler.run_due_jobs(at(6, 1), catch_up=True)
+
+    assert [job["id"] for job in job_env["started"]] == [JOB["id"]]
+    assert job_env["updates"] == [
+        (JOB["id"], {"last_run_key": MINUTE_KEY, "retry_at": "", "retry_attempt": 0})
+    ]
+
+
+def test_a_missed_occurrence_does_not_run_without_the_restart_check(job_env):
+    job_env["jobs"] = [{**JOB, "created_at": "2026-11-25T05:00:00+07:00"}]
+
+    scheduler.run_due_jobs(at(6, 1))
+
+    assert job_env["started"] == []
+    assert job_env["updates"] == []
+
+
+def test_a_job_created_after_its_occurrence_today_is_not_caught_up(job_env):
+    job_env["jobs"] = [{**JOB, "created_at": "2026-11-25T06:30:00+07:00"}]
+
+    scheduler.run_due_jobs(at(7, 0), catch_up=True)
+
+    assert job_env["started"] == []
+    assert job_env["updates"] == []
+
+
+def test_an_occurrence_that_already_ran_is_not_caught_up_again(job_env):
+    job_env["jobs"] = [
+        {
+            **JOB,
+            "created_at": "2026-11-25T05:00:00+07:00",
+            "last_run_key": MINUTE_KEY,
+        }
+    ]
+
+    scheduler.run_due_jobs(at(6, 1), catch_up=True)
+
+    assert job_env["started"] == []
+    assert job_env["updates"] == []

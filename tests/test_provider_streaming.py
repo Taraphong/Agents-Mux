@@ -17,10 +17,16 @@ from typing import Any
 import pytest
 import requests
 
+import core.providers as providers_module
 from core.provider_clients import anthropic as anthropic_client
 from core.provider_clients import gemini as gemini_client
 from core.provider_clients import openai as openai_client
-from core.providers import PROVIDER_CANCEL, ProviderCancelled, call_openai
+from core.providers import (
+    PROVIDER_CANCEL,
+    ProviderCancelled,
+    ProviderEmptyResponse,
+    call_openai,
+)
 
 
 def _response(body: Any, content_type: str = "text/event-stream") -> requests.Response:
@@ -168,6 +174,508 @@ def test_gemini_json_chunk_array_is_merged_as_well() -> None:
 
     assert data["candidates"][0]["content"]["parts"] == [{"text": "Hi there"}]
     assert data["usageMetadata"]["totalTokenCount"] == 3
+
+
+def _event(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload)}"
+
+
+def test_openai_no_index_tool_fragments_assemble_into_one_call() -> None:
+    body = _sse(
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": '{"path":',
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {"delta": {"tool_calls": [{"function": {"arguments": '"a.md"'}}]}}
+                ]
+            }
+        ),
+        _event(
+            {"choices": [{"delta": {"tool_calls": [{"function": {"arguments": "}"}}]}}]}
+        ),
+        _event({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+        "data: [DONE]",
+    )
+
+    data = openai_client._openai_payload(_response(body))
+    calls = data["choices"][0]["message"]["tool_calls"]
+
+    assert len(calls) == 1
+    assert calls[0]["id"] == "call_1"
+    assert calls[0]["function"]["name"] == "read_file"
+    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "a.md"}
+
+
+def test_openai_no_index_late_id_attaches_to_existing_named_call() -> None:
+    body = _sse(
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": '{"path":',
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {"id": "call_1", "function": {"arguments": '"a.md"}'}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+        "data: [DONE]",
+    )
+
+    data = openai_client._openai_payload(_response(body))
+    calls = data["choices"][0]["message"]["tool_calls"]
+
+    assert len(calls) == 1
+    assert calls[0]["id"] == "call_1"
+    assert calls[0]["function"]["name"] == "read_file"
+    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "a.md"}
+
+
+def test_openai_constant_index_with_distinct_ids_yields_two_calls() -> None:
+    body = _sse(
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "function": {
+                                        "name": "foo",
+                                        "arguments": '{"a":',
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_2",
+                                    "function": {
+                                        "name": "bar",
+                                        "arguments": '{"b":',
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {"index": 0, "function": {"arguments": "2}"}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "function": {"arguments": "1}"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        "data: [DONE]",
+    )
+
+    data = openai_client._openai_payload(_response(body))
+    calls = data["choices"][0]["message"]["tool_calls"]
+
+    assert [call["id"] for call in calls] == ["call_1", "call_2"]
+    assert [call["function"]["name"] for call in calls] == ["foo", "bar"]
+    assert json.loads(calls[0]["function"]["arguments"]) == {"a": 1}
+    assert json.loads(calls[1]["function"]["arguments"]) == {"b": 2}
+
+
+def test_openai_bool_tool_index_is_treated_as_missing() -> None:
+    body = _sse(
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": True,
+                                    "id": "call_1",
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": '{"path":',
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {"index": True, "function": {"arguments": '"a.md"}'}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        "data: [DONE]",
+    )
+
+    data = openai_client._openai_payload(_response(body))
+    calls = data["choices"][0]["message"]["tool_calls"]
+
+    assert len(calls) == 1
+    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "a.md"}
+
+
+def test_openai_stream_error_raises_instead_of_returning_partial_text() -> None:
+    body = _sse(
+        _event({"choices": [{"delta": {"content": "Hel"}}]}),
+        _event({"error": {"message": "upstream exploded", "code": 502}}),
+        "data: [DONE]",
+    )
+
+    with pytest.raises(RuntimeError) as excinfo:
+        openai_client._openai_payload(_response(body))
+
+    assert "upstream exploded" in str(excinfo.value)
+    assert "502" in str(excinfo.value)
+
+
+def test_openai_choice_error_raises_instead_of_returning_partial_text() -> None:
+    body = _sse(
+        _event({"choices": [{"delta": {"content": "Hel"}}]}),
+        _event(
+            {
+                "choices": [
+                    {
+                        "error": {"message": "choice failed", "code": 503},
+                        "delta": {},
+                    }
+                ]
+            }
+        ),
+        "data: [DONE]",
+    )
+
+    with pytest.raises(RuntimeError) as excinfo:
+        openai_client._openai_payload(_response(body))
+
+    assert "choice failed" in str(excinfo.value)
+    assert "503" in str(excinfo.value)
+
+
+def test_openai_delta_error_raises_instead_of_returning_partial_text() -> None:
+    body = _sse(
+        _event({"choices": [{"delta": {"content": "Hel"}}]}),
+        _event({"choices": [{"delta": {"error": {"message": "delta failed"}}}]}),
+        "data: [DONE]",
+    )
+
+    with pytest.raises(RuntimeError, match="delta failed"):
+        openai_client._openai_payload(_response(body))
+
+
+def test_openai_late_id_at_same_index_stays_one_call() -> None:
+    body = _sse(
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": '{"path":',
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        _event(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": '"a.md"}',
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ),
+        "data: [DONE]",
+    )
+
+    data = openai_client._openai_payload(_response(body))
+    calls = data["choices"][0]["message"]["tool_calls"]
+
+    assert len(calls) == 1
+    assert calls[0]["id"] == "call_1"
+    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "a.md"}
+
+
+def test_gemini_stream_top_level_error_raises() -> None:
+    body = _sse(
+        _event({"candidates": [{"content": {"parts": [{"text": "Hel"}]}}]}),
+        _event(
+            {
+                "error": {
+                    "code": 500,
+                    "message": "gemini broke",
+                    "status": "INTERNAL",
+                }
+            }
+        ),
+    )
+
+    with pytest.raises(RuntimeError) as excinfo:
+        gemini_client._gemini_payload(_response(body))
+
+    assert "gemini broke" in str(excinfo.value)
+    assert "500" in str(excinfo.value)
+
+
+def test_anthropic_pending_tool_use_materializes_at_end_of_stream() -> None:
+    body = _sse(
+        _event(
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "read_file",
+                    "input": {},
+                },
+            }
+        ),
+        _event(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                    "type": "input_json_delta",
+                    "partial_json": '{"path":"a.md"}',
+                },
+            }
+        ),
+        _event(
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "tool_use"},
+                "usage": {"output_tokens": 3},
+            }
+        ),
+    )
+
+    data = anthropic_client._anthropic_payload(_response(body))
+
+    assert data["content"][0]["input"] == {"path": "a.md"}
+    assert data["stop_reason"] == "tool_use"
+
+
+def test_anthropic_truncated_tool_input_raises_instead_of_empty_args() -> None:
+    body = _sse(
+        _event(
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "read_file",
+                    "input": {},
+                },
+            }
+        ),
+        _event(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                    "type": "input_json_delta",
+                    "partial_json": '{"path":"a',
+                },
+            }
+        ),
+        _event({"type": "content_block_stop", "index": 0}),
+        _event(
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "tool_use"},
+            }
+        ),
+    )
+
+    with pytest.raises(ProviderEmptyResponse) as excinfo:
+        anthropic_client._anthropic_payload(_response(body))
+
+    assert excinfo.value.finish_reason == "tool_use"
+
+
+def test_gemini_call_sends_key_in_header_not_url(monkeypatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_post(url: str, **kwargs: Any) -> requests.Response:
+        seen["url"] = url
+        seen.update(kwargs)
+        return _response(
+            _sse(
+                _event(
+                    {
+                        "candidates": [
+                            {
+                                "content": {"parts": [{"text": "Hello"}]},
+                                "finishReason": "STOP",
+                            }
+                        ]
+                    }
+                )
+            )
+        )
+
+    monkeypatch.setattr(gemini_client, "provider_post", fake_post)
+    monkeypatch.setattr(gemini_client, "get_api_key", lambda *_a, **_k: "secret-key")
+    monkeypatch.setattr(
+        gemini_client,
+        "get_base_url",
+        lambda *_a, **_k: "https://example.invalid/v1beta",
+    )
+
+    reply = gemini_client._call_gemini_impl(
+        [{"role": "user", "content": "hi"}],
+        {
+            "model": "gemini-2.5-flash",
+            "temperature": 0.5,
+            "top_p": 1.0,
+            "max_tokens": 10,
+            "thinking_level": "off",
+        },
+    )
+
+    assert reply.text == "Hello"
+    assert seen["params"] == {"alt": "sse"}
+    assert seen["headers"] == {"x-goog-api-key": "secret-key"}
+    assert "secret-key" not in seen["url"]
+
+
+def test_status_cache_is_bounded(monkeypatch) -> None:
+    class FakeResponse:
+        status_code = 200
+        ok = True
+
+        def json(self) -> dict[str, Any]:
+            return {"models": []}
+
+    monkeypatch.setattr(
+        providers_module.requests, "get", lambda *_a, **_k: FakeResponse()
+    )
+    monkeypatch.setattr(providers_module, "get_api_key", lambda *_a, **_k: "g" * 25)
+    monkeypatch.setattr(
+        providers_module,
+        "get_base_url",
+        lambda *_a, **_k: "https://example.invalid/v1beta",
+    )
+    providers_module.STATUS_CACHE.clear()
+    try:
+        now = time.time()
+        for number in range(600):
+            providers_module.STATUS_CACHE[f"gemini|{number}"] = (now, "g" * 25, {})
+
+        result = providers_module.provider_key_check(
+            "gemini", {"provider": "gemini", "model": "gemini-2.5-flash"}
+        )
+
+        assert result["ready"] is True
+        assert len(providers_module.STATUS_CACHE) <= 512
+        assert "gemini|0" not in providers_module.STATUS_CACHE
+    finally:
+        providers_module.STATUS_CACHE.clear()
 
 
 class _ChatHandler(BaseHTTPRequestHandler):

@@ -10,13 +10,53 @@ import re
 import threading
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from core.config import SCHEDULE_FILE
+from core.filelock import file_lock
 from core.live import publish as publish_live_change
 
 
-SCHEDULE_LOCK = threading.Lock()
+class _ScheduleStoreLock:
+    """Thread lock plus a cross-process flock around load-modify-write.
+
+    ``os.replace`` in :func:`save_schedules` keeps readers from seeing torn
+    JSON, but two processes sharing one schedule file could still load the
+    same list and overwrite each other's changes. Every mutation path goes
+    through this lock (re-entrant per thread) so the reload inside the lock
+    always sees the other process's latest save. The lock file is separate
+    from ``SCHEDULE_LOCK_FILE``, which the scheduler election holds for the
+    process lifetime.
+    """
+
+    def __init__(self) -> None:
+        self._thread_lock = threading.RLock()
+        self._local = threading.local()
+
+    def __enter__(self) -> "_ScheduleStoreLock":
+        self._thread_lock.acquire()
+        depth = getattr(self._local, "depth", 0)
+        if depth == 0:
+            lock_path = Path(f"{SCHEDULE_FILE}.store.lock")
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            self._local.context = file_lock(lock_path)
+            self._local.context.__enter__()
+        self._local.depth = depth + 1
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        depth = getattr(self._local, "depth", 1) - 1
+        self._local.depth = depth
+        if depth <= 0:
+            context = getattr(self._local, "context", None)
+            if context is not None:
+                context.__exit__(*exc)
+                self._local.context = None
+        self._thread_lock.release()
+
+
+SCHEDULE_LOCK = _ScheduleStoreLock()
 _ERROR_KIND_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}")
 
 

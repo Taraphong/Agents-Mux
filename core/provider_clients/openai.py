@@ -62,28 +62,156 @@ def configure_helpers(source):
 register_helper_consumer(configure_helpers)
 
 
+class _ToolCallSlots(dict[int, dict[str, Any]]):
+    """Tool-call slots that remember which explicit indexes proved unreliable."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.collided_indices: set[int] = set()
+
+
+def _stream_error(error: Any) -> RuntimeError:
+    """Build the error for an in-band provider failure."""
+    message = ""
+    code = ""
+    if isinstance(error, dict):
+        message = str(error.get("message") or error.get("detail") or "")
+        code_value = error.get("code", error.get("status", ""))
+        code = str(code_value or "")
+    elif error is not None:
+        message = str(error)
+    detail = message.strip()[:200] or "unknown"
+    prefix = f"OpenAI stream error (code={code}): " if code else "OpenAI stream error: "
+    return RuntimeError(f"{prefix}{detail}"[:300])
+
+
 def _merge_tool_call(tool_calls: dict[int, dict[str, Any]], raw: Any) -> None:
-    """Fold one streamed tool_calls delta into the call it belongs to."""
+    """Fold one streamed tool_calls delta into the call it belongs to.
+
+    A well-formed index is trusted until the same index carries a different
+    call id (or a second name): after that collision the index is unreliable,
+    so bare argument fragments follow the most recently touched call instead.
+    """
     if not isinstance(raw, dict):
         return
-    index = raw.get("index")
-    if not isinstance(index, int):
-        index = len(tool_calls)
-    call = tool_calls.setdefault(
-        index, {"id": "", "function": {"name": "", "arguments": ""}}
-    )
-    call_id = raw.get("id")
-    if isinstance(call_id, str) and call_id:
-        call["id"] = call_id
-    function = raw.get("function")
-    if not isinstance(function, dict):
+    function_raw = raw.get("function")
+    delta_name = ""
+    if isinstance(function_raw, dict):
+        name_value = function_raw.get("name")
+        if isinstance(name_value, str):
+            delta_name = name_value
+    id_value = raw.get("id")
+    delta_id = id_value if isinstance(id_value, str) and id_value else ""
+    index_value = raw.get("index")
+    explicit = index_value if type(index_value) is int and index_value >= 0 else None
+    collided = getattr(tool_calls, "collided_indices", None)
+
+    def call_name(call: Any) -> str:
+        if not isinstance(call, dict):
+            return ""
+        function = call.get("function")
+        if isinstance(function, dict):
+            name = function.get("name")
+            if isinstance(name, str):
+                return name
+        return ""
+
+    def call_id(call: Any) -> str:
+        if isinstance(call, dict):
+            value = call.get("id")
+            if isinstance(value, str):
+                return value
+        return ""
+
+    def new_slot() -> int:
+        return max(tool_calls, default=-1) + 1
+
+    def last_slot() -> tuple[int, dict[str, Any]] | None:
+        if not tool_calls:
+            return None
+        slot_index = next(reversed(tool_calls))
+        return slot_index, tool_calls[slot_index]
+
+    chosen: int
+    if delta_id:
+        found: int | None = None
+        for slot_index, slot in tool_calls.items():
+            if call_id(slot) == delta_id:
+                found = slot_index
+                break
+        if found is not None:
+            chosen = found
+        elif explicit is not None:
+            existing = tool_calls.get(explicit)
+            if existing is None:
+                chosen = explicit
+            elif not call_id(existing) and not (
+                call_name(existing) and delta_name and call_name(existing) != delta_name
+            ):
+                chosen = explicit
+            else:
+                chosen = new_slot()
+                if collided is not None:
+                    collided.add(explicit)
+        else:
+            last = last_slot()
+            if last is not None and not call_id(last[1]):
+                chosen = last[0]
+            else:
+                chosen = new_slot()
+    elif delta_name:
+        if explicit is not None:
+            existing = tool_calls.get(explicit)
+            if existing is None:
+                chosen = explicit
+            elif call_name(existing):
+                chosen = new_slot()
+                if collided is not None:
+                    collided.add(explicit)
+            else:
+                chosen = explicit
+        else:
+            last = last_slot()
+            if last is None:
+                chosen = 0
+            elif call_name(last[1]):
+                chosen = new_slot()
+            else:
+                chosen = last[0]
+    elif explicit is not None and explicit not in tool_calls:
+        chosen = explicit
+    elif (
+        explicit is not None
+        and explicit in tool_calls
+        and not (collided is not None and explicit in collided)
+    ):
+        chosen = explicit
+    elif tool_calls:
+        last = last_slot()
+        chosen = last[0] if last is not None else 0
+    else:
+        chosen = explicit if explicit is not None else 0
+
+    # Reinserting moves the slot to the end, marking it most recently touched.
+    call = tool_calls.pop(chosen, None)
+    if not isinstance(call, dict):
+        call = {"id": "", "function": {"name": "", "arguments": ""}}
+    if not isinstance(call.get("function"), dict):
+        call["function"] = {"name": "", "arguments": ""}
+    call["function"].setdefault("name", "")
+    call["function"].setdefault("arguments", "")
+    tool_calls[chosen] = call
+    if delta_id:
+        call["id"] = delta_id
+    if not isinstance(function_raw, dict):
         return
-    name = function.get("name")
     # The name arrives whole in the first delta of a call, so it is set once.
-    if isinstance(name, str) and name and not call["function"]["name"]:
-        call["function"]["name"] = name
-    arguments = function.get("arguments")
+    if delta_name and not call["function"]["name"]:
+        call["function"]["name"] = delta_name
+    arguments = function_raw.get("arguments")
     if isinstance(arguments, str):
+        if not isinstance(call["function"].get("arguments"), str):
+            call["function"]["arguments"] = ""
         call["function"]["arguments"] += arguments
 
 
@@ -91,7 +219,7 @@ def _data_from_events(body: str) -> dict[str, Any]:
     """Rebuild a chat completion from the deltas of a streamed answer."""
     content: list[str] = []
     reasoning: dict[str, list[str]] = {}
-    tool_calls: dict[int, dict[str, Any]] = {}
+    tool_calls: dict[int, dict[str, Any]] = _ToolCallSlots()
     finish_reason = ""
     usage: dict[str, Any] | None = None
     for _event, data in iter_sse(body):
@@ -103,6 +231,8 @@ def _data_from_events(body: str) -> dict[str, Any]:
             continue
         if not isinstance(chunk, dict):
             continue
+        if chunk.get("error"):
+            raise _stream_error(chunk["error"])
         if isinstance(chunk.get("usage"), dict):
             usage = chunk["usage"]
         choices = chunk.get("choices")
@@ -111,9 +241,13 @@ def _data_from_events(body: str) -> dict[str, Any]:
         for choice in choices:
             if not isinstance(choice, dict):
                 continue
+            if choice.get("error"):
+                raise _stream_error(choice["error"])
             delta = choice.get("delta")
             if not isinstance(delta, dict):
                 delta = {}
+            if delta.get("error"):
+                raise _stream_error(delta["error"])
             text = delta.get("content")
             if isinstance(text, str):
                 content.append(text)
@@ -223,6 +357,8 @@ def _call_openai_impl(
         )
     response.raise_for_status()
     data = _openai_payload(response)
+    if isinstance(data, dict) and data.get("error"):
+        raise _stream_error(data["error"])
     # An OpenAI-compatible router can answer 200 with an empty or missing
     # choices list; reporting that like the other providers keeps it a graceful
     # ProviderEmptyResponse instead of an IndexError/KeyError 500.
@@ -247,25 +383,37 @@ def _call_openai_impl(
             if not isinstance(fn, dict):
                 continue
             name = fn.get("name")
+            if not name:
+                continue
             arguments_raw = fn.get("arguments", "{}")
-            if isinstance(arguments_raw, str):
-                try:
-                    arguments = json.loads(arguments_raw)
-                except json.JSONDecodeError:
-                    arguments = {}
+            if arguments_raw is None or (
+                isinstance(arguments_raw, str) and not arguments_raw.strip()
+            ):
+                arguments = {}
             elif isinstance(arguments_raw, dict):
                 arguments = arguments_raw
+            elif isinstance(arguments_raw, str):
+                try:
+                    parsed_arguments = json.loads(arguments_raw)
+                except json.JSONDecodeError:
+                    raise ProviderEmptyResponse(
+                        f"OpenAI tool call arguments were truncated or invalid for {name} (finishReason={finish_reason or 'none'})",
+                        finish_reason,
+                    ) from None
+                if not isinstance(parsed_arguments, dict):
+                    raise ProviderEmptyResponse(
+                        f"OpenAI tool call arguments were not a JSON object for {name} (finishReason={finish_reason or 'none'})",
+                        finish_reason,
+                    )
+                arguments = parsed_arguments
             else:
-                arguments = {}
-            # A decoded value that is not a JSON object (for example a bare list
-            # like []) must not reach run_local_tool; keep {} as the valid
-            # zero-argument object.
-            if not isinstance(arguments, dict):
-                arguments = {}
-            if name:
-                tool_calls.append(
-                    {"id": tc.get("id", ""), "name": name, "arguments": arguments}
+                raise ProviderEmptyResponse(
+                    f"OpenAI tool call arguments were not a JSON object for {name} (finishReason={finish_reason or 'none'})",
+                    finish_reason,
                 )
+            tool_calls.append(
+                {"id": tc.get("id", ""), "name": name, "arguments": arguments}
+            )
     if not str(content or "").strip() and not tool_calls:
         # A reasoning model can spend its whole output budget before it writes
         # text; a blank bubble would look like the app silently failed.

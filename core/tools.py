@@ -403,6 +403,25 @@ def ensure_safe_command_token(token: str) -> None:
         raise ValueError("The command must reference paths inside the project only")
     if any(part in PROTECTED_PARTS or part in PROTECTED_NAMES for part in parts):
         raise ValueError("Access to files or folders holding secrets is not allowed")
+    # The lexical checks above miss a symlink inside the project that points
+    # outside it (or into a protected folder): resolve the token the way the
+    # commands run it (from the project root) and check the real target.
+    resolved = os.path.normpath(
+        os.path.realpath(os.path.join(PROJECT_ROOT_TEXT, normalized))
+    )
+    if resolved != PROJECT_ROOT_TEXT and not resolved.startswith(
+        PROJECT_ROOT_TEXT + os.sep
+    ):
+        raise ValueError("The command must reference paths inside the project only")
+    relative_parts = [
+        part
+        for part in os.path.relpath(resolved, PROJECT_ROOT_TEXT).split(os.sep)
+        if part not in {"", "."}
+    ]
+    if any(part in PROTECTED_PARTS for part in relative_parts) or (
+        relative_parts and relative_parts[-1] in PROTECTED_NAMES
+    ):
+        raise ValueError("Access to files or folders holding secrets is not allowed")
 
 
 SAFE_GIT_SUBCOMMANDS = {"status", "diff", "log"}
@@ -670,6 +689,10 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
     requested_path = str(workspace_tool_path(arguments.get("path", ".")))
     if machine_access:
         root = resolve_machine_path(requested_path, must_exist=True)
+        if protected_write_target(root):
+            raise PermissionError(
+                "Access to files or folders holding secrets is not allowed"
+            )
     else:
         root = resolve_tool_path(requested_path, must_exist=True)
         root_text = os.path.normpath(str(root))
@@ -680,6 +703,20 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
                 "The path is outside the project folder and is not allowed"
             )
         root = Path(root_text)
+        # The root itself may be a protected folder (.git, history, certs):
+        # filtering only the children would still list it when it is passed
+        # directly, so reject a protected root the way read_file does.
+        relative_parts = [
+            part
+            for part in os.path.relpath(root_text, PROJECT_ROOT_TEXT).split(os.sep)
+            if part not in {"", "."}
+        ]
+        if any(part in PROTECTED_PARTS for part in relative_parts) or (
+            relative_parts and relative_parts[-1] in PROTECTED_NAMES
+        ):
+            raise PermissionError(
+                "Access to files or folders holding secrets is not allowed"
+            )
     if not root.is_dir():
         raise ValueError("This path is not a folder")
     files: list[str] = []
@@ -1463,9 +1500,14 @@ def read_command_capture(handle: Any) -> tuple[str, bool]:
     if cut:
         lookback_start = max(0, start - PEM_LOOKBACK_BYTES)
         handle.seek(lookback_start)
-        starts_inside = pem_state(
-            handle.read(start - lookback_start).decode("utf-8", errors="replace")
-        )
+        window = handle.read(start - lookback_start).decode("utf-8", errors="replace")
+        # A BEGIN line can straddle the cut, leaving only a partial marker in
+        # the lookback window. Complete the first line of the tail so the
+        # marker is seen whole before deciding the state at the boundary.
+        handle.seek(start)
+        head = handle.read(512).decode("utf-8", errors="replace")
+        first_line = head.splitlines()[0] if head.splitlines() else ""
+        starts_inside = pem_state(window + first_line)
     handle.seek(start)
     text = mask_unterminated_pem(
         handle.read().decode("utf-8", errors="replace"), starts_inside

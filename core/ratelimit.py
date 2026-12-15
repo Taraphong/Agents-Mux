@@ -24,23 +24,47 @@ def api_rate_limited(
 ) -> bool:
     """Return True when *client* already used its budget for *bucket*."""
     now = time.time()
-    key = f"{bucket}|{client}"
+    bucket_key = f"{bucket}|{client}"
     with API_RATE_LOCK:
         if len(API_RATE_LIMITS) > 2000:
-            API_RATE_LIMITS.clear()
+            # Never clear() the whole table: that would hand every client a
+            # fresh budget at once. Drop expired entries first, then evict
+            # the stalest other clients until the table fits again.
+            for stale_key in [
+                key
+                for key, stamps in API_RATE_LIMITS.items()
+                if key != bucket_key and all(now - stamp >= window for stamp in stamps)
+            ]:
+                API_RATE_LIMITS.pop(stale_key, None)
+            while len(API_RATE_LIMITS) > 2000:
+                stalest = min(
+                    (
+                        (max(stamps) if stamps else 0.0, other)
+                        for other, stamps in API_RATE_LIMITS.items()
+                        if other != bucket_key
+                    ),
+                    default=None,
+                )
+                if stalest is None:
+                    break
+                API_RATE_LIMITS.pop(stalest[1], None)
         stamps = [
-            stamp for stamp in API_RATE_LIMITS.get(key, []) if now - stamp < window
+            stamp
+            for stamp in API_RATE_LIMITS.get(bucket_key, [])
+            if now - stamp < window
         ]
         if len(stamps) >= limit:
-            API_RATE_LIMITS[key] = stamps
+            API_RATE_LIMITS[bucket_key] = stamps
             return True
         stamps.append(now)
-        API_RATE_LIMITS[key] = stamps
+        API_RATE_LIMITS[bucket_key] = stamps
     return False
 
 
 # Per-minute budgets for the endpoints that cost money or touch the machine.
-API_RATE_BUDGETS = {"chat": 30, "title": 30, "tools": 60, "test": 10}
+# "probe" covers the read-only GETs that still ask an upstream provider a
+# question (model lists, readiness probes, capability refreshes).
+API_RATE_BUDGETS = {"chat": 30, "title": 30, "tools": 60, "test": 10, "probe": 60}
 
 
 def rate_limit_response(bucket: str):

@@ -7,6 +7,7 @@ marker was missing, because nothing ran and the text was returned as the answer.
 
 import pytest
 
+from core.providers import clean_messages, gemini_parts
 from core.redaction import redact_secrets
 from core.tools import has_tool_marker, parse_tool_requests, strip_tool_markers
 
@@ -81,3 +82,34 @@ def test_a_closing_marker_inside_a_json_string_does_not_end_the_block():
     assert parse_tool_requests(answer) == [
         {"name": "run_command", "arguments": {"command": "echo </tool_call>"}}
     ]
+
+
+def test_tool_result_name_survives_cleaning_for_gemini():
+    messages = [
+        {
+            "role": "tool",
+            "content": "file contents",
+            "tool_call_id": "call_1",
+            "tool_call_name": "read_file",
+        },
+        {
+            "role": "tool",
+            "content": "other contents",
+            "tool_call_id": "call_2",
+            "name": "list_files",
+        },
+    ]
+
+    cleaned = clean_messages(messages, {})
+
+    assert cleaned[0]["tool_call_name"] == "read_file"
+    assert cleaned[1]["name"] == "list_files"
+    assert gemini_parts(cleaned[0]) == [
+        {
+            "functionResponse": {
+                "name": "read_file",
+                "response": {"result": "file contents"},
+            }
+        }
+    ]
+    assert gemini_parts(cleaned[1])[0]["functionResponse"]["name"] == "list_files"

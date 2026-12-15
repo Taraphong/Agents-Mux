@@ -52,6 +52,11 @@ else:
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def _binary_mode(mode: str) -> str:
+    """Return the binary form of *mode* ("a+" -> "a+b", "r+b" stays "r+b")."""
+    return mode if "b" in mode else mode + "b"
+
+
 @contextmanager
 def file_lock(
     path: str | os.PathLike,
@@ -77,7 +82,7 @@ def file_lock(
         OSError: If the file cannot be opened.
     """
     # Open in binary mode for locking; the caller can use the handle for I/O
-    handle = open(path, mode.replace("+", "+b").replace("b", ""), encoding=encoding)
+    handle = open(path, _binary_mode(mode))
     try:
         _lock(handle, exclusive, blocking)
         yield handle
@@ -107,11 +112,7 @@ class FileLock:
     def acquire(self, exclusive: bool = True, blocking: bool = True) -> None:
         """Acquire the lock, opening the file if needed."""
         if self._handle is None:
-            self._handle = open(
-                self._path,
-                self._mode.replace("+", "+b").replace("b", ""),
-                encoding=self._encoding,
-            )
+            self._handle = open(self._path, _binary_mode(self._mode))
         _lock(self._handle, exclusive, blocking)
 
     def release(self) -> None:

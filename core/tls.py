@@ -114,10 +114,14 @@ def update_env_file(values: dict[str, str]) -> None:
     for line in lines:
         match = pattern.match(line)
         key = match.group(1) if match else ""
-        if key and key in pending:
-            value = pending.pop(key)
-            if value:
-                output.append(f"{key}={value}")
+        if key and key in values:
+            # Drop every occurrence of a managed key; pending carries the
+            # value to emit once, so a duplicated line in a hand-edited .env
+            # cannot resurrect a stale certificate after switching to HTTP.
+            if key in pending:
+                value = pending.pop(key)
+                if value:
+                    output.append(f"{key}={value}")
             continue
         output.append(line)
     for key, value in pending.items():
