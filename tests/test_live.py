@@ -155,6 +155,34 @@ def test_a_device_stays_online_while_any_stream_is_open():
     assert "device-2" not in live.online_sessions()
 
 
+def test_memory_progress_names_the_working_phase():
+    from core import memory
+
+    memory._set_progress("rem")
+    try:
+        assert memory.progress()["phase"] == "rem"
+    finally:
+        memory._set_progress("")
+    assert memory.progress() == {}
+
+
+def test_schedules_get_marks_a_running_job(monkeypatch):
+    from routes import index as index_routes
+
+    monkeypatch.setattr(
+        index_routes,
+        "load_schedules",
+        lambda: [{"id": "job-a", "name": "a"}, {"id": "job-b", "name": "b"}],
+    )
+    index_routes.SCHEDULE_RUNNING.add("job-a")
+    try:
+        body = make_client().get("/api/schedules").get_json()
+    finally:
+        index_routes.SCHEDULE_RUNNING.discard("job-a")
+    running = {item["id"]: item["running"] for item in body["items"]}
+    assert running == {"job-a": True, "job-b": False}
+
+
 def test_one_reader_does_not_consume_another_readers_topics():
     start = live.revision()
     live.publish("schedule")

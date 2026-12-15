@@ -9,6 +9,7 @@ from typing import Any
 import requests
 from flask import jsonify, request
 
+from core import live
 from core.log import log_event
 from core.messages import request_language, status_message
 from core.model_cache import remember_model_names
@@ -98,6 +99,8 @@ def apply_settings_update():
             {"error": status_message(request_language(), exc.key, **exc.details)}
         ), 400
     save_settings(current)
+    # Another open page shows a notice that the settings changed elsewhere.
+    live.publish("settings")
     STATUS_CACHE.clear()
     if current.get("discord_enabled"):
         # A running bot reads settings per turn; refresh its model list and

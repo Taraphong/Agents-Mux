@@ -28,6 +28,7 @@ TOPICS = frozenset(
         "turns",
         "logs",
         "presence",
+        "settings",
     }
 )
 

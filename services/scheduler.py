@@ -29,6 +29,7 @@ from core.history import (
     load_history_record,
     save_history,
 )
+from core.live import publish as publish_live_change
 from core.log import log_event
 from core.prompts import agent_profile_prompt, service_keys_prompt
 from core.providers import call_provider, clean_messages
@@ -252,6 +253,8 @@ def execute_schedule(job: dict[str, Any]) -> None:
     placeholder, an unreadable tool call, or an empty reply is recorded as a
     failure and never sent to Discord.
     """
+    # The job list shows a running badge while the job works.
+    publish_live_change("schedule")
     try:
         settings = load_settings()
         job_provider = str(job.get("provider") or "").strip().lower()
@@ -402,6 +405,7 @@ def execute_schedule(job: dict[str, Any]) -> None:
         if job_id:
             with SCHEDULE_RUNNING_LOCK:
                 SCHEDULE_RUNNING.discard(job_id)
+            publish_live_change("schedule")
 
 
 def start_job(job: dict[str, Any]) -> None:

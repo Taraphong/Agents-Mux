@@ -399,6 +399,25 @@ nav button:hover {
   white-space: nowrap;
   border: 0;
 }
+/* The live token count of the running turn. Banner styles live in live.css. */
+.live-tokens {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+.live-tokens[hidden] {
+  display: none;
+}
+.schedule-running {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  font-size: 0.72rem;
+  vertical-align: middle;
+}
 header {
   height: 68px;
   border-bottom: 1px solid #24304a;
