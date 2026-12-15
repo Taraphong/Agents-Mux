@@ -649,7 +649,7 @@ def _handle_update_schedule(
         if "schedule" in arguments:
             job["schedule"] = validate_cron(arguments["schedule"])
         if "name" in arguments:
-            job["name"] = str(arguments["name"]).strip()[:100] or job["name"]
+            job["name"] = str(arguments["name"]).strip()[:100] or job.get("name", "")
         if "prompt" in arguments:
             job["prompt"] = str(arguments["prompt"]).strip()[:10_000]
         if "provider" in arguments or "model" in arguments:

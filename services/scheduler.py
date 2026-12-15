@@ -556,7 +556,10 @@ def schedule_loop() -> None:
             last_minute = minute_key
             try:
                 run_due_jobs(now, catch_up=first_check)
-            except OSError as exc:
+            except Exception as exc:
+                # A dispatch failure must not kill the daemon loop: each job
+                # thread reports its own failures, so anything reaching here
+                # is a store or dispatch error to log and retry next minute.
                 log_event(
                     "schedule.error",
                     "Could not read or save the scheduled jobs",

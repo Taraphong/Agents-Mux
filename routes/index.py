@@ -561,7 +561,7 @@ def schedules_update(job_id: str):
                     {"error": status_message(request_language(), "schedule_invalid")}
                 ), 400
         if "name" in body:
-            job["name"] = str(body["name"]).strip()[:100] or job["name"]
+            job["name"] = str(body["name"]).strip()[:100] or job.get("name", "")
         if "prompt" in body:
             job["prompt"] = str(body["prompt"]).strip()[:10_000]
         if "provider" in body or "model" in body:

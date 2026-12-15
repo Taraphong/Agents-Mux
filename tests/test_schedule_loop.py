@@ -176,6 +176,23 @@ def test_the_loop_keeps_running_when_the_jobs_cannot_be_read(loop, monkeypatch):
     assert events == ["schedule.error"]
 
 
+def test_the_loop_survives_a_dispatch_failure(loop, monkeypatch):
+    """A non-OSError from dispatch must not kill the scheduler daemon thread."""
+    events = []
+
+    def broken(now, catch_up=False):
+        raise RuntimeError("could not start the job thread")
+
+    loop.due = broken
+    monkeypatch.setattr(
+        scheduler, "log_event", lambda event, message, **details: events.append(event)
+    )
+
+    loop.run([at(6, 0)], stop_after_sleeps=1)
+
+    assert events == ["schedule.error"]
+
+
 def test_a_missed_occurrence_runs_once_on_the_first_check_after_restart(job_env):
     job_env["jobs"] = [{**JOB, "created_at": "2026-11-25T05:00:00+07:00"}]
 

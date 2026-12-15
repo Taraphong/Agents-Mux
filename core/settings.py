@@ -303,22 +303,23 @@ def migrate_legacy_api_key(settings: dict[str, Any]) -> bool:
     and an unclamped update block.
     """
     api_keys = settings.get("api_keys")
-    if isinstance(api_keys, dict) and any(
-        str(value or "").strip() for value in api_keys.values()
-    ):
-        settings.pop("api_key", None)
-        return False
+    provider = normalize_provider(settings.get("provider"))
+    existing = ""
+    if isinstance(api_keys, dict):
+        existing = str(api_keys.get(provider) or "").strip()
     legacy = str(settings.get("api_key") or "").strip()
     settings.pop("api_key", None)
+    if existing:
+        # The current provider already has its own key: it wins over the
+        # legacy one. Keys for other providers do not block the migration,
+        # and a blank slot is filled rather than kept blank.
+        return False
     if not isinstance(api_keys, dict):
-        settings["api_keys"] = {}
-    else:
-        settings["api_keys"] = api_keys
+        api_keys = {}
+    settings["api_keys"] = api_keys
     if not legacy:
         return False
-    settings["api_keys"].setdefault(
-        normalize_provider(settings.get("provider")), legacy
-    )
+    api_keys[provider] = legacy
     return True
 
 

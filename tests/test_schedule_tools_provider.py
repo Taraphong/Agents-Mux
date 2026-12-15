@@ -156,3 +156,18 @@ def test_update_schedule_rejects_a_provider_change_without_a_model(job_store):
 
     assert job_store[0]["provider"] == "openai"
     assert job_store[0]["model"] == "gpt-4.1-mini"
+
+
+def test_update_schedule_tolerates_a_stored_job_without_a_name(job_store):
+    job_store.append(
+        {
+            "id": "job-1",
+            "schedule": "0 8 * * *",
+            "prompt": "Report the weather",
+        }
+    )
+
+    result = tools._handle_update_schedule({"job_id": "job-1", "name": "  "}, True)
+
+    assert result["ok"] is True
+    assert result["job"]["name"] == ""
