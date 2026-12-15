@@ -5263,6 +5263,14 @@ function applyLiveChange(change) {
   // An empty topic list means the page cannot name what changed, so the open
   // view refreshes instead of staying stale.
   const everything = !topics.length;
+  if (document.hidden) {
+    // A hidden tab could only keep the stream for its notifications, so it
+    // refreshes just the work state and leaves every view alone.
+    if (everything || topics.includes("turns") || topics.includes("approvals")) {
+      refreshLiveState();
+    }
+    return;
+  }
   if (everything || topics.includes("history")) loadHistoryList();
   const view = activeView();
   const loader = LIVE_VIEW_LOADERS[view];
@@ -5291,8 +5299,12 @@ const liveUpdates = createLiveUpdates({
 });
 // A hidden tab closes the stream: it must not hold a browser connection and a
 // server thread for data nobody sees. It refreshes when it is shown again.
+// A hidden tab closes the stream: it must not hold a browser connection and a
+// server thread for data nobody sees. A tab that is allowed to raise system
+// notifications is the exception: it keeps the stream, because a waiting
+// approval or a finished turn is exactly what it must announce while hidden.
 function setLiveUpdatesActive() {
-  if (document.hidden) liveUpdates.stop();
+  if (document.hidden && !canNotify()) liveUpdates.stop();
   else liveUpdates.start();
 }
 document.addEventListener("visibilitychange", () => {
