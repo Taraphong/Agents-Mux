@@ -331,7 +331,7 @@ def _approval_response(
     )
     # A command that waits is this device's business too, not only the page
     # that started the turn.
-    live.publish("approvals")
+    _approvals_changed()
     return {
         "answer": APPROVAL_PLACEHOLDER,
         "provider": provider,
@@ -1218,7 +1218,7 @@ def history_clear_approval(conversation_id: str):
             # Only a single-use token is removed, so a locked conversation can
             # still be cleaned up without changing its content.
             _write_history_record(path, record)
-            live.publish("approvals")
+            _approvals_changed()
         return jsonify({"ok": True, "cleared": cleared})
 
 
@@ -1424,6 +1424,7 @@ def history_append(conversation_id: str):
         return jsonify(
             {"error": status_message(request_language(), "history_not_found")}
         ), 404
+    _approvals_changed()
     return jsonify(record)
 
 
@@ -1457,7 +1458,11 @@ def history_save():
                     }
                 ), 409
             return jsonify(record)
-        return jsonify(save_history(body))
+        saved = save_history(body)
+        # A saved message can carry a waiting approval, and the page that saved
+        # it is not the only one that must see it.
+        _approvals_changed()
+        return jsonify(saved)
     except HistoryInvalidSource:
         return jsonify(
             {"error": status_message(request_language(), "history_source_invalid")}
@@ -3916,6 +3921,16 @@ LIVE_KEEPALIVE_SECONDS = 20
 # loads and on every approval event, and the files change slowly.
 APPROVAL_SCAN_SECONDS = 2.0
 _APPROVALS_CACHE: dict[str, Any] = {"at": 0.0, "items": []}
+
+
+def _approvals_changed() -> None:
+    """Tell every page that the waiting approvals may have changed.
+
+    The scan cache is dropped too: a page that asks at once must not receive
+    the list from before this change.
+    """
+    _APPROVALS_CACHE["at"] = 0.0
+    live.publish("approvals")
 
 
 def _pending_approvals() -> list[dict[str, Any]]:
