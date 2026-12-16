@@ -9535,6 +9535,7 @@ async function deleteHistory(id) {
     refreshContextReport();
   }
   await loadHistoryList();
+  await refreshLiveState();
 }
 let historyModalAction = null;
 let historyModalTrigger = null;

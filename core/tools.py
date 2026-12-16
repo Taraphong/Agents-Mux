@@ -1356,6 +1356,31 @@ def request_tool_approval(name: str, arguments: dict[str, Any]) -> tuple[str, in
     return approval_id, int(now) + APPROVAL_TTL_SECONDS
 
 
+def discard_tool_approvals(approval_ids: Any) -> int:
+    """Drop pending approval tokens that belong to deleted or edited messages.
+
+    A deleted conversation must not leave a usable approval behind in memory,
+    even after its history file and banner are gone.
+    """
+    ids = (
+        {
+            approval_id
+            for approval_id in approval_ids
+            if isinstance(approval_id, str) and approval_id
+        }
+        if isinstance(approval_ids, (list, tuple, set))
+        else set()
+    )
+    if not ids:
+        return 0
+    removed = 0
+    with PENDING_APPROVAL_LOCK:
+        for approval_id in ids:
+            if PENDING_TOOL_REQUESTS.pop(approval_id, None) is not None:
+                removed += 1
+    return removed
+
+
 def consume_tool_approval(
     approval_id: Any, name: str, arguments: dict[str, Any]
 ) -> bool:

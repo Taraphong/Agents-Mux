@@ -135,6 +135,7 @@ from core.tools import (
     TOOL_CANCEL,
     approval_required_tools,
     consume_tool_approval,
+    discard_tool_approvals,
     has_tool_marker,
     machine_access_enabled,
     normalize_key_names,
@@ -1419,7 +1420,21 @@ def history_delete(conversation_id: str):
             return jsonify(
                 {"error": status_message(request_language(), "history_locked_delete")}
             ), 423
+        messages = record.get("messages")
+        approval_ids = (
+            [
+                message.get("approval_id")
+                for message in messages
+                if isinstance(message, dict)
+            ]
+            if isinstance(messages, list)
+            else []
+        )
         path.unlink()
+    # The approval banner reads history records; dropping the file is not
+    # enough while the scan cache and pending tokens still remember it.
+    discard_tool_approvals(approval_ids)
+    _approvals_changed()
     live.publish("history")
     return jsonify({"ok": True})
 
