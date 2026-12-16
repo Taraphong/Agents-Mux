@@ -44,8 +44,15 @@ export function historyMessagePayload(message = {}) {
     const { data: _data, ...meta } = payload.attachment;
     payload = { ...payload, attachment: meta };
   }
-  if (!payload || !("approval_deadline" in payload)) return payload;
-  const { approval_deadline: _deadline, ...rest } = payload;
+  if (!payload || !("approval_deadline" in payload || "approval_prompt_at" in payload))
+    return payload;
+  // The deadline and prompt time are local readings of the server record; a
+  // reload rebuilds both from the server clock it sends with the record.
+  const {
+    approval_deadline: _deadline,
+    approval_prompt_at: _promptedAt,
+    ...rest
+  } = payload;
   return rest;
 }
 

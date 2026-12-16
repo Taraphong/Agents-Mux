@@ -12,7 +12,7 @@ import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, r
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
-import { liveTransition, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
+import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
 import { TASK_QUEUE_LIMIT, createTaskQueue, loadSavedTaskQueue, saveSavedTaskQueue } from "./task-queue.js?v=1";
 import {
   HISTORY_SEEN_KEY,
@@ -1538,6 +1538,11 @@ function formatUsage(durationMs, usage, model, steps) {
 // deadline once and compares against the deadline from then on.
 function stampApprovalDeadline(meta, serverTimeSeconds) {
   if (!meta || typeof meta !== "object") return;
+  // When this page first saw the prompt, so a later live read can tell a fresh
+  // prompt apart from one that was already answered elsewhere.
+  if (meta.approval_id && meta.tool_request) {
+    meta.approval_prompt_at = Date.now();
+  }
   const expiresAt = Number(meta.approval_expires_at || 0);
   const serverNow = Number(serverTimeSeconds || 0);
   if (!expiresAt || !serverNow) {
@@ -1565,6 +1570,9 @@ function scheduleApprovalExpiry(meta, button) {
     }
     button.disabled = true;
     button.textContent = t("tool.expired");
+    // The conversation is idle again once the approval can no longer be
+    // answered, so a waiting queued task may start now.
+    runNextQueuedTask();
   }, remaining);
 }
 function renderedApprovalButton(meta) {
@@ -1585,6 +1593,7 @@ function clearApprovalState(meta, conversationIdForSave = null) {
   meta.tool_request = null;
   delete meta.approval_expires_at;
   delete meta.approval_deadline;
+  delete meta.approval_prompt_at;
   if (hadApproval && conversationIdForSave && messageId) {
     clearStoredApproval(conversationIdForSave, messageId);
   }
@@ -4928,6 +4937,26 @@ function runNextQueuedTask() {
   // another device is seen before a restored task starts.
   if (!liveStateLoaded) return;
   if (runningTurnFor(liveWorkState.turns, conversationId)) return;
+  // A turn that stopped at a tool approval prompt is not finished: the user
+  // still has to answer before the next queued task may start.
+  if (
+    pendingApprovals(liveWorkState.approvals).some(
+      (approval) => approval.conversation_id === conversationId,
+    )
+  ) {
+    return;
+  }
+  const prompt = pendingApprovalPrompt(messages);
+  if (prompt && liveStateCheckedAt < prompt.promptedAt) {
+    // The prompt appeared after the newest live read, so that read cannot tell
+    // whether it still waits or was answered on another device. Check once
+    // more before holding or releasing the queue; a failed read waits for the
+    // next live event instead of retrying in a loop.
+    if (!liveStateRefreshPending && !liveStateCheckFailed) {
+      void refreshLiveState();
+    }
+    return;
+  }
   const item = taskQueue.next();
   if (!item) return;
   renderTaskQueue();
@@ -5667,6 +5696,11 @@ let liveWorkState = { turns: [], approvals: [] };
 let liveWorkRequest = 0;
 // A restored queue waits for the first live read before it starts a task.
 let liveStateLoaded = false;
+// When the newest applied live read started, so the queue can tell whether a
+// prompt that appeared since then is still waiting or already answered.
+let liveStateCheckedAt = 0;
+let liveStateRefreshPending = false;
+let liveStateCheckFailed = false;
 function canNotify() {
   return "Notification" in window && Notification.permission === "granted";
 }
@@ -5728,9 +5762,15 @@ function renderLiveIndicators() {
 }
 async function refreshLiveState() {
   const request = ++liveWorkRequest;
+  const startedAt = Date.now();
+  liveStateRefreshPending = true;
+  liveStateCheckFailed = false;
   try {
     const response = await fetch("/api/live/state", { cache: "no-store" });
-    if (!response.ok) return;
+    if (!response.ok) {
+      if (request === liveWorkRequest) liveStateCheckFailed = true;
+      return;
+    }
     const data = await response.json();
     if (request !== liveWorkRequest) return;
     const next = {
@@ -5739,11 +5779,14 @@ async function refreshLiveState() {
     };
     const change = liveTransition(liveWorkState, next);
     liveWorkState = next;
+    liveStateCheckedAt = startedAt;
     renderLiveIndicators();
     announceLiveChanges(change);
   } catch (error) {
     // A failed read keeps the last state; the next event tries again.
+    if (request === liveWorkRequest) liveStateCheckFailed = true;
   } finally {
+    if (request === liveWorkRequest) liveStateRefreshPending = false;
     liveStateLoaded = true;
     runNextQueuedTask();
   }
