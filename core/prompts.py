@@ -111,11 +111,15 @@ def service_keys_prompt(
     if not all_names:
         return ""
     listed = ", ".join(f"${name}" for name in all_names)
+    sample = all_names[0]
     return (
         "API keys and connector tokens saved in Settings are already available "
-        f"to run_command as environment variables: {listed}. Reference one by "
-        "name inside a command instead of asking for the value, and never "
-        "print or copy it: the tool output redacts it."
+        f"to run_command as environment variables: {listed}. They exist only in "
+        "the command environment, not in a file: call run_command to use them "
+        f'(for example os.environ["{sample}"] in python3 -c, or $NAME in a shell '
+        "command). Never use list_files or read_file to look for keys or .env "
+        "files, and never ask for the value, print it or copy it: the tool output "
+        "redacts it."
     )
 
 

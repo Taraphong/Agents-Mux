@@ -59,8 +59,10 @@ TOOL_RESULT_CONTINUATION = (
 )
 
 JOB_RUN_GUIDANCE = (
-    "This is an automated scheduled run. Carry out the job instruction and report only its "
-    "result in plain text. Never ask the user questions, and never create or edit scheduled jobs."
+    "This is an automated scheduled run. Carry out the job instruction with the tools "
+    "you have (usually run_command), not by saying you cannot access keys, files or "
+    "the internet. Report only the real result in plain text. Never ask the user "
+    "questions, and never create or edit scheduled jobs."
 )
 
 

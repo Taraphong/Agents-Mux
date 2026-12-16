@@ -139,6 +139,20 @@ def test_tools_run_without_an_approval_and_the_answer_is_reported(run):
     assert run["updates"][-1]["last_status"] == "success"
 
 
+def test_the_scheduled_prompt_tells_a_model_to_use_its_tools(run):
+    run["answers"] = ["รายงาน"]
+
+    scheduler.execute_schedule(dict(JOB))
+
+    system_prompt = run["provider_messages"][0][0]["content"]
+    # Weak models answer "I cannot access the key/files" when they are not
+    # told to carry the instruction out with the tools they have.
+    assert (
+        "not by saying you cannot access keys, files or the internet" in system_prompt
+    )
+    assert "usually run_command" in system_prompt
+
+
 def test_a_placeholder_answer_marks_the_job_failed_and_is_not_sent(run):
     run["answers"] = [APPROVAL_PLACEHOLDER]
 

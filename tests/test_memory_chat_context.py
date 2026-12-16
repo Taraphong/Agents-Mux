@@ -169,6 +169,22 @@ def test_work_mode_is_told_the_names_of_the_saved_service_keys(engine):
     assert "weather-secret" not in prompt
 
 
+def test_work_mode_points_at_run_command_for_saved_keys(engine):
+    settings = chat_settings()
+    settings["custom_api_keys"] = {"WEATHER_API_KEY": "weather-secret"}
+    prompt = build_system_prompt(
+        settings, [{"role": "user", "content": "what is the weather in Bangkok"}]
+    )
+
+    # A model that does not infer this from the name alone looks for a file
+    # and gives up when list_files is blocked; the prompt names the way to use
+    # the key directly in the command environment.
+    assert "call run_command to use them" in prompt
+    assert "Never use list_files or read_file" in prompt
+    assert 'os.environ["WEATHER_API_KEY"]' in prompt
+    assert "weather-secret" not in prompt
+
+
 def test_chat_mode_does_not_list_the_saved_service_keys(engine):
     settings = chat_settings()
     settings["custom_api_keys"] = {"WEATHER_API_KEY": "weather-secret"}
