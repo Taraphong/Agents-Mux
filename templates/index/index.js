@@ -356,6 +356,7 @@ let scheduleModelsRequest = 0;
 let memoryModelsRequest = 0;
 let currentFallbackModels = [];
 let currentFallbackSelected = "";
+let fallbackModelsRequestGeneration = 0;
 function setModelStatus(key, vars = {}, title = "") {
   modelStatus = { key, vars, title };
   $("model_status").textContent = t(key, vars);
@@ -2048,7 +2049,8 @@ function closeMessageEditor() {
   editingMessageIndex = null;
 }
 async function saveMessageEdit() {
-  if (editingMessageIndex === null) return;
+  const confirmButton = $("message-modal-confirm");
+  if (editingMessageIndex === null || confirmButton.disabled) return;
   const nextText = $("message-modal-input").value.trim();
   if (!nextText) {
     showNotice(t("message.editEmpty"), true);
@@ -2058,6 +2060,8 @@ async function saveMessageEdit() {
     showNotice(t("message.editBusy"), true);
     return;
   }
+  confirmButton.disabled = true;
+  try {
   const index = editingMessageIndex;
   const prefix = messages.slice(0, index);
   const targetConversationId = conversationId;
@@ -2105,6 +2109,9 @@ async function saveMessageEdit() {
   // The old answer went away with the edited prompt, so ask the AI again
   // right away instead of only putting the text back in the composer.
   await sendChatMessage(nextText, null, nextText);
+  } finally {
+    confirmButton.disabled = false;
+  }
 }
 $("message-modal-cancel").addEventListener("click", closeMessageEditor);
 $("message-modal-confirm").addEventListener("click", saveMessageEdit);
@@ -2517,7 +2524,12 @@ logsScrollContainers().forEach((element) => {
   element.addEventListener("scroll", updateLogsScrollTopVisibility, { passive: true });
 });
 $("logs-scroll-top").addEventListener("click", scrollLogsToTop);
+let logsLoadInFlight = false;
+let logsLoadGeneration = 0;
 async function loadLogs() {
+  if (logsLoadInFlight) return;
+  logsLoadInFlight = true;
+  const generation = logsLoadGeneration;
   logsError = "";
   if (!logsLoaded) renderLogs();
   try {
@@ -2535,6 +2547,7 @@ async function loadLogs() {
       data = await response.json();
       newest = typeof data.last_seq === "number" ? data.last_seq : null;
     }
+    if (generation !== logsLoadGeneration) return;
     const incoming = Array.isArray(data.items) ? data.items : [];
     if (after === null) {
       // First load, an older server, or a restarted server: replace the list.
@@ -2549,9 +2562,12 @@ async function loadLogs() {
     }
     logsLoaded = true;
   } catch (error) {
+    if (generation !== logsLoadGeneration) return;
     logsError = error.message;
+  } finally {
+    if (generation === logsLoadGeneration) logsLoadInFlight = false;
   }
-  renderLogs();
+  if (generation === logsLoadGeneration) renderLogs();
 }
 $("refresh-logs").addEventListener("click", loadLogs);
 $("save-logs").addEventListener("click", async () => {
@@ -2590,6 +2606,8 @@ $("delete-logs").addEventListener("click", async () => {
   const button = $("delete-logs");
   button.disabled = true;
   try {
+    logsLoadGeneration += 1;
+    logsLoadInFlight = false;
     const response = await fetch("/api/logs", { method: "DELETE" });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "delete failed");
@@ -4302,6 +4320,9 @@ async function compactContext({ automatic = false, turnId = null, signal = null 
     return false;
   }
   const start = Number(contextCompaction?.through) || 0;
+  const targetConversationId = conversationId;
+  const targetCompactionCount = compactionCount;
+  const requestSession = chatSessionToken;
   const pending = messages.slice(start);
   if (pending.length <= CONTEXT_KEEP_RECENT) {
     if (!automatic) addCommandResult(t("context.nothingToCompact"), true);
@@ -4346,13 +4367,23 @@ async function compactContext({ automatic = false, turnId = null, signal = null 
       if (!automatic) addCommandResult(t("context.nothingToCompact"), true);
       return false;
     }
-    contextCompaction = {
+    const compaction = {
       summary: data.summary,
       through: start + data.covered,
       covered: data.covered,
       before: beforeTokens,
       at: new Date().toISOString(),
     };
+    if (conversationId !== targetConversationId || chatSessionToken !== requestSession) {
+      if (targetConversationId) {
+        await updateHistory(targetConversationId, {
+          compaction,
+          compaction_count: targetCompactionCount + 1,
+        });
+      }
+      return true;
+    }
+    contextCompaction = compaction;
     compactionCount += 1;
     await persistCompaction();
     await refreshContextReport();
@@ -5102,7 +5133,17 @@ async function resumeActiveTurn() {
     // The turn may have been cancelled (Stop, or another page): the divider is
     // the whole result, so no error bubble is added for it.
     if (data.cancelled) {
-      if (!messages.some((message) => message.content === USER_STOP_DIVIDER)) {
+      if (sessionToken !== chatSessionToken) {
+        await appendAssistantToHistory(
+          targetConversationId,
+          {
+            role: "divider",
+            content: USER_STOP_DIVIDER,
+            message_id: newMessageId(),
+          },
+          targetGeneration,
+        );
+      } else if (!messages.some((message) => message.content === USER_STOP_DIVIDER)) {
         addUserStopDivider();
         messages.push({
           role: "divider",
@@ -5885,12 +5926,16 @@ async function refreshScheduleModels(provider, selected = "") {
 }
 $("schedule-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const submitButton = $("schedule-submit");
+  if (submitButton.disabled) return;
   const editing = Boolean(currentScheduleEditingId);
   const provider = $("schedule-provider").value;
   const model = $("schedule-model").value;
   if (provider && !model) {
     return showNotice(t("schedule.modelRequired"), true);
   }
+  submitButton.disabled = true;
+  try {
   const response = await fetch(editing ? `/api/schedules/${currentScheduleEditingId}` : "/api/schedules", {
     method: editing ? "PATCH" : "POST",
     headers: { "Content-Type": "application/json" },
@@ -5914,6 +5959,11 @@ $("schedule-form").addEventListener("submit", async (event) => {
   resetScheduleForm();
   await loadSchedules();
   showNotice(t(editing ? "schedule.updated" : "schedule.added"));
+  } catch (error) {
+    showNotice(t("schedule.addFailed"), true);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 $("schedule-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-schedule-action]");
@@ -5938,24 +5988,43 @@ $("schedule-list").addEventListener("click", async (event) => {
     return;
   }
   if (button.dataset.scheduleAction === "run") {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
     const response = await fetch(`/api/schedules/${id}/run`, { method: "POST" });
     const data = await response.json();
+    if (!response.ok) throw new Error(data.error || t("schedule.addFailed"));
     showNotice(data.error || t("schedule.started"), !response.ok);
     await loadSchedules();
+    } catch (error) {
+      showNotice(error.message || t("schedule.addFailed"), true);
+    } finally {
+      button.disabled = false;
+    }
     return;
   }
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
   if (button.dataset.scheduleAction === "delete") {
-    await fetch(`/api/schedules/${id}`, { method: "DELETE" });
+    const response = await fetch(`/api/schedules/${id}`, { method: "DELETE" });
+    if (!response.ok) throw new Error(t("schedule.addFailed"));
   } else {
-    await fetch(`/api/schedules/${id}`, {
+    const response = await fetch(`/api/schedules/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         enabled: button.dataset.enabled !== "true",
       }),
     });
+    if (!response.ok) throw new Error(t("schedule.addFailed"));
   }
   await loadSchedules();
+  } catch (error) {
+    showNotice(error.message || t("schedule.addFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
 function showNotice(text, error = false) {
   if (error) {
@@ -6235,14 +6304,17 @@ function updateFallbackModelOptions(models, selected = "") {
   currentFallbackSelected = select.value;
 }
 async function fetchFallbackModels(provider, selected = "") {
+  const generation = ++fallbackModelsRequestGeneration;
   try {
     const r = await fetch(`/api/models?provider=${encodeURIComponent(provider)}`);
     const data = await r.json();
+    if (generation !== fallbackModelsRequestGeneration) return;
     updateFallbackModelOptions(
       r.ok && Array.isArray(data.models) ? data.models : MODEL_OPTIONS[provider]?.models || [],
       selected,
     );
   } catch (e) {
+    if (generation !== fallbackModelsRequestGeneration) return;
     updateFallbackModelOptions(MODEL_OPTIONS[provider]?.models || [], selected);
   }
 }
@@ -7495,7 +7567,14 @@ function updateDiscordTokenHint() {
     ? t("settings.discordTokenHintHas")
     : t("settings.discordTokenHintMissing");
 }
+let settingsLoadGeneration = 0;
 async function loadSettings() {
+  const generation = ++settingsLoadGeneration;
+  // Invalidate option fetches started by an older settings load before they
+  // can repaint a picker while this response is pending.
+  modelsRequestGeneration += 1;
+  memoryModelsRequest += 1;
+  fallbackModelsRequestGeneration += 1;
   let s;
   try {
     const r = await fetch("/api/settings");
@@ -7503,6 +7582,7 @@ async function loadSettings() {
     // the status instead of an unhandled rejection.
     if (!r.ok) throw new Error(`${r.status}`);
     s = await r.json();
+    if (generation !== settingsLoadGeneration) return;
   } catch (error) {
     showNotice(t("settings.loadFailed", { error: error.message }), true);
     return;
@@ -7530,12 +7610,15 @@ async function loadSettings() {
   // this card, not the rest of the form.
   try {
     await renderToolApprovalPolicies(s.tool_approval_policies);
+    if (generation !== settingsLoadGeneration) return;
   } catch (error) {
+    if (generation !== settingsLoadGeneration) return;
     showNotice(
       t("settings.toolApprovalsLoadFailed", { error: error.message }),
       true,
     );
   }
+  if (generation !== settingsLoadGeneration) return;
   visibleModels =
     s.visible_models && typeof s.visible_models === "object"
       ? { ...s.visible_models }
@@ -7656,11 +7739,14 @@ async function loadSettings() {
   $("api_key").value = "";
   updateApiKeyHint($("provider").value);
   await fetchModels($("provider").value, s.model ?? "");
+  if (generation !== settingsLoadGeneration) return;
   await refreshMemoryModelOptions($("memory_provider").value);
+  if (generation !== settingsLoadGeneration) return;
   await fetchFallbackModels(
     $("fallback_provider_select").value,
     s.fallback_model ?? "",
   );
+  if (generation !== settingsLoadGeneration) return;
   updateRanges();
 }
 function updateRanges() {
@@ -8281,6 +8367,7 @@ $("custom-key-value").addEventListener("keydown", (event) => {
   }
 });
 $("save").addEventListener("click", async () => {
+  if ($("save").disabled) return;
   const body = collectSettingsBody();
   const apiKey = body.api_key.trim();
   // Snapshot the shortlist so the chat picker is only refetched (a network
@@ -8290,9 +8377,9 @@ $("save").addEventListener("click", async () => {
     $("save").disabled = false;
     $("save").textContent = t("settings.save");
   };
+  $("save").disabled = true;
   try {
     if (apiKey && apiKey !== "••••••••") {
-      $("save").disabled = true;
       $("save").textContent = t("notice.testing");
       const testResponse = await fetch("/api/settings/test", {
         method: "POST",
@@ -8651,6 +8738,10 @@ async function loadUpdateState(options = {}) {
     } else if (savedSource === "branch" && savedTarget) {
       $("update-source").value = "branch";
       $("update-branch").value = savedTarget;
+    } else if (savedSource === "latest") {
+      $("update-source").value = "latest";
+      $("update-tag").value = "";
+      $("update-branch").value = "";
     } else {
       $("update-source").value = "branch";
       $("update-branch").value = "main";
@@ -8791,6 +8882,8 @@ loadUpdateState().then(() => {
   if (updateState.running) pollUpdateState();
 });
 $("create-skill").addEventListener("click", async () => {
+  const button = $("create-skill");
+  if (button.disabled) return;
   const name = $("new-skill-name").value.trim();
   const description = $("new-skill-description").value.trim();
   const content = $("new-skill-content").value.trim();
@@ -8800,6 +8893,8 @@ $("create-skill").addEventListener("click", async () => {
     $("new-skill-description").focus();
     return;
   }
+  button.disabled = true;
+  try {
   const r = await fetch("/api/skills", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -8815,6 +8910,11 @@ $("create-skill").addEventListener("click", async () => {
   $("new-skill-content").value = "";
   await loadSettings();
   showNotice(t("settings.createSkillDone"));
+  } catch (error) {
+    showNotice(t("settings.createSkillFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
 $("skills").addEventListener("change", async () => {
   const name = $("skills").value;
@@ -8822,13 +8922,18 @@ $("skills").addEventListener("change", async () => {
   const response = await fetch(`/api/skills/${encodeURIComponent(name)}`);
   if (!response.ok) return;
   const data = await response.json();
+  if ($("skills").value !== name) return;
   $("new-skill-name").value = data.name;
   $("new-skill-description").value = data.description || "";
   $("new-skill-content").value = data.content;
 });
 $("update-skill").addEventListener("click", async () => {
+  const button = $("update-skill");
+  if (button.disabled) return;
   const name = $("skills").value;
   if (!name) return;
+  button.disabled = true;
+  try {
   const response = await fetch(`/api/skills/${encodeURIComponent(name)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -8837,9 +8942,17 @@ $("update-skill").addEventListener("click", async () => {
       content: $("new-skill-content").value,
     }),
   });
-  if (response.ok) showNotice(t("settings.skillSaved"));
+  if (!response.ok) throw new Error("skill update failed");
+  showNotice(t("settings.skillSaved"));
+  } catch (error) {
+    showNotice(t("settings.createSkillFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
 $("delete-skill").addEventListener("click", async () => {
+  const button = $("delete-skill");
+  if (button.disabled) return;
   const name = $("skills").value;
   if (!name) return;
   if (
@@ -8850,6 +8963,8 @@ $("delete-skill").addEventListener("click", async () => {
     }))
   )
     return;
+  button.disabled = true;
+  try {
   const response = await fetch(`/api/skills/${encodeURIComponent(name)}`, { method: "DELETE" });
   if (response.ok) {
     await loadSettings();
@@ -8857,6 +8972,13 @@ $("delete-skill").addEventListener("click", async () => {
     $("new-skill-description").value = "";
     $("new-skill-content").value = "";
     showNotice(t("settings.skillDeleted"));
+  } else {
+    throw new Error("skill delete failed");
+  }
+  } catch (error) {
+    showNotice(t("settings.createSkillFailed"), true);
+  } finally {
+    button.disabled = false;
   }
 });
 $("test").addEventListener("click", async () => {
@@ -9032,22 +9154,23 @@ async function openConversation(id) {
   }
   const record = await response.json();
   if (loadToken !== historyLoadToken) return;
-  invalidateChatSession();
-  temporaryChat = false;
-  updateTemporaryIndicator();
-  conversationId = record.id;
-  conversationCreatedAt = record.created_at;
-  conversationGeneration = record.generation || record.created_at;
   // The record says whether this chat was already carried into work mode, on
   // any device, so the question is not asked a second time here. A mark that
   // points at a deleted work record did not move anything, so that chat can
   // still be carried and its question comes back.
   const handoffWorkId =
     typeof record.handoff?.work_id === "string" ? record.handoff.work_id : "";
-  conversationHandoffId =
-    handoffWorkId && (await handoffWorkExists(handoffWorkId))
-      ? handoffWorkId
-      : "";
+  const existingHandoff = handoffWorkId
+    ? await handoffWorkExists(handoffWorkId)
+    : false;
+  if (loadToken !== historyLoadToken) return false;
+  invalidateChatSession();
+  temporaryChat = false;
+  updateTemporaryIndicator();
+  conversationId = record.id;
+  conversationCreatedAt = record.created_at;
+  conversationGeneration = record.generation || record.created_at;
+  conversationHandoffId = existingHandoff ? handoffWorkId : "";
   if (handoffWorkId && !conversationHandoffId) {
     forgetOfferAnswered(localStorage, record.id);
   }
