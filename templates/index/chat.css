@@ -1773,15 +1773,105 @@ body.light-theme .chat-form .context-meter:hover {
   line-height: 1.5;
   white-space: pre-wrap;
 }
-/* The send button becomes the Stop control while a turn runs. */
-.chat-form #send.stop-round,
-body.light-theme .chat-form #send.stop-round {
+/* Tasks left while a turn runs wait above the composer, oldest first. */
+.task-queue {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07));
+  border-radius: 12px;
+  background: rgba(129, 140, 248, 0.08);
+}
+.task-queue[hidden] {
+  display: none;
+}
+.task-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dim, #94a3b8);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.task-queue-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text, #f8fafc);
+  font-size: 0.82rem;
+}
+.task-queue-order {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(129, 140, 248, 0.22);
+  color: var(--text, #f8fafc);
+  font-size: 0.7rem;
+  line-height: 18px;
+  text-align: center;
+}
+.task-queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-queue-remove {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim, #94a3b8);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.task-queue-remove:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f8fafc);
+}
+body.light-theme .task-queue {
+  background: #eef2ff;
+  border-color: #d6dfec;
+}
+body.light-theme .task-queue-item,
+body.light-theme .task-queue-order {
+  color: #172033;
+}
+body.light-theme .task-queue-remove {
+  color: #51617a;
+}
+body.light-theme .task-queue-remove:hover {
+  background: #e2e8f0;
+  color: #172033;
+}
+/* The Stop control appears next to Send while a turn runs. */
+.chat-form #stop[hidden] {
+  display: none;
+}
+.chat-form .stop-round,
+body.light-theme .chat-form .stop-round {
   background: #b42318;
   color: #fff;
   animation: none;
   box-shadow: 0 4px 14px rgba(180, 35, 24, 0.35);
 }
-.chat-form #send.stop-round:hover:not(:disabled) {
+.chat-form .stop-round:hover:not(:disabled) {
   background: #d92d20;
   filter: none;
   box-shadow: 0 4px 16px rgba(217, 45, 32, 0.45);
@@ -1970,16 +2060,16 @@ body.light-theme .send-round {
 .chat-form .send-round:hover:not(:disabled) {
   filter: brightness(0.9);
 }
-.chat-form #send.stop-round,
-body.light-theme .chat-form #send.stop-round,
-.chat-form #send.stop-round:hover:not(:disabled) {
+.chat-form .stop-round,
+body.light-theme .chat-form .stop-round,
+.chat-form .stop-round:hover:not(:disabled) {
   background: var(--accent-grad);
   color: var(--accent-ink);
   animation: none;
   filter: none;
   box-shadow: none;
 }
-.chat-form #send.stop-round:hover:not(:disabled) {
+.chat-form .stop-round:hover:not(:disabled) {
   filter: brightness(0.9);
 }
 .approval-list-head {

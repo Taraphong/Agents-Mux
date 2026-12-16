@@ -13,6 +13,7 @@ import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
 import { liveTransition, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
+import { TASK_QUEUE_LIMIT, createTaskQueue } from "./task-queue.js?v=1";
 import {
   HISTORY_SEEN_KEY,
   markSeen,
@@ -206,6 +207,8 @@ let chatHandoffInFlight = false;
 // when it still owns it, so a newer send (or a reset session) is never undone
 // by an older request, and a turn can never leave the Stop button behind.
 let chatBusyOwner = 0;
+// Tasks typed while a turn runs wait here and run one at a time, in order.
+const taskQueue = createTaskQueue();
 let sendSequence = 0;
 let chatSessionToken = 0;
 let slashMatches = [];
@@ -1218,6 +1221,7 @@ function invalidateChatSession() {
   // must not be able to cancel it or draw its stop divider in the new one.
   activeTurn = null;
   userStopTurnId = null;
+  clearTaskQueue();
   removeTypingIndicator();
   updateSendState();
 }
@@ -2627,14 +2631,37 @@ $("delete-logs").addEventListener("click", async () => {
 $("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const content = $("input").value.trim();
-  if ((!content && !pendingAttachment) || chatBusy || attachmentPreparing) return;
-  hideSlashMenu();
-  // Another device already works in this conversation: one turn at a time
-  // keeps the saved transcript in one order.
-  if (runningTurnFor(liveWorkState.turns, conversationId)) {
-    showNotice(t("live.sendBlocked"), true);
+  if ((!content && !pendingAttachment) || attachmentPreparing) return;
+  // This page's turn or another device's turn in the open conversation: one
+  // turn at a time keeps the saved transcript in one order, so a new task
+  // waits in the queue and starts when the running turn settles.
+  const busy =
+    chatBusy || Boolean(runningTurnFor(liveWorkState.turns, conversationId));
+  if (busy) {
+    // Slash commands change settings at once, so they cannot wait in a queue.
+    if (content.startsWith("/") && !pendingAttachment) {
+      hideSlashMenu();
+      showNotice(t("queue.commandBusy"), true);
+      return;
+    }
+    const blockedAttachment = attachmentProviderUnsupported();
+    if (blockedAttachment) {
+      showNotice(
+        t("attachment.providerUnsupported", {
+          name: blockedAttachment.name,
+          mime: blockedAttachment.mime_type,
+        }),
+        true,
+      );
+      return;
+    }
+    if (queueChatMessage(content)) {
+      hideSlashMenu();
+      void requestNotificationPermission();
+    }
     return;
   }
+  hideSlashMenu();
   void requestNotificationPermission();
   if (content.startsWith("/") && !pendingAttachment) {
     const submittedInput = $("input").value;
@@ -4419,18 +4446,18 @@ async function maybeAutoCompactContext({ turnId = null, signal = null } = {}) {
   showNotice(t("context.autoCompacting"));
   return compactContext({ automatic: true, turnId, signal });
 }
-function attachmentProviderUnsupported() {
+function attachmentProviderUnsupported(attachment = pendingAttachment) {
   // An OpenAI-compatible payload only carries images, so a turn holding audio,
   // video or a PDF would be saved and then rejected on every later turn. Text
   // and code files travel as prompt text, and a metadata-only file is only a
   // note, so every provider accepts those.
-  if (!pendingAttachment?.mime_type) return null;
+  if (!attachment?.mime_type) return null;
   const provider = $("provider").value || activeProvider;
   if (provider === "gemini" || provider === "anthropic") return null;
-  if (pendingAttachment.metadata_only) return null;
-  const kind = attachmentKind(pendingAttachment);
+  if (attachment.metadata_only) return null;
+  const kind = attachmentKind(attachment);
   if (kind === "image" || kind === "text" || kind === "code") return null;
-  return pendingAttachment;
+  return attachment;
 }
 // The running turn: the id the server cancels and the request to drop, so Stop
 // takes effect at once instead of waiting for the server's next checkpoint.
@@ -4741,25 +4768,115 @@ function addUserStopDivider() {
 // The turn the user asked to stop; a 409 for this turn draws the divider.
 let userStopTurnId = null;
 
-// The send button doubles as Stop while a turn runs: one control, so the
-// composer never grows a second button that shifts the layout.
-$("send").addEventListener("click", (event) => {
+// Stop cancels the running turn and drops the tasks still waiting; Send adds
+// the typed task to the queue while a turn runs.
+$("stop").addEventListener("click", (event) => {
   if (!chatBusy) return;
   event.preventDefault();
+  clearTaskQueue();
   cancelActiveTurn();
 });
+
+function clearTaskQueue() {
+  if (!taskQueue.size) return;
+  taskQueue.clear();
+  renderTaskQueue();
+}
+
+// Show the waiting tasks above the composer, oldest first, each with a button
+// to drop it before its turn starts.
+function renderTaskQueue() {
+  const panel = $("task-queue");
+  const list = $("task-queue-list");
+  const count = $("task-queue-count");
+  if (!panel || !list) return;
+  const items = taskQueue.list();
+  panel.hidden = items.length === 0;
+  if (count) count.textContent = items.length ? String(items.length) : "";
+  list.replaceChildren();
+  items.forEach((item, index) => {
+    const row = document.createElement("li");
+    row.className = "task-queue-item";
+    const order = document.createElement("span");
+    order.className = "task-queue-order";
+    order.textContent = String(index + 1);
+    const text = document.createElement("span");
+    text.className = "task-queue-text";
+    const preview = item.attachment?.name
+      ? `${item.text} · ${item.attachment.name}`
+      : item.text;
+    text.textContent = preview;
+    text.title = preview;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "task-queue-remove";
+    remove.textContent = "×";
+    const label = t("queue.remove");
+    remove.title = label;
+    remove.setAttribute("aria-label", label);
+    remove.addEventListener("click", () => {
+      taskQueue.remove(item.id);
+      renderTaskQueue();
+    });
+    row.append(order, text, remove);
+    list.appendChild(row);
+  });
+}
+
+// Move the typed message into the queue and clear the composer for the next
+// one. The attachment and skill chip travel with the task that claimed them.
+function queueChatMessage(content) {
+  const queued = taskQueue.enqueue({
+    text: content || t("chat.defaultAttachmentPrompt"),
+    attachment: pendingAttachment,
+    skills: pendingSkill ? [pendingSkill] : null,
+  });
+  if (!queued) {
+    showNotice(t("queue.full", { limit: TASK_QUEUE_LIMIT }), true);
+    return false;
+  }
+  $("input").value = "";
+  clearAttachment();
+  clearPendingSkill();
+  resizeInput();
+  updateSendState();
+  renderTaskQueue();
+  return true;
+}
+
+// Start the oldest waiting task once the conversation is idle again. A page
+// calls this when its turn settles, and the live work list calls it when
+// another device's turn ends.
+function runNextQueuedTask() {
+  if (chatBusy || attachmentPreparing || !taskQueue.size) return;
+  if (runningTurnFor(liveWorkState.turns, conversationId)) return;
+  const item = taskQueue.next();
+  renderTaskQueue();
+  if (!item) return;
+  // Not awaited: chatBusy is set synchronously by sendChatMessage, so this
+  // call cannot start a second task, and its finally drains the next one. The
+  // task brings its own attachment and skills, so a draft the user is typing
+  // in the composer stays untouched.
+  void sendChatMessage(item.text, item.skills, null, {
+    queued: true,
+    attachment: item.attachment || null,
+  });
+}
 
 async function sendChatMessage(
   content,
   requestedSkills = null,
   historyEntry = null,
-  { hidden = false } = {},
+  { hidden = false, queued = false, attachment = null } = {},
 ) {
   const toolResult = pendingToolResult;
   pendingToolResult = null;
   const questionAnswer = pendingQuestionAnswer;
   pendingQuestionAnswer = false;
-  const blockedAttachment = attachmentProviderUnsupported();
+  // A queued task brings its own attachment and skills, so the composer state
+  // (a draft the user is typing while the queue runs) stays untouched.
+  const turnAttachment = queued ? attachment : pendingAttachment;
+  const blockedAttachment = attachmentProviderUnsupported(turnAttachment);
   if (blockedAttachment) {
     showNotice(
       t("attachment.providerUnsupported", {
@@ -4806,11 +4923,12 @@ async function sendChatMessage(
     content: content || t("chat.defaultAttachmentPrompt"),
     message_id: newMessageId(),
   };
-  if (pendingAttachment) userMessage.attachment = pendingAttachment;
-  const appliedSkill = requestedSkills?.[requestedSkills.length - 1] ?? pendingSkill;
+  if (turnAttachment) userMessage.attachment = turnAttachment;
+  const appliedSkill =
+    requestedSkills?.[requestedSkills.length - 1] ?? (queued ? null : pendingSkill);
   const skills = requestedSkills?.length
     ? requestedSkills
-    : pendingSkill
+    : !queued && pendingSkill
       ? [pendingSkill]
       : null;
   if (appliedSkill) userMessage.skill = appliedSkill;
@@ -4865,9 +4983,13 @@ async function sendChatMessage(
     // An automatic turn is not a prompt the user chose, so it stays out of the
     // recall list.
     if (!hidden) rememberPrompt(historyEntry ?? content);
-    $("input").value = "";
-    clearAttachment();
-    resizeInput();
+    // A queued task leaves the composer alone: the user may already be typing
+    // the next task or holding a new attachment there.
+    if (!queued) {
+      $("input").value = "";
+      clearAttachment();
+      resizeInput();
+    }
     // The turn exists before the context work, so Stop reaches the compaction
     // too: it summarises the whole older transcript, the largest request of a
     // send, and a dead Stop button used to leave it running to completion.
@@ -5055,12 +5177,15 @@ async function sendChatMessage(
       chatBusy = false;
       chatBusyOwner = 0;
       resetLiveTokens();
-      pendingSkill = null;
-      updateSkillChip();
+      if (!queued) {
+        pendingSkill = null;
+        updateSkillChip();
+      }
       updateSendState();
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
       refreshContextReport();
+      runNextQueuedTask();
     }
   }
 }
@@ -5246,6 +5371,7 @@ async function resumeActiveTurn() {
       updateSendState();
       $("input").focus();
       refreshContextReport();
+      runNextQueuedTask();
     }
   }
 }
@@ -5532,6 +5658,7 @@ async function refreshLiveState() {
     liveWorkState = next;
     renderLiveIndicators();
     announceLiveChanges(change);
+    runNextQueuedTask();
   } catch (error) {
     // A failed read keeps the last state; the next event tries again.
   }
@@ -6955,16 +7082,20 @@ function updateChatModelOptions(models, selected = "") {
   if (!$("chat-model-menu").hidden) rebuildChatModelMenu();
 }
 function updateSendState() {
-  const isCommand = $("input").value.trim().startsWith("/");
+  const value = $("input").value.trim();
+  const isCommand = value.startsWith("/");
+  const hasContent = Boolean(value) || Boolean(pendingAttachment);
   const send = $("send");
-  // While a turn runs the button is Stop, not Send: it must stay clickable so
-  // the user can cancel, and it carries the stop icon and labels.
-  send.classList.toggle("stop-round", chatBusy);
+  const stop = $("stop");
+  // While a turn runs, Stop cancels it and Send adds the typed task to the
+  // queue; an empty composer has nothing to queue, so Send is off.
+  if (stop) stop.hidden = !chatBusy;
+  send.classList.remove("stop-round");
   send.disabled = chatBusy
-    ? false
+    ? !hasContent
     : !connectionState.connected && !isCommand;
-  send.textContent = chatBusy ? "■" : "↑";
-  const label = chatBusy ? t("chat.stop") : t("chat.send");
+  send.textContent = "↑";
+  const label = chatBusy ? t("chat.queueSend") : t("chat.send");
   send.title = label;
   send.setAttribute("aria-label", label);
 }

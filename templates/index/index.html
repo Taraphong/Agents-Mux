@@ -358,6 +358,20 @@
                   data-i18n-placeholder="chat.placeholder"
                   data-i18n-aria-label="chat.placeholder"
                 ></textarea>
+                <div id="task-queue" class="task-queue" hidden>
+                  <div class="task-queue-head">
+                    <span class="task-queue-title" data-i18n="queue.title"
+                      >คิวงาน</span
+                    >
+                    <span id="task-queue-count" class="task-queue-count"></span>
+                  </div>
+                  <ol
+                    id="task-queue-list"
+                    class="task-queue-list"
+                    aria-label="คิวงาน"
+                    data-i18n-aria-label="queue.title"
+                  ></ol>
+                </div>
                 <div class="chat-tools">
                   <div class="chat-tools-left">
                     <button
@@ -524,6 +538,18 @@
                         ></div>
                       </div>
                     </span>
+                    <button
+                      class="send-round stop-round"
+                      id="stop"
+                      type="button"
+                      title="หยุด"
+                      aria-label="หยุด"
+                      data-i18n-title="chat.stop"
+                      data-i18n-aria-label="chat.stop"
+                      hidden
+                    >
+                      ■
+                    </button>
                     <button
                       class="send-round"
                       id="send"
