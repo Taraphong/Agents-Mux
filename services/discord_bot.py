@@ -84,7 +84,9 @@ def send_discord_schedule_result(job: dict[str, Any], answer: str) -> None:
         channel = DISCORD_BOT.get_channel(int(channel_id))
         if channel is None:
             channel = await DISCORD_BOT.fetch_channel(int(channel_id))
-        for chunk in split_discord_message(f"⏰ {job['name']}\n\n{answer}"):
+        for chunk in split_discord_message(
+            f"⏰ {job.get('name') or job.get('id') or 'Scheduled job'}\n\n{answer}"
+        ):
             await channel.send(chunk)
 
     future = asyncio.run_coroutine_threadsafe(deliver(), DISCORD_LOOP)
@@ -123,11 +125,25 @@ def reload_discord_settings() -> None:
 
 
 def split_discord_message(text: str, limit: int = 2000) -> list[str]:
-    """Split a long reply into Discord-sized message chunks."""
+    """Split a long reply into Discord-sized message chunks.
+
+    Prefer breaking at a newline so markdown and code blocks survive the
+    split; fall back to a hard cut when one line alone fills a chunk.
+    """
     text = str(text or "")
-    return [text[index : index + limit] for index in range(0, len(text), limit)] or [
-        "(No response text)"
-    ]
+    if limit < 1:
+        limit = 1
+    chunks: list[str] = []
+    while len(text) > limit:
+        # Break just after the last newline inside the limit so joining the
+        # chunks reproduces the original text exactly.
+        newline = text.rfind("\n", 0, limit + 1)
+        cut = newline + 1 if newline > 0 else limit
+        chunks.append(text[:cut])
+        text = text[cut:]
+    if text:
+        chunks.append(text)
+    return chunks or ["(No response text)"]
 
 
 # Words that turn a per-channel fallback off instead of naming a model.
@@ -528,6 +544,14 @@ def start_discord_bot() -> None:
                 )
                 answer, _usage = await asyncio.to_thread(
                     call_provider, messages, settings_for_chat
+                )
+            if TOOL_CALL_BLOCK_PATTERN.search(answer):
+                # A non-schedule tool request (or a schedule loop that ran
+                # out of rounds) leaves the raw tool_call block in the
+                # answer: it must never reach the user, the saved history,
+                # or the channel context that the next turn replays.
+                answer = TOOL_CALL_BLOCK_PATTERN.sub("", answer).strip() or (
+                    "Sorry, I could not reply in plain text to that request."
                 )
             with DISCORD_CONTEXT_LOCK:
                 DISCORD_CONTEXTS[context_key].append(

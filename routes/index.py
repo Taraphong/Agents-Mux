@@ -6,6 +6,7 @@ which registers this blueprint.
 """
 
 from core import live
+from core.boolean import parse_bool
 from flask import (
     Blueprint,
     Response,
@@ -443,10 +444,15 @@ def logs_get():
         except ValueError:
             after = None
     with APP_LOG_LOCK:
-        items = list(APP_LOGS)
+        items = [
+            item
+            for item in APP_LOGS
+            if isinstance(item.get("seq"), (int, float))
+            and not isinstance(item.get("seq"), bool)
+        ]
         newest = last_seq()
     if after is not None:
-        items = [item for item in items if int(item.get("seq") or 0) > after]
+        items = [item for item in items if item["seq"] > after]
     return jsonify({"items": items, "last_seq": newest})
 
 
@@ -523,7 +529,7 @@ def schedules_create():
         "model": model,
         "discord_channel_id": discord_channel_id,
         "key_names": key_names,
-        "enabled": bool(body.get("enabled", True)),
+        "enabled": parse_bool(body.get("enabled", True), False),
         "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "last_run_at": None,
         "last_status": None,
@@ -555,7 +561,7 @@ def schedules_update(job_id: str):
                     {"error": status_message(request_language(), "schedule_invalid")}
                 ), 400
         if "name" in body:
-            job["name"] = str(body["name"]).strip()[:100] or job["name"]
+            job["name"] = str(body["name"]).strip()[:100] or job.get("name", "")
         if "prompt" in body:
             job["prompt"] = str(body["prompt"]).strip()[:10_000]
         if "provider" in body or "model" in body:
@@ -599,7 +605,7 @@ def schedules_update(job_id: str):
         if "key_names" in body:
             job["key_names"] = normalize_key_names(body["key_names"])
         if "enabled" in body:
-            job["enabled"] = bool(body["enabled"])
+            job["enabled"] = parse_bool(body["enabled"], job.get("enabled", True))
         save_schedules(jobs)
     return jsonify(job)
 
@@ -669,7 +675,7 @@ def memory_run_post():
     if not isinstance(body, dict):
         body = {}
     language = request_language()
-    dry_run = bool(body.get("dry_run"))
+    dry_run = parse_bool(body.get("dry_run"), False)
     try:
         result = memory.run(
             trigger="manual",
@@ -1272,9 +1278,9 @@ def history_update(conversation_id: str):
             if title:
                 record["title"] = title[:100]
         if "locked" in body:
-            record["locked"] = bool(body["locked"])
+            record["locked"] = parse_bool(body["locked"], bool(record.get("locked")))
         if "pinned" in body:
-            record["pinned"] = bool(body["pinned"])
+            record["pinned"] = parse_bool(body["pinned"], bool(record.get("pinned")))
         if "messages" in body:
             new_messages = body.get("messages")
             if not isinstance(new_messages, list):
@@ -3256,10 +3262,10 @@ def _run_agent_turn(
             )
             # The chat page sends true only in work mode; there is no saved
             # switch behind it.
-            agent_mode = bool(body.get("agent_mode", False))
+            agent_mode = parse_bool(body.get("agent_mode", False), False)
             # A temporary chat never writes a record, so the page hides the
             # handoff button there and the prompt must not point at it.
-            temporary = bool(body.get("temporary", False))
+            temporary = parse_bool(body.get("temporary", False), False)
             # Native function-calling schemas for the provider. Only the work
             # mode gets them: plain chat can talk and attach files, but it may
             # never invoke a tool or change data.

@@ -131,3 +131,43 @@ def test_migration_does_not_overwrite_a_concurrent_save(settings_file, monkeypat
     assert saved == [True]
     stored = json.loads(settings_file.read_text(encoding="utf-8"))
     assert stored["agent_name"] == "new"
+
+
+def test_empty_api_key_map_does_not_discard_legacy_key():
+    settings = {"api_keys": {}, "api_key": "sk-real-123", "provider": "openai"}
+    assert settings_module.migrate_legacy_api_key(settings) is True
+    assert settings["api_keys"] == {"openai": "sk-real-123"}
+    assert "api_key" not in settings
+
+
+def test_existing_provider_key_wins_over_legacy_key():
+    settings = {
+        "api_keys": {"openai": "new-key"},
+        "api_key": "old-key",
+        "provider": "openai",
+    }
+    assert settings_module.migrate_legacy_api_key(settings) is False
+    assert settings["api_keys"] == {"openai": "new-key"}
+    assert "api_key" not in settings
+
+
+def test_another_providers_key_does_not_block_the_current_providers_migration():
+    settings = {
+        "api_keys": {"gemini": "gemini-key"},
+        "api_key": "sk-openai",
+        "provider": "openai",
+    }
+    assert settings_module.migrate_legacy_api_key(settings) is True
+    assert settings["api_keys"] == {"gemini": "gemini-key", "openai": "sk-openai"}
+    assert "api_key" not in settings
+
+
+def test_a_blank_provider_slot_is_filled_from_the_legacy_key():
+    settings = {
+        "api_keys": {"openai": "   "},
+        "api_key": "sk-real-123",
+        "provider": "openai",
+    }
+    assert settings_module.migrate_legacy_api_key(settings) is True
+    assert settings["api_keys"] == {"openai": "sk-real-123"}
+    assert "api_key" not in settings

@@ -18,6 +18,7 @@ import os
 from typing import Any
 
 from core import memory
+from core.boolean import parse_bool
 from core.providers import STATUS_CACHE
 from core.redaction import mask_url_credentials
 from core.settings import (
@@ -233,15 +234,16 @@ def apply_settings_payload(
     current["response_style"] = str(
         current.get("response_style") or "Friendly, concise, and clear"
     ).strip()[:500]
-    current["use_markdown"] = bool(current.get("use_markdown", True))
-    current["ask_clarifying_questions"] = bool(
-        current.get("ask_clarifying_questions", True)
+    current["use_markdown"] = parse_bool(current.get("use_markdown", True), True)
+    current["ask_clarifying_questions"] = parse_bool(
+        current.get("ask_clarifying_questions", True), True
     )
+    current["stream"] = parse_bool(current.get("stream", False), False)
     thinking_level = str(current.get("thinking_level") or "off").strip().lower()
     current["thinking_level"] = (
         thinking_level if thinking_level in {"off", "low", "medium", "high"} else "off"
     )
-    current["fallback_enabled"] = bool(current.get("fallback_enabled"))
+    current["fallback_enabled"] = parse_bool(current.get("fallback_enabled"), False)
     current["fallback_provider"] = normalize_provider(current.get("fallback_provider"))
     current["fallback_model"] = str(current.get("fallback_model") or "")[:200]
     current["visible_models"] = normalize_visible_models(current.get("visible_models"))
@@ -255,7 +257,7 @@ def apply_settings_payload(
     current["gemini_decision_model"] = str(
         current.get("gemini_decision_model") or ""
     ).strip()[:100]
-    current["discord_enabled"] = bool(current.get("discord_enabled"))
+    current["discord_enabled"] = parse_bool(current.get("discord_enabled"), False)
     current["discord_prefix"] = (
         str(current.get("discord_prefix") or "!ai").strip()[:30] or "!ai"
     )
@@ -276,7 +278,7 @@ def apply_settings_payload(
         )
     current["discord_allowed_users"] = allowed_users
     current["discord_allowed_channels"] = allowed_channels
-    current["machine_access"] = bool(current.get("machine_access", True))
+    current["machine_access"] = parse_bool(current.get("machine_access", True), True)
     current["agent_tool_timeout"] = normalize_tool_timeout(
         current.get("agent_tool_timeout")
     )
