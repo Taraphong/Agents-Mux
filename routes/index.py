@@ -3684,14 +3684,20 @@ def _run_agent_turn(
                 "turn_id": turn_id,
             }, 200
         except requests.HTTPError as exc:
+            api_key = safe_stored_api_key(provider, settings)
+            # The provider body can carry request ids, URLs and key fragments,
+            # so it goes to the log only; the response stays a fixed message.
             log_event(
                 "provider.error",
                 "The provider answered with an HTTP error",
                 status=exc.response.status_code
                 if exc.response is not None
                 else "unknown",
+                error=redact_secrets(
+                    exc.response.text if exc.response is not None else "",
+                    api_key=api_key,
+                )[:300],
             )
-            api_key = safe_stored_api_key(provider, settings)
             if exc.response is not None and exc.response.status_code in {429, 503}:
                 provider_label = PROVIDER_LABELS.get(provider, "The provider")
                 return {
@@ -3700,13 +3706,8 @@ def _run_agent_turn(
                     ),
                     "turn_id": turn_id,
                 }, 503
-            fallback_detail = status_message(language, "chat_provider_error")
-            detail = redact_secrets(
-                exc.response.text if exc.response is not None else fallback_detail,
-                api_key=api_key,
-            )[:500]
             return {
-                "error": status_message(language, "chat_api_failed", detail=detail),
+                "error": status_message(language, "chat_provider_error"),
                 "turn_id": turn_id,
             }, 502
         except PROVIDER_NETWORK_ERRORS as exc:
@@ -3743,12 +3744,31 @@ def _run_agent_turn(
                 provider=provider,
                 reason=exc.finish_reason,
             )
+            raw_reason = str(exc.finish_reason or "").strip().upper()
+            reason = next(
+                (
+                    known
+                    for known in (
+                        "STOP",
+                        "LENGTH",
+                        "MAX_TOKENS",
+                        "SAFETY",
+                        "RECITATION",
+                        "BLOCKLIST",
+                        "PROHIBITED_CONTENT",
+                        "SPII",
+                        "OTHER",
+                    )
+                    if known == raw_reason
+                ),
+                "unknown",
+            )
             return {
                 "error": status_message(
                     language,
                     "chat_empty_response",
                     label=PROVIDER_LABELS.get(provider, provider),
-                    reason=exc.finish_reason or "unknown",
+                    reason=reason,
                 ),
                 "turn_id": turn_id,
             }, 502
@@ -3949,8 +3969,13 @@ def _safe_memory_run_result(result: Any) -> dict[str, Any]:
             value = raw_stats.get(name)
             if isinstance(value, (bool, int, float)):
                 safe_stats[name] = value
-        kind = raw_stats.get("llm_error")
-        safe_stats["llm_error"] = kind if kind in memory.LLM_ERROR_KINDS else ""
+        # Return the canonical constant, never the input string: a raw value
+        # could come from an exception message and must not reach the response.
+        kind = str(raw_stats.get("llm_error") or "")
+        safe_stats["llm_error"] = next(
+            (known for known in sorted(memory.LLM_ERROR_KINDS) if known == kind),
+            "",
+        )
         safe_stats["llm_skipped"] = bool(raw_stats.get("llm_skipped"))
     safe_promoted = []
     for item in (
