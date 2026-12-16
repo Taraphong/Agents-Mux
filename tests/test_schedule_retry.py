@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from core.config import SCHEDULE_RETRY_DELAYS
+from core.providers import ProviderReply
 from services import scheduler
 
 TZ = timezone(timedelta(hours=7))
@@ -36,13 +37,13 @@ def run(monkeypatch):
     """Run one job against a scripted provider that always fails."""
     state = {"saved": [], "discord": [], "updates": [], "events": []}
 
-    def failing_provider(messages, settings):
+    def failing_provider(messages, settings, tools=None):
         raise RuntimeError("503 Server Error: Service Unavailable")
 
     monkeypatch.setattr(
         scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"}
     )
-    monkeypatch.setattr(scheduler, "call_provider", failing_provider)
+    monkeypatch.setattr(scheduler, "call_provider_reply", failing_provider)
     monkeypatch.setattr(
         scheduler, "load_history_record", lambda conversation_id: {"messages": []}
     )
@@ -128,7 +129,9 @@ def test_a_broken_retry_attempt_does_not_stop_the_run(run):
 
 def test_a_success_clears_the_retry(run, monkeypatch):
     monkeypatch.setattr(
-        scheduler, "call_provider", lambda messages, settings: ("รายงาน", {})
+        scheduler,
+        "call_provider_reply",
+        lambda messages, settings, tools=None: ProviderReply(text="รายงาน", usage={}),
     )
     monkeypatch.setattr(
         scheduler,

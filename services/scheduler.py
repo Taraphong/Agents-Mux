@@ -32,7 +32,7 @@ from core.history import (
 from core.live import publish as publish_live_change
 from core.log import log_event
 from core.prompts import agent_profile_prompt, service_keys_prompt
-from core.providers import call_provider, clean_messages
+from core.providers import ProviderReply, call_provider_reply, clean_messages
 from core.schedule_store import cron_matches, load_schedules, update_schedule
 from core.settings import load_settings, normalize_provider
 from core.skills import skills_prompt
@@ -42,6 +42,7 @@ from core.tools import (
     parse_tool_requests,
     run_local_tool,
     strip_tool_markers,
+    tool_definitions,
 )
 from services.discord_bot import send_discord_schedule_result
 
@@ -61,9 +62,31 @@ TOOL_RESULT_CONTINUATION = (
 JOB_RUN_GUIDANCE = (
     "This is an automated scheduled run. Carry out the job instruction with the tools "
     "you have (usually run_command), not by saying you cannot access keys, files or "
-    "the internet. Report only the real result in plain text. Never ask the user "
-    "questions, and never create or edit scheduled jobs."
+    "the internet. If the job needs live data or a saved key, call a tool in this "
+    "run; never copy a previous answer or guess it as the current result. Report "
+    "only the real result in plain text. Never ask the user questions (no user is "
+    "present), make a reasonable assumption and continue, and never create or edit "
+    "scheduled jobs."
 )
+
+# An unattended job has nobody to answer a request for missing input. Such an
+# answer is not a report: it must not be saved, sent to Discord, or replayed to
+# the model as if it were a good example for the next run.
+_USER_INPUT_REQUEST_RE = re.compile(
+    r"(?i)(?:"
+    r"\bplease\s+(?:provide|specify|tell|share|confirm|give|send|let\s+me\s+know)\b"
+    r"|\b(?:provide|specify|send)\s+the\s+(?:exact\s+)?command\b"
+    r"|\bwebhook\s+url\b"
+    r"|กรุณา(?:ระบุ|บอก|ให้|ส่ง)"
+    r"|โปรด(?:ระบุ|บอก|ส่ง)"
+    r"|ช่วย(?:ระบุ|บอก|ส่ง)"
+    r")"
+)
+
+# Earlier answers that say the report was sent to Discord teach the next run to
+# copy that sentence (or to ask for a webhook again) instead of following the
+# delivery note, so they are not replayed as examples.
+_DISCORD_DELIVERY_RE = re.compile(r"(?i)\bdiscord\b|webhook|เว็บฮุก")
 
 
 def schedule_time_note(now: datetime) -> str:
@@ -71,6 +94,24 @@ def schedule_time_note(now: datetime) -> str:
     return (
         f"Current local time on this machine: {now.isoformat(timespec='seconds')}. "
         "Use it when the job mentions the time or date; never guess them."
+    )
+
+
+def schedule_delivery_note(job: dict[str, Any] | None) -> str:
+    """Tell the model the scheduler delivers the answer itself.
+
+    The job prompt used to ask the model to send its report to a Discord
+    channel, so models without a bot token asked for a webhook URL or a
+    command instead of just answering. The scheduler already posts the final
+    answer to the job's configured channel.
+    """
+    if not str((job or {}).get("discord_channel_id") or "").strip():
+        return ""
+    return (
+        "The scheduler posts your final answer to the configured Discord channel "
+        "automatically. Do not try to send the report to Discord yourself, do not "
+        "ask for a webhook URL, bot token or sending command, and do not mention "
+        "Discord delivery in the answer."
     )
 
 
@@ -94,25 +135,29 @@ def schedule_context_messages(
     previous_messages: list[Any],
     job_id: str = "",
 ) -> list[dict[str, Any]]:
-    """Return the job's own previous runs to send to the provider.
+    """Return the job's own previous answers to send to the provider.
 
-    Only turns this scheduler wrote for the same job are kept. Chat messages
-    share the job's conversation, and replaying them made a job answer "I updated
-    the scheduled job" instead of running its prompt. The approval placeholder
-    is page text and tool results are transient, so both are dropped as well.
+    Only assistant answers this scheduler wrote for the same job are kept.
+    Earlier prompts are stale instructions (a job prompt can change, and the
+    old one may still ask to send to a Discord channel), so the current job
+    instruction must be the only user request the model sees. Chat messages
+    share the job's conversation, and replaying them made a job answer "I
+    updated the scheduled job" instead of running its prompt. The approval
+    placeholder is page text and tool results are transient, so both are
+    dropped as well.
     """
     context: list[dict[str, Any]] = []
     for message in previous_messages:
         if not isinstance(message, dict):
             continue
-        if message.get("role") not in {"user", "assistant"} or message.get(
-            "tool_result"
-        ):
+        if message.get("role") != "assistant" or message.get("tool_result"):
             continue
         if job_id and str(message.get("schedule_id") or "") != job_id:
             continue
         content = str(message.get("content") or "")
-        if message.get("role") == "assistant" and is_approval_placeholder(content):
+        if is_approval_placeholder(content) or schedule_answer_problem(content):
+            continue
+        if _DISCORD_DELIVERY_RE.search(content):
             continue
         context.append(message)
     return context[-SCHEDULE_CONTEXT_MESSAGES:]
@@ -124,6 +169,52 @@ def job_log_details(job: dict[str, Any] | None) -> dict[str, str]:
     return {"job": str(data.get("id") or ""), "name": str(data.get("name") or "")}
 
 
+def _schedule_tool_requests(
+    reply: ProviderReply, answer: str, job_details: dict[str, str]
+):
+    """Return tool requests from native calls, else parse the text protocol."""
+    native = []
+    for item in reply.tool_calls or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        arguments = item.get("arguments")
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError:
+                arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        call_id = str(item.get("id") or "").strip() or f"call_{uuid.uuid4().hex[:16]}"
+        native.append(
+            {"id": call_id, "name": name, "arguments": arguments, "native": True}
+        )
+    if native:
+        return native, False
+    try:
+        parsed = parse_tool_requests(answer)
+    except ValueError as exc:
+        log_event(
+            "schedule.tool_parse_failed",
+            "Skipped an unreadable tool_call in a scheduled job",
+            **job_details,
+            error=str(exc),
+        )
+        return [], True
+    return [
+        {
+            "id": str(item.get("id") or "") or f"call_{uuid.uuid4().hex[:16]}",
+            "name": item["name"],
+            "arguments": item["arguments"],
+            "native": False,
+        }
+        for item in parsed
+    ], True
+
+
 def run_schedule_turn(
     messages: list[dict[str, Any]],
     settings: dict[str, Any],
@@ -132,24 +223,23 @@ def run_schedule_turn(
     """Call the model and run its tool calls without asking for an approval.
 
     A job is unattended and its prompt was written by the owner, so its tools
-    run directly. The loop is bounded so a bad job cannot call tools forever.
+    run directly. Native function calling is offered first so models that
+    support it do not have to write the <tool_call> markup; the text protocol
+    stays as a fallback for providers or models without native calls. The loop
+    is bounded so a bad job cannot call tools forever.
     """
     job_details = job_log_details(job)
-    answer, usage = call_provider(messages, settings)
+    tools = tool_definitions()
+    reply = call_provider_reply(messages, settings, tools=tools)
+    answer = reply.text
+    usage = reply.usage
     repaired = False
     for _ in range(SCHEDULE_TOOL_ROUNDS):
-        try:
-            tool_requests = parse_tool_requests(answer)
-        except ValueError as exc:
-            log_event(
-                "schedule.tool_parse_failed",
-                "Skipped an unreadable tool_call in a scheduled job",
-                **job_details,
-                error=str(exc),
-            )
-            tool_requests = []
+        tool_requests, text_protocol = _schedule_tool_requests(
+            reply, answer, job_details
+        )
         if not tool_requests:
-            if not repaired and has_tool_marker(answer):
+            if text_protocol and not repaired and has_tool_marker(answer):
                 repaired = True
                 messages.extend(
                     [
@@ -157,43 +247,93 @@ def run_schedule_turn(
                         {"role": "user", "content": TOOL_CALL_REPAIR_INSTRUCTION},
                     ]
                 )
-                answer, usage = call_provider(messages, settings)
+                reply = call_provider_reply(messages, settings, tools=tools)
+                answer = reply.text
+                usage = reply.usage
                 continue
             break
         results = []
+        result_messages = []
         for tool_request in tool_requests:
             name = tool_request["name"]
-            try:
-                results.append(
-                    run_local_tool(name, tool_request["arguments"], approved=True)
-                )
-            except (
-                FileNotFoundError,
-                PermissionError,
-                ValueError,
-                OSError,
-                subprocess.SubprocessError,
-            ) as exc:
+            if name == "ask_user":
+                # No user is present in an automated run. Returning an error
+                # tool result tells the model to continue instead of waiting
+                # for an answer that never arrives.
                 log_event(
-                    "schedule.tool_error",
-                    f"Scheduled job tool {name} failed",
+                    "schedule.tool_rejected",
+                    "Rejected ask_user in a scheduled job",
                     **job_details,
                     tool=name,
-                    error=str(exc),
                 )
-                results.append({"tool": name, "error": str(exc)[:300]})
-        messages.extend(
-            [
-                {"role": "assistant", "content": answer},
+                result = {
+                    "tool": name,
+                    "error": "ask_user is not available in a scheduled run; "
+                    "no user is present. Continue with the available tools "
+                    "and state any assumption in the final answer.",
+                }
+            else:
+                try:
+                    result = run_local_tool(
+                        name, tool_request["arguments"], approved=True
+                    )
+                except (
+                    FileNotFoundError,
+                    PermissionError,
+                    ValueError,
+                    OSError,
+                    subprocess.SubprocessError,
+                ) as exc:
+                    log_event(
+                        "schedule.tool_error",
+                        f"Scheduled job tool {name} failed",
+                        **job_details,
+                        tool=name,
+                        error=str(exc),
+                    )
+                    result = {"tool": name, "error": str(exc)[:300]}
+            results.append(result)
+            result_messages.append(
                 {
-                    "role": "user",
-                    "content": TOOL_RESULT_CONTINUATION.format(
-                        output=json.dumps(results, ensure_ascii=False)
-                    ),
-                },
-            ]
-        )
-        answer, usage = call_provider(messages, settings)
+                    "role": "tool",
+                    "tool_call_id": tool_request["id"],
+                    "tool_call_name": name,
+                    "content": json.dumps(result, ensure_ascii=False),
+                }
+            )
+        if not text_protocol:
+            assistant_message: dict[str, Any] = {
+                "role": "assistant",
+                "content": answer,
+                "tool_calls": [
+                    {
+                        "id": item["id"],
+                        "name": item["name"],
+                        "arguments": item["arguments"],
+                    }
+                    for item in tool_requests
+                ],
+            }
+            if reply.thinking_blocks:
+                assistant_message["thinking_blocks"] = reply.thinking_blocks
+            if reply.signed_parts:
+                assistant_message["signed_parts"] = reply.signed_parts
+            messages.extend([assistant_message, *result_messages])
+        else:
+            messages.extend(
+                [
+                    {"role": "assistant", "content": answer},
+                    {
+                        "role": "user",
+                        "content": TOOL_RESULT_CONTINUATION.format(
+                            output=json.dumps(results, ensure_ascii=False)
+                        ),
+                    },
+                ]
+            )
+        reply = call_provider_reply(messages, settings, tools=tools)
+        answer = reply.text
+        usage = reply.usage
     return answer, usage
 
 
@@ -245,6 +385,8 @@ def schedule_answer_problem(answer: str) -> str:
         return "unreadable_tool_call" if has_tool_marker(answer) else "empty_answer"
     if is_approval_placeholder(text):
         return "approval_placeholder"
+    if _USER_INPUT_REQUEST_RE.search(text) or text.endswith(("?", "？")):
+        return "asks_user"
     return ""
 
 
@@ -291,6 +433,7 @@ def execute_schedule(job: dict[str, Any]) -> None:
                 skills_prompt(settings),
                 service_keys_prompt(settings, job.get("key_names")),
                 JOB_RUN_GUIDANCE,
+                schedule_delivery_note(job),
                 schedule_time_note(datetime.now().astimezone()),
                 TOOL_INSTRUCTIONS,
             )
