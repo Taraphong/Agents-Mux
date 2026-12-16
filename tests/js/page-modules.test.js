@@ -96,7 +96,7 @@ test("chat attachment metadata is classified without a DOM", () => {
 test("history title and payload helpers preserve only durable fields", () => {
   assert.equal(normalizeConversationTitle("  hello\n world  "), "hello world");
   assert.equal(normalizeConversationTitle(" "), null);
-  assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12, approval_prompt_at: 99 }), { role: "user", attachment: { name: "x.png" } });
+  assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12 }), { role: "user", attachment: { name: "x.png" } });
   // An automatic continuation turn keeps its hidden marker so a reload does
   // not put it back in the transcript.
   assert.deepEqual(historyMessagePayload({ role: "user", content: "continue", hidden: true }), { role: "user", content: "continue", hidden: true });
@@ -262,22 +262,23 @@ test("a waiting approval prompt holds the queue until answered or expired", () =
     tool_request: { name: "run_command", arguments: { command: "git status" } },
     approval_id: "approval-1",
     approval_deadline: now + 60_000,
-    approval_prompt_at: now,
   };
-  // The newest prompt that still waits is the one the queue must respect.
-  const older = { ...prompt, approval_id: "approval-old", approval_prompt_at: now - 5_000 };
-  const newer = { ...prompt, approval_id: "approval-new", approval_prompt_at: now };
-  assert.deepEqual(pendingApprovalPrompt([older, { role: "user", content: "ls" }, newer], now), {
-    approvalId: "approval-new",
-    promptedAt: now,
-  });
+  // Every prompt still waiting counts, not only the last message.
+  const older = { ...prompt, approval_id: "approval-old", approval_deadline: now + 30_000 };
+  assert.deepEqual(
+    pendingApprovalPrompt([older, { role: "user", content: "ls" }, { role: "assistant", content: "done" }], now),
+    { approvalId: "approval-old" },
+  );
+  assert.deepEqual(pendingApprovalPrompt([prompt], now), { approvalId: "approval-1" });
+  // The newest waiting prompt is the one reported.
+  const newer = { ...prompt, approval_id: "approval-new" };
+  assert.deepEqual(pendingApprovalPrompt([older, newer], now), { approvalId: "approval-new" });
   // An answered prompt cleared its token; an expired one is no longer waiting.
   assert.equal(pendingApprovalPrompt([{ ...prompt, approval_id: "" }], now), null);
   assert.equal(pendingApprovalPrompt([{ ...prompt, approval_deadline: now - 1 }], now), null);
   // Without a stored deadline the prompt is still offered.
   assert.deepEqual(pendingApprovalPrompt([{ ...prompt, approval_deadline: undefined }], now), {
     approvalId: "approval-1",
-    promptedAt: now,
   });
   assert.equal(pendingApprovalPrompt([], now), null);
   assert.equal(pendingApprovalPrompt(null, now), null);

@@ -25,12 +25,10 @@ export function pendingApprovals(items, now = Date.now()) {
 
 /**
  * The newest tool approval prompt in the transcript that still waits for an
- * answer, or null when none is left. The local prompt time lets the page tell
- * a fresh prompt apart from one a later live read already saw answered on
- * another device.
+ * answer, or null when none is left (answered or expired).
  * @param {unknown} messages
  * @param {number} [now]
- * @returns {{approvalId: string, promptedAt: number}|null}
+ * @returns {{approvalId: string}|null}
  */
 export function pendingApprovalPrompt(messages, now = Date.now()) {
   const list = Array.isArray(messages) ? messages : [];
@@ -40,10 +38,7 @@ export function pendingApprovalPrompt(messages, now = Date.now()) {
     if (!message.tool_request || !message.approval_id) continue;
     const deadline = Number(message.approval_deadline || 0);
     if (deadline > 0 && deadline <= now) continue;
-    return {
-      approvalId: String(message.approval_id),
-      promptedAt: Number(message.approval_prompt_at || 0),
-    };
+    return { approvalId: String(message.approval_id) };
   }
   return null;
 }
