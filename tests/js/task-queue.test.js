@@ -174,4 +174,13 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   const drainBody = drain.slice(0, drain.indexOf("\n}\n", 0) + 2);
   assert.ok(drainBody.includes("if (pageUnloading) return;"));
   assert.ok(source.includes("dropFinishedLiveTurn(conversationId);"));
+  // A refused browser store keeps an inline warning that names both causes.
+  assert.ok(source.includes("renderTaskQueueWarning();"));
+  assert.ok(source.includes('taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";'));
+  const html = await readFile(new URL("../../templates/index/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('id="task-queue-warning"'));
+  const i18n = await readFile(new URL("../../templates/index/i18n.js", import.meta.url), "utf8");
+  for (const key of ["queue.saveFailed", "queue.clearFailed"]) {
+    assert.equal(i18n.split(`"${key}"`).length - 1, 2, key);
+  }
 });

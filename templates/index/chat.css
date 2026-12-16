@@ -1860,6 +1860,26 @@ body.light-theme .task-queue-remove:hover {
   background: #e2e8f0;
   color: #172033;
 }
+/* Shown when the browser refuses to store the queue, so it lasts only for
+   this page and will be lost on reload. */
+.task-queue-warning {
+  margin: 2px 0 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: 10px;
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecdd3;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+.task-queue-warning[hidden] {
+  display: none;
+}
+body.light-theme .task-queue-warning {
+  background: #fff7e6;
+  border-color: #ead7a5;
+  color: #7a5b16;
+}
 /* The Stop control appears next to Send while a turn runs. */
 .chat-form #stop[hidden] {
   display: none;

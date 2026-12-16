@@ -209,6 +209,9 @@ let chatHandoffInFlight = false;
 let chatBusyOwner = 0;
 // Tasks typed while a turn runs wait here and run one at a time, in order.
 const taskQueue = createTaskQueue();
+// Set when the browser refuses to store the queue so the inline warning can
+// tell the user that the queue will not survive a reload.
+let taskQueueSaveError = "";
 let sendSequence = 0;
 let chatSessionToken = 0;
 let slashMatches = [];
@@ -4783,18 +4786,41 @@ $("stop").addEventListener("click", (event) => {
 });
 
 // Save the waiting tasks of the open conversation in this browser so a reload
-// or coming back to the conversation can run them again.
+// or coming back to the conversation can run them again. A failed store shows
+// a warning, because the queue then lasts only for this page.
 function persistTaskQueue() {
   if (!conversationId) return;
-  saveSavedTaskQueue(localStorage, conversationId, taskQueue.list());
+  const saved = saveSavedTaskQueue(localStorage, conversationId, taskQueue.list());
+  // "clear" means the browser kept an old saved queue that should be gone.
+  taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";
+  renderTaskQueueWarning();
+}
+
+// Show why the queue is not kept across a reload when the browser refuses
+// storage. The warning stays while the queue lives only in this page.
+function renderTaskQueueWarning() {
+  const warning = $("task-queue-warning");
+  if (!warning) return;
+  const key =
+    taskQueueSaveError === "save"
+      ? "queue.saveFailed"
+      : taskQueueSaveError === "clear"
+        ? "queue.clearFailed"
+        : "";
+  warning.textContent = key ? t(key) : "";
+  warning.hidden = !key;
 }
 
 // Drop the in-memory queue without touching what this browser saved for the
 // conversation; used when the page leaves a conversation.
 function discardTaskQueue() {
-  if (!taskQueue.size) return;
-  taskQueue.clear();
-  renderTaskQueue();
+  const hadWarning = taskQueueSaveError !== "";
+  taskQueueSaveError = "";
+  if (taskQueue.size) {
+    taskQueue.clear();
+    renderTaskQueue();
+  }
+  if (hadWarning) renderTaskQueueWarning();
 }
 
 // Stop clears the queue on screen and in browser storage.
@@ -4808,8 +4834,10 @@ function clearTaskQueue() {
 // Bring back the tasks saved for a conversation. They wait until the page is
 // idle; the caller runs the next one once any running turn is attached.
 function loadTaskQueueForConversation(id) {
+  taskQueueSaveError = "";
   taskQueue.replace(id ? loadSavedTaskQueue(localStorage, id) : []);
   renderTaskQueue();
+  renderTaskQueueWarning();
 }
 
 // Show the waiting tasks above the composer, oldest first, each with a button
@@ -10703,6 +10731,7 @@ function applyTranslations() {
   }
   if (connectionState.known) updateConnectionUi();
   updateAttachmentChip();
+  renderTaskQueueWarning();
   renderMessages(true);
   renderContextMeter();
   renderHistoryList(currentHistoryItems);
