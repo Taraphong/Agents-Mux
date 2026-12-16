@@ -1567,6 +1567,7 @@ function scheduleApprovalExpiry(meta, button) {
     button.textContent = t("tool.expired");
     // The conversation is idle again once the approval can no longer be
     // answered, so a waiting queued task may start now.
+    updateSendState();
     runNextQueuedTask();
   }, remaining);
 }
@@ -2306,6 +2307,11 @@ function renderQuestionCard(meta) {
   return card;
 }
 async function answerQuestion(meta, card, answer) {
+  if (awaitingToolApproval()) {
+    // The earlier approval must be answered before the answer starts a turn.
+    showNotice(t("queue.approvalPending"), true);
+    return;
+  }
   // The answer bubble shows the pick, so the card goes as soon as one is made.
   card.remove();
   // A question is answered once: drop it from the message and the saved copy so
@@ -2642,9 +2648,12 @@ $("chat-form").addEventListener("submit", async (event) => {
   if ((!content && !pendingAttachment) || attachmentPreparing) return;
   // This page's turn or another device's turn in the open conversation: one
   // turn at a time keeps the saved transcript in one order, so a new task
-  // waits in the queue and starts when the running turn settles.
+  // waits in the queue and starts when the running turn settles. A waiting
+  // tool approval is unfinished work too.
   const busy =
-    chatBusy || Boolean(runningTurnFor(liveWorkState.turns, conversationId));
+    chatBusy ||
+    Boolean(runningTurnFor(liveWorkState.turns, conversationId)) ||
+    awaitingToolApproval();
   if (busy) {
     // Slash commands change settings at once, so they cannot wait in a queue.
     if (content.startsWith("/") && !pendingAttachment) {
@@ -4919,6 +4928,19 @@ function resumeQueueAfterTurn(id) {
   runNextQueuedTask();
 }
 
+// Whether the open conversation waits for the user to answer a tool approval.
+// The earlier task is not finished until it is approved (or the prompt
+// expires), so the queue holds and new messages join it instead of starting a
+// turn that runs a later command.
+function awaitingToolApproval() {
+  return (
+    Boolean(pendingApprovalPrompt(messages)) ||
+    pendingApprovals(liveWorkState.approvals).some(
+      (approval) => approval.conversation_id === conversationId,
+    )
+  );
+}
+
 // Start the oldest waiting task once the conversation is idle again. A page
 // calls this when its turn settles, and the live work list calls it when
 // another device's turn ends.
@@ -4931,16 +4953,8 @@ function runNextQueuedTask() {
   // another device is seen before a restored task starts.
   if (!liveStateLoaded) return;
   if (runningTurnFor(liveWorkState.turns, conversationId)) return;
-  // A turn that stopped at a tool approval prompt is not finished: while an
-  // earlier approval has not been answered yet, the queue must not move on.
-  if (pendingApprovalPrompt(messages)) return;
-  if (
-    pendingApprovals(liveWorkState.approvals).some(
-      (approval) => approval.conversation_id === conversationId,
-    )
-  ) {
-    return;
-  }
+  // A previous approval prompt that still waits for an answer holds the queue.
+  if (awaitingToolApproval()) return;
   const item = taskQueue.next();
   if (!item) return;
   renderTaskQueue();
@@ -7185,15 +7199,17 @@ function updateSendState() {
   const hasContent = Boolean(value) || Boolean(pendingAttachment);
   const send = $("send");
   const stop = $("stop");
-  // While a turn runs, Stop cancels it and Send adds the typed task to the
-  // queue; an empty composer has nothing to queue, so Send is off.
+  // While a turn runs or a tool approval waits, Stop cancels the turn and
+  // Send adds the typed task to the queue; an empty composer has nothing to
+  // queue, so Send is off.
+  const queueing = chatBusy || awaitingToolApproval();
   if (stop) stop.hidden = !chatBusy;
   send.classList.remove("stop-round");
-  send.disabled = chatBusy
+  send.disabled = queueing
     ? !hasContent
     : !connectionState.connected && !isCommand;
   send.textContent = "↑";
-  const label = chatBusy ? t("chat.queueSend") : t("chat.send");
+  const label = queueing ? t("chat.queueSend") : t("chat.send");
   send.title = label;
   send.setAttribute("aria-label", label);
 }
