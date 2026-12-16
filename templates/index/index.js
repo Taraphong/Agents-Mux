@@ -13,7 +13,7 @@ import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
 import { liveTransition, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
-import { TASK_QUEUE_LIMIT, createTaskQueue } from "./task-queue.js?v=1";
+import { TASK_QUEUE_LIMIT, createTaskQueue, loadSavedTaskQueue, saveSavedTaskQueue } from "./task-queue.js?v=1";
 import {
   HISTORY_SEEN_KEY,
   markSeen,
@@ -1221,7 +1221,9 @@ function invalidateChatSession() {
   // must not be able to cancel it or draw its stop divider in the new one.
   activeTurn = null;
   userStopTurnId = null;
-  clearTaskQueue();
+  // The tasks stay saved for the conversation being left; only this page's
+  // copy goes away.
+  discardTaskQueue();
   removeTypingIndicator();
   updateSendState();
 }
@@ -4096,6 +4098,9 @@ async function saveConversation(sessionToken = null, { skipTitle = false } = {})
         // The first save creates the record, so a reload now has something to
         // reopen (and a still-running turn has a conversation to attach to).
         rememberOpenConversation(saved.id);
+        // Tasks queued during the first save need the new record id before
+        // they can be stored for this conversation.
+        persistTaskQueue();
         await loadHistoryList();
       }
       if (generatedTitle) {
@@ -4777,9 +4782,33 @@ $("stop").addEventListener("click", (event) => {
   cancelActiveTurn();
 });
 
+// Save the waiting tasks of the open conversation in this browser so a reload
+// or coming back to the conversation can run them again.
+function persistTaskQueue() {
+  if (!conversationId) return;
+  saveSavedTaskQueue(localStorage, conversationId, taskQueue.list());
+}
+
+// Drop the in-memory queue without touching what this browser saved for the
+// conversation; used when the page leaves a conversation.
+function discardTaskQueue() {
+  if (!taskQueue.size) return;
+  taskQueue.clear();
+  renderTaskQueue();
+}
+
+// Stop clears the queue on screen and in browser storage.
 function clearTaskQueue() {
   if (!taskQueue.size) return;
   taskQueue.clear();
+  persistTaskQueue();
+  renderTaskQueue();
+}
+
+// Bring back the tasks saved for a conversation. They wait until the page is
+// idle; the caller runs the next one once any running turn is attached.
+function loadTaskQueueForConversation(id) {
+  taskQueue.replace(id ? loadSavedTaskQueue(localStorage, id) : []);
   renderTaskQueue();
 }
 
@@ -4816,6 +4845,7 @@ function renderTaskQueue() {
     remove.setAttribute("aria-label", label);
     remove.addEventListener("click", () => {
       taskQueue.remove(item.id);
+      persistTaskQueue();
       renderTaskQueue();
     });
     row.append(order, text, remove);
@@ -4841,17 +4871,40 @@ function queueChatMessage(content) {
   resizeInput();
   updateSendState();
   renderTaskQueue();
+  persistTaskQueue();
   return true;
+}
+
+// The live work list read before a turn finished can still name the turn that
+// just ended. Drop it, so the saved queue does not wait for a push event that
+// a hidden tab or a dropped stream never receives.
+function dropFinishedLiveTurn(id) {
+  if (!id) return;
+  const turns = liveWorkState.turns.filter(
+    (turn) => turn.conversation_id !== id,
+  );
+  if (turns.length === liveWorkState.turns.length) return;
+  liveWorkState = { ...liveWorkState, turns };
+  renderLiveIndicators();
 }
 
 // Start the oldest waiting task once the conversation is idle again. A page
 // calls this when its turn settles, and the live work list calls it when
 // another device's turn ends.
 function runNextQueuedTask() {
+  // A reload aborts the running request; the page that is leaving must not
+  // start the next task, or that task is lost before the new page loads it.
+  if (pageUnloading) return;
   if (chatBusy || attachmentPreparing || !taskQueue.size) return;
+  // On load the saved queue waits for the first live read, so a turn on
+  // another device is seen before a restored task starts.
+  if (!liveStateLoaded) return;
   if (runningTurnFor(liveWorkState.turns, conversationId)) return;
   const item = taskQueue.next();
   renderTaskQueue();
+  // The task that started is no longer waiting: keep the rest safe if the
+  // page reloads while this turn runs.
+  persistTaskQueue();
   if (!item) return;
   // Not awaited: chatBusy is set synchronously by sendChatMessage, so this
   // call cannot start a second task, and its finally drains the next one. The
@@ -4860,7 +4913,7 @@ function runNextQueuedTask() {
   void sendChatMessage(item.text, item.skills, null, {
     queued: true,
     attachment: item.attachment || null,
-  });
+  }).then(() => runNextQueuedTask());
 }
 
 async function sendChatMessage(
@@ -5185,6 +5238,7 @@ async function sendChatMessage(
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
       refreshContextReport();
+      dropFinishedLiveTurn(conversationId);
       runNextQueuedTask();
     }
   }
@@ -5371,6 +5425,7 @@ async function resumeActiveTurn() {
       updateSendState();
       $("input").focus();
       refreshContextReport();
+      dropFinishedLiveTurn(conversationId);
       runNextQueuedTask();
     }
   }
@@ -5584,6 +5639,8 @@ setLiveUpdatesActive();
 // `liveState` stops the whole page script with a duplicate declaration.
 let liveWorkState = { turns: [], approvals: [] };
 let liveWorkRequest = 0;
+// A restored queue waits for the first live read before it starts a task.
+let liveStateLoaded = false;
 function canNotify() {
   return "Notification" in window && Notification.permission === "granted";
 }
@@ -5658,9 +5715,11 @@ async function refreshLiveState() {
     liveWorkState = next;
     renderLiveIndicators();
     announceLiveChanges(change);
-    runNextQueuedTask();
   } catch (error) {
     // A failed read keeps the last state; the next event tries again.
+  } finally {
+    liveStateLoaded = true;
+    runNextQueuedTask();
   }
 }
 $("live-approvals-open")?.addEventListener("click", () => {
@@ -9355,12 +9414,16 @@ async function openConversation(id) {
   rememberOpenConversation(conversationId);
   await loadHistoryList();
   openChatSurface();
+  // Tasks this browser queued for the conversation come back before a running
+  // turn reattaches, so the saved queue waits for that turn to settle.
+  loadTaskQueueForConversation(conversationId);
   // A turn that is still running on the server belongs to this conversation,
   // so browsing to a new chat and back attaches to it again: the waiting
   // animation comes back and the answer is still collected here.
   void resumeActiveTurn().catch((error) =>
     showNotice(error.message || t("chat.error"), true),
   );
+  runNextQueuedTask();
   return true;
 }
 async function restoreOpenConversation() {
@@ -9390,6 +9453,8 @@ async function deleteHistory(id) {
   if (!response.ok)
     throw new Error(data.error || t("history.deleteFailed"));
   pendingHistoryAppends.delete(id);
+  // A deleted conversation cannot come back, so neither can its saved queue.
+  saveSavedTaskQueue(localStorage, id, []);
   if (id === conversationId) {
     invalidateChatSession();
     forgetOpenConversation();

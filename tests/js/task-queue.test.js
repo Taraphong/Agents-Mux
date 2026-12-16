@@ -2,7 +2,29 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { TASK_QUEUE_LIMIT, createTaskQueue } from "../../templates/index/task-queue.js";
+import {
+  SAVED_TASK_QUEUE_LIMIT,
+  TASK_QUEUE_LIMIT,
+  TASK_QUEUES_STORAGE_KEY,
+  createTaskQueue,
+  loadSavedTaskQueue,
+  saveSavedTaskQueue,
+} from "../../templates/index/task-queue.js";
+
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem(key) {
+      return map.has(key) ? map.get(key) : null;
+    },
+    setItem(key, value) {
+      map.set(key, String(value));
+    },
+    removeItem(key) {
+      map.delete(key);
+    },
+  };
+}
 
 test("queued tasks run in the order they were added", () => {
   const queue = createTaskQueue();
@@ -19,6 +41,8 @@ test("queued tasks run in the order they were added", () => {
   assert.equal(queue.size, 0);
   assert.deepEqual(first.skills, ["skill-a"]);
   assert.deepEqual(second.attachment, { name: "a.png" });
+  // A task with neither text nor attachment cannot be sent.
+  assert.equal(queue.enqueue({ text: "   " }), null);
 });
 
 test("removing and clearing drop waiting tasks", () => {
@@ -42,7 +66,91 @@ test("the queue refuses more than its limit", () => {
   assert.ok(TASK_QUEUE_LIMIT > 2);
 });
 
-test("the page drains the queue when a turn settles and when live work ends", async () => {
+test("restored tasks keep their order and get fresh ids", () => {
+  const queue = createTaskQueue();
+  queue.enqueue({ text: "old" });
+  const restored = queue.replace([
+    { id: 1, text: "saved first", skills: ["s1"] },
+    { text: "  " },
+    { id: 2, text: "saved second", attachment: { name: "b.png", data: "x" } },
+  ]);
+  assert.equal(restored, 2);
+  assert.deepEqual(queue.list().map((item) => item.text), ["saved first", "saved second"]);
+  assert.notEqual(queue.list()[0].id, 1);
+  assert.deepEqual(queue.list()[0].skills, ["s1"]);
+  assert.deepEqual(queue.list()[1].attachment, { name: "b.png", data: "x" });
+  // Replacing again drops the old waiting tasks instead of appending.
+  assert.equal(queue.replace([{ text: "only one" }]), 1);
+  assert.deepEqual(queue.list().map((item) => item.text), ["only one"]);
+});
+
+test("saved queues stay apart per conversation", () => {
+  const storage = memoryStorage();
+  assert.equal(
+    saveSavedTaskQueue(
+      storage,
+      "chat-a",
+      [
+        { text: "first", attachment: { name: "a.png", data: "bytes" }, skills: ["s"] },
+        { text: "second" },
+      ],
+      100,
+    ),
+    true,
+  );
+  assert.equal(saveSavedTaskQueue(storage, "chat-b", [{ text: "other" }], 200), true);
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-a").map((item) => item.text),
+    ["first", "second"],
+  );
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-b").map((item) => item.text),
+    ["other"],
+  );
+  assert.deepEqual(loadSavedTaskQueue(storage, "missing"), []);
+  assert.deepEqual(loadSavedTaskQueue(storage, null), []);
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-a")[0].attachment,
+    { name: "a.png", data: "bytes" },
+  );
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-a")[0].skills, ["s"]);
+  // Removing one conversation leaves the other one saved.
+  assert.equal(saveSavedTaskQueue(storage, "chat-a", [], 300), true);
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-a"), []);
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-b").map((item) => item.text),
+    ["other"],
+  );
+  // A conversation without an id (temporary chat, first save) is not stored.
+  assert.equal(saveSavedTaskQueue(storage, "", [{ text: "x" }], 400), false);
+  assert.equal(saveSavedTaskQueue(storage, null, [{ text: "x" }], 400), false);
+});
+
+test("storage limits and broken data are handled without throwing", () => {
+  const storage = memoryStorage();
+  for (let index = 0; index < SAVED_TASK_QUEUE_LIMIT + 3; index += 1) {
+    saveSavedTaskQueue(storage, `chat-${index}`, [{ text: `task ${index}` }], index + 1);
+  }
+  // The oldest conversations are dropped; the newest ones stay.
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-0"), []);
+  assert.deepEqual(loadSavedTaskQueue(storage, `chat-${SAVED_TASK_QUEUE_LIMIT + 2}`).map((item) => item.text), [
+    `task ${SAVED_TASK_QUEUE_LIMIT + 2}`,
+  ]);
+  storage.setItem(TASK_QUEUES_STORAGE_KEY, "{not json");
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-1"), []);
+  // A store that refuses writes reports false instead of breaking the page.
+  const refusing = {
+    getItem() {
+      return null;
+    },
+    setItem() {
+      throw new Error("quota");
+    },
+  };
+  assert.equal(saveSavedTaskQueue(refusing, "chat-x", [{ text: "x" }], 1), false);
+});
+
+test("the page saves each conversation's queue and resumes it on open", async () => {
   const source = await readFile(
     new URL("../../templates/index/index.js", import.meta.url),
     "utf8",
@@ -54,4 +162,16 @@ test("the page drains the queue when a turn settles and when live work ends", as
   const liveBody = live.slice(0, live.indexOf("\n}", 0) + 2);
   assert.ok(liveBody.includes("runNextQueuedTask();"));
   assert.ok(source.includes("clearTaskQueue();"));
+  assert.ok(source.includes("discardTaskQueue();"));
+  assert.ok(source.includes("persistTaskQueue();"));
+  assert.ok(source.includes("loadTaskQueueForConversation(conversationId);"));
+  const open = source.slice(source.indexOf("async function openConversation("));
+  const openBody = open.slice(0, open.indexOf("\n}\n", 0) + 2);
+  assert.ok(openBody.includes("loadTaskQueueForConversation(conversationId);"));
+  assert.ok(openBody.includes("runNextQueuedTask();"));
+  assert.ok(source.includes("saveSavedTaskQueue(localStorage, id, [])"));
+  const drain = source.slice(source.indexOf("function runNextQueuedTask()"));
+  const drainBody = drain.slice(0, drain.indexOf("\n}\n", 0) + 2);
+  assert.ok(drainBody.includes("if (pageUnloading) return;"));
+  assert.ok(source.includes("dropFinishedLiveTurn(conversationId);"));
 });
