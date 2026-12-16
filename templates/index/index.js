@@ -9354,7 +9354,7 @@ async function handoffWorkExists(workId) {
   }
 }
 async function openConversation(id) {
-  const loadToken = ++historyLoadToken;
+  let loadToken = ++historyLoadToken;
   if (pendingHistoryAppends.has(id)) await flushPendingAppends(id);
   if (loadToken !== historyLoadToken) return false;
   let response;
@@ -9382,6 +9382,9 @@ async function openConversation(id) {
     : false;
   if (loadToken !== historyLoadToken) return false;
   invalidateChatSession();
+  // invalidateChatSession() advances historyLoadToken itself; this open now
+  // owns the new value, and a newer open or New chat click changes it again.
+  loadToken = historyLoadToken;
   temporaryChat = false;
   updateTemporaryIndicator();
   conversationId = record.id;

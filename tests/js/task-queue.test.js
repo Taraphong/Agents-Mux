@@ -171,12 +171,17 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   assert.ok(source.includes("saveSavedTaskQueue(localStorage, id, [])"));
   const openBody = functionBody(source, "async function openConversation(");
   assert.ok(openBody.includes("runNextQueuedTask();"));
-  // A late open must stop before loading its queue over a newer conversation.
-  const listAwait = openBody.indexOf("await loadHistoryList();");
+  // A late open must stop before loading its queue over a newer conversation,
+  // using the token that invalidateChatSession() leaves for this open.
+  const invalidated = openBody.indexOf("invalidateChatSession();");
+  const tokenReset = openBody.indexOf("loadToken = historyLoadToken;", invalidated);
+  const listAwait = openBody.indexOf("await loadHistoryList();", tokenReset);
   const staleCheck = openBody.indexOf(
     "if (loadToken !== historyLoadToken) return false;",
     listAwait,
   );
+  assert.ok(tokenReset > invalidated);
+  assert.ok(listAwait > tokenReset);
   assert.ok(staleCheck > listAwait);
   assert.ok(openBody.indexOf("loadTaskQueueForConversation(id);") > staleCheck);
   const drainBody = functionBody(source, "function runNextQueuedTask()");
