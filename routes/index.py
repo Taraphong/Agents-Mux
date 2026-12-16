@@ -3010,7 +3010,13 @@ def _execute_tool_batch(
                 approved=approved,
             )
         except Exception as exc:
-            result = tool_error(tool_request["name"], str(exc))
+            # Keep the exception detail in the log: this result is emitted to
+            # the page and sent back to the model, so it must stay a fixed
+            # localized message rather than exception text.
+            result = tool_error(
+                tool_request["name"],
+                status_message(request_language(), "tool_failed"),
+            )
             log_event(
                 "tool.failed",
                 f"Tool {tool_request['name']} failed",
