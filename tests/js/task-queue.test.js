@@ -20,10 +20,14 @@ function memoryStorage() {
     setItem(key, value) {
       map.set(key, String(value));
     },
-    removeItem(key) {
-      map.delete(key);
-    },
   };
+}
+
+function functionBody(source, marker) {
+  const start = source.indexOf(marker);
+  if (start < 0) return "";
+  const end = source.indexOf("\n}\n", start);
+  return source.slice(start, end < 0 ? undefined : end + 3);
 }
 
 test("queued tasks run in the order they were added", () => {
@@ -148,6 +152,8 @@ test("storage limits and broken data are handled without throwing", () => {
     },
   };
   assert.equal(saveSavedTaskQueue(refusing, "chat-x", [{ text: "x" }], 1), false);
+  // Removing a saved queue also reports a refused write.
+  assert.equal(saveSavedTaskQueue(refusing, "chat-x", [], 2), false);
 });
 
 test("the page saves each conversation's queue and resumes it on open", async () => {
@@ -155,25 +161,27 @@ test("the page saves each conversation's queue and resumes it on open", async ()
     new URL("../../templates/index/index.js", import.meta.url),
     "utf8",
   );
-  const settle = source.slice(source.indexOf("async function sendChatMessage("));
+  const settle = functionBody(source, "async function sendChatMessage(");
   const finallyBlock = settle.slice(settle.indexOf("} finally {"));
-  assert.ok(finallyBlock.includes("runNextQueuedTask();"));
-  const live = source.slice(source.indexOf("async function refreshLiveState("));
-  const liveBody = live.slice(0, live.indexOf("\n}", 0) + 2);
+  assert.ok(finallyBlock.includes("resumeQueueAfterTurn(conversationId);"));
+  const liveBody = functionBody(source, "async function refreshLiveState(");
   assert.ok(liveBody.includes("runNextQueuedTask();"));
   assert.ok(source.includes("clearTaskQueue();"));
   assert.ok(source.includes("discardTaskQueue();"));
-  assert.ok(source.includes("persistTaskQueue();"));
-  assert.ok(source.includes("loadTaskQueueForConversation(conversationId);"));
-  const open = source.slice(source.indexOf("async function openConversation("));
-  const openBody = open.slice(0, open.indexOf("\n}\n", 0) + 2);
-  assert.ok(openBody.includes("loadTaskQueueForConversation(conversationId);"));
-  assert.ok(openBody.includes("runNextQueuedTask();"));
   assert.ok(source.includes("saveSavedTaskQueue(localStorage, id, [])"));
-  const drain = source.slice(source.indexOf("function runNextQueuedTask()"));
-  const drainBody = drain.slice(0, drain.indexOf("\n}\n", 0) + 2);
+  const openBody = functionBody(source, "async function openConversation(");
+  assert.ok(openBody.includes("runNextQueuedTask();"));
+  // A late open must stop before loading its queue over a newer conversation.
+  const listAwait = openBody.indexOf("await loadHistoryList();");
+  const staleCheck = openBody.indexOf(
+    "if (loadToken !== historyLoadToken) return false;",
+    listAwait,
+  );
+  assert.ok(staleCheck > listAwait);
+  assert.ok(openBody.indexOf("loadTaskQueueForConversation(id);") > staleCheck);
+  const drainBody = functionBody(source, "function runNextQueuedTask()");
   assert.ok(drainBody.includes("if (pageUnloading) return;"));
-  assert.ok(source.includes("dropFinishedLiveTurn(conversationId);"));
+  assert.equal(source.split("resumeQueueAfterTurn(conversationId);").length - 1, 2);
   // A refused browser store keeps an inline warning that names both causes.
   assert.ok(source.includes("renderTaskQueueWarning();"));
   assert.ok(source.includes('taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";'));

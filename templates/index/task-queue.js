@@ -184,6 +184,8 @@ export function saveSavedTaskQueue(
     .map(cleanTask)
     .filter(Boolean)
     .slice(0, TASK_QUEUE_LIMIT);
+  /** @type {Record<string, {items: SavedTask[], saved_at: number}>} */
+  let nextQueues = queues;
   if (items.length) {
     queues[conversationId] = {
       items,
@@ -192,19 +194,13 @@ export function saveSavedTaskQueue(
     const newest = Object.keys(queues)
       .sort((a, b) => queues[b].saved_at - queues[a].saved_at)
       .slice(0, SAVED_TASK_QUEUE_LIMIT);
-    /** @type {Record<string, {items: SavedTask[], saved_at: number}>} */
-    const keptQueues = {};
-    for (const id of newest) keptQueues[id] = queues[id];
-    try {
-      storage.setItem(TASK_QUEUES_STORAGE_KEY, JSON.stringify(keptQueues));
-      return true;
-    } catch (error) {
-      return false;
-    }
+    nextQueues = {};
+    for (const id of newest) nextQueues[id] = queues[id];
+  } else {
+    delete queues[conversationId];
   }
-  delete queues[conversationId];
   try {
-    storage.setItem(TASK_QUEUES_STORAGE_KEY, JSON.stringify(queues));
+    storage.setItem(TASK_QUEUES_STORAGE_KEY, JSON.stringify(nextQueues));
     return true;
   } catch (error) {
     return false;

@@ -4814,13 +4814,10 @@ function renderTaskQueueWarning() {
 // Drop the in-memory queue without touching what this browser saved for the
 // conversation; used when the page leaves a conversation.
 function discardTaskQueue() {
-  const hadWarning = taskQueueSaveError !== "";
+  if (!taskQueue.size && !taskQueueSaveError) return;
+  taskQueue.clear();
   taskQueueSaveError = "";
-  if (taskQueue.size) {
-    taskQueue.clear();
-    renderTaskQueue();
-  }
-  if (hadWarning) renderTaskQueueWarning();
+  renderTaskQueue();
 }
 
 // Stop clears the queue on screen and in browser storage.
@@ -4837,12 +4834,12 @@ function loadTaskQueueForConversation(id) {
   taskQueueSaveError = "";
   taskQueue.replace(id ? loadSavedTaskQueue(localStorage, id) : []);
   renderTaskQueue();
-  renderTaskQueueWarning();
 }
 
 // Show the waiting tasks above the composer, oldest first, each with a button
 // to drop it before its turn starts.
 function renderTaskQueue() {
+  renderTaskQueueWarning();
   const panel = $("task-queue");
   const list = $("task-queue-list");
   const count = $("task-queue-count");
@@ -4903,17 +4900,20 @@ function queueChatMessage(content) {
   return true;
 }
 
-// The live work list read before a turn finished can still name the turn that
-// just ended. Drop it, so the saved queue does not wait for a push event that
-// a hidden tab or a dropped stream never receives.
-function dropFinishedLiveTurn(id) {
-  if (!id) return;
-  const turns = liveWorkState.turns.filter(
-    (turn) => turn.conversation_id !== id,
-  );
-  if (turns.length === liveWorkState.turns.length) return;
-  liveWorkState = { ...liveWorkState, turns };
-  renderLiveIndicators();
+// A turn just settled: drop this conversation from the live work list, since
+// a stale entry can block the queue when a hidden tab misses the push event,
+// then start the next waiting task if the conversation is idle.
+function resumeQueueAfterTurn(id) {
+  if (id) {
+    const turns = liveWorkState.turns.filter(
+      (turn) => turn.conversation_id !== id,
+    );
+    if (turns.length !== liveWorkState.turns.length) {
+      liveWorkState = { ...liveWorkState, turns };
+      renderLiveIndicators();
+    }
+  }
+  runNextQueuedTask();
 }
 
 // Start the oldest waiting task once the conversation is idle again. A page
@@ -4929,19 +4929,19 @@ function runNextQueuedTask() {
   if (!liveStateLoaded) return;
   if (runningTurnFor(liveWorkState.turns, conversationId)) return;
   const item = taskQueue.next();
+  if (!item) return;
   renderTaskQueue();
   // The task that started is no longer waiting: keep the rest safe if the
   // page reloads while this turn runs.
   persistTaskQueue();
-  if (!item) return;
   // Not awaited: chatBusy is set synchronously by sendChatMessage, so this
-  // call cannot start a second task, and its finally drains the next one. The
-  // task brings its own attachment and skills, so a draft the user is typing
-  // in the composer stays untouched.
+  // call cannot start a second task, and the queued chain drains the next one.
+  // The task brings its own attachment and skills, so a draft the user is
+  // typing in the composer stays untouched.
   void sendChatMessage(item.text, item.skills, null, {
     queued: true,
     attachment: item.attachment || null,
-  }).then(() => runNextQueuedTask());
+  }).finally(() => runNextQueuedTask());
 }
 
 async function sendChatMessage(
@@ -5266,8 +5266,7 @@ async function sendChatMessage(
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
       refreshContextReport();
-      dropFinishedLiveTurn(conversationId);
-      runNextQueuedTask();
+      resumeQueueAfterTurn(conversationId);
     }
   }
 }
@@ -5453,8 +5452,7 @@ async function resumeActiveTurn() {
       updateSendState();
       $("input").focus();
       refreshContextReport();
-      dropFinishedLiveTurn(conversationId);
-      runNextQueuedTask();
+      resumeQueueAfterTurn(conversationId);
     }
   }
 }
@@ -9358,6 +9356,7 @@ async function handoffWorkExists(workId) {
 async function openConversation(id) {
   const loadToken = ++historyLoadToken;
   if (pendingHistoryAppends.has(id)) await flushPendingAppends(id);
+  if (loadToken !== historyLoadToken) return false;
   let response;
   try {
     response = await fetch(`/api/history/${id}`);
@@ -9441,10 +9440,13 @@ async function openConversation(id) {
   // Re-render the list so the opened conversation is marked active.
   rememberOpenConversation(conversationId);
   await loadHistoryList();
+  // A newer click on history or New chat owns the page now; loading its id
+  // here would put the wrong saved queue on screen.
+  if (loadToken !== historyLoadToken) return false;
   openChatSurface();
   // Tasks this browser queued for the conversation come back before a running
   // turn reattaches, so the saved queue waits for that turn to settle.
-  loadTaskQueueForConversation(conversationId);
+  loadTaskQueueForConversation(id);
   // A turn that is still running on the server belongs to this conversation,
   // so browsing to a new chat and back attaches to it again: the waiting
   // animation comes back and the answer is still collected here.
