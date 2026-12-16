@@ -27,6 +27,7 @@ from core.settings import (
     load_settings,
     normalize_connectors,
     normalize_custom_key_name,
+    normalize_machine_access_allowlist,
     normalize_provider,
     normalize_tool_timeout,
     normalize_tool_timeouts,
@@ -74,6 +75,7 @@ ALLOWED_SETTING_KEYS = {
     "discord_allowed_users",
     "discord_allowed_channels",
     "machine_access",
+    "machine_access_allowlist",
     "tool_approval_policies",
     "agent_tool_timeout",
     "agent_tool_timeouts",
@@ -102,6 +104,7 @@ LOCKED_ENDPOINT_KEYS = {"base_url"}
 # can still write it.
 LOCKED_PERMISSION_KEYS = {
     "machine_access",
+    "machine_access_allowlist",
     "command_mode",
     "discord_enabled",
     "discord_allowed_users",
@@ -279,6 +282,9 @@ def apply_settings_payload(
     current["discord_allowed_users"] = allowed_users
     current["discord_allowed_channels"] = allowed_channels
     current["machine_access"] = parse_bool(current.get("machine_access", True), True)
+    current["machine_access_allowlist"] = normalize_machine_access_allowlist(
+        current.get("machine_access_allowlist")
+    )
     current["agent_tool_timeout"] = normalize_tool_timeout(
         current.get("agent_tool_timeout")
     )

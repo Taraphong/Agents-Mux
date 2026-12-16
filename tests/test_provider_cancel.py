@@ -277,7 +277,7 @@ def test_a_turn_cancelled_while_waiting_for_the_provider_answers_409(
     assert time.monotonic() - started < 3
 
 
-def test_a_provider_error_still_exposes_its_body_to_the_route(
+def test_a_provider_error_hides_its_body_from_the_response(
     engine, monkeypatch, provider_server
 ) -> None:
     import app as app_module
@@ -309,4 +309,8 @@ def test_a_provider_error_still_exposes_its_body_to_the_route(
     body = response.get_json()
 
     assert response.status_code == 502
-    assert "boom" in body["error"]
+    assert (
+        body["error"]
+        == "The provider returned an error; check the API key and the model"
+    )
+    assert "boom" not in response.get_data(as_text=True)
