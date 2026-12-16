@@ -56,31 +56,58 @@ def mask_unterminated_pem(text: str, starts_inside: bool = False) -> str:
 
 
 MASKED_VALUE = "••••••••"
+
+
 # Credentials can also live in a Base URL (https://user:token@host/v1); the
 # browser only needs the endpoint, so the userinfo is masked before it is sent.
-URL_USERINFO_PATTERN = re.compile(
-    r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)(?P<userinfo>[^/@\s]+)@"
-)
-
-
 def mask_url_credentials(value: Any) -> str:
     """Hide the credentials part of a URL, keeping any user name readable."""
     text = str(value or "")
-
-    def replace(match: re.Match[str]) -> str:
-        scheme = match.group("scheme")
-        userinfo = match.group("userinfo")
-        user = userinfo.split(":", 1)[0] if ":" in userinfo else ""
-        password = userinfo.split(":", 1)[1] if ":" in userinfo else ""
-        # "https://TOKEN:@host" carries the whole credential as the user name;
-        # only a real user:password pair keeps the user name readable.
-        return (
-            f"{scheme}{user}:{MASKED_VALUE}@"
-            if user and password
-            else f"{scheme}{MASKED_VALUE}@"
-        )
-
-    return URL_USERINFO_PATTERN.sub(replace, text)
+    output: list[str] = []
+    cursor = 0
+    while cursor < len(text):
+        marker = text.find("://", cursor)
+        if marker < 1:
+            break
+        scheme_start = marker - 1
+        while scheme_start >= 0 and (
+            text[scheme_start].isalnum() or text[scheme_start] in "+.-"
+        ):
+            scheme_start -= 1
+        scheme_start += 1
+        if not text[scheme_start:marker] or not text[scheme_start].isalpha():
+            cursor = marker + 3
+            continue
+        output.append(text[cursor : marker + 3])
+        end = marker + 3
+        while end < len(text) and not text[end].isspace():
+            end += 1
+        boundaries = [
+            index
+            for index in (
+                text.find("/", marker + 3, end),
+                text.find("?", marker + 3, end),
+                text.find("#", marker + 3, end),
+            )
+            if index >= 0
+        ]
+        authority_end = min(boundaries) if boundaries else end
+        authority = text[marker + 3 : authority_end]
+        at = authority.rfind("@")
+        if at < 0:
+            output.append(text[marker + 3 : end])
+        else:
+            userinfo = authority[:at]
+            host = authority[at + 1 :]
+            user = userinfo.split(":", 1)[0] if ":" in userinfo else ""
+            password = userinfo.split(":", 1)[1] if ":" in userinfo else ""
+            replacement = (
+                f"{user}:{MASKED_VALUE}@" if user and password else f"{MASKED_VALUE}@"
+            )
+            output.append(replacement + host + text[authority_end:end])
+        cursor = end
+    output.append(text[cursor:])
+    return "".join(output)
 
 
 def redact_command_output(text: str, secrets_found: list[str]) -> str:

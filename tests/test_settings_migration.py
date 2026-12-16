@@ -18,6 +18,9 @@ import core.settings as settings_module
 def settings_file(tmp_path, monkeypatch):
     path = tmp_path / ".app-settings.json"
     monkeypatch.setattr(settings_module, "SETTINGS_FILE", path)
+    monkeypatch.setattr(
+        settings_module, "SETTINGS_KEY_FILE", tmp_path / ".settings.key"
+    )
     monkeypatch.setattr(settings_module, "forget_model_names", lambda: None)
     return path
 
@@ -41,8 +44,10 @@ def test_legacy_key_migration_writes_normalized_settings(settings_file):
     assert loaded["custom_api_keys"] == {"GOOD_KEY": "y"}
     stored = json.loads(settings_file.read_text(encoding="utf-8"))
     assert "api_key" not in stored
-    assert stored["api_keys"] == {"gemini": "sk-legacy"}
-    assert stored["custom_api_keys"] == {"GOOD_KEY": "y"}
+    assert stored["api_keys"]["gemini"].startswith("enc:v1:")
+    assert "sk-legacy" not in json.dumps(stored)
+    assert stored["custom_api_keys"]["GOOD_KEY"].startswith("enc:v1:")
+    assert "GOOD_KEY" in json.dumps(stored)
     assert stored["update"] == {"auto_check": True, "idle_minutes": 1440}
 
 
@@ -50,9 +55,25 @@ def test_load_does_not_rewrite_an_already_migrated_file(settings_file):
     settings_file.write_text(
         json.dumps({"api_keys": {"openai": "k"}}), encoding="utf-8"
     )
-    before = settings_file.read_text(encoding="utf-8")
     settings_module.load_settings()
-    assert settings_file.read_text(encoding="utf-8") == before
+    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert stored["api_keys"]["openai"].startswith("enc:v1:")
+    assert settings_module.load_settings()["api_keys"]["openai"] == "k"
+
+
+def test_connector_tokens_are_encrypted_and_decrypted(settings_file):
+    original = {
+        **settings_module.DEFAULT_SETTINGS,
+        "connectors": {"github": {"token": "ghp-secret", "enabled": True}},
+    }
+    settings_module.save_settings(original)
+
+    stored = settings_file.read_text(encoding="utf-8")
+    assert "ghp-secret" not in stored
+    assert "enc:v1:" in stored
+    assert (
+        settings_module.load_settings()["connectors"]["github"]["token"] == "ghp-secret"
+    )
 
 
 def test_a_stored_agent_mode_switch_is_dropped_on_load(settings_file):

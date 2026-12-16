@@ -14,6 +14,7 @@ from core.env import env_int
 
 LOG_FILE = Path(os.getenv("AI_WEB_LOG_FILE", "logs/app-log.jsonl"))
 SETTINGS_FILE = Path(os.getenv("AI_WEB_SETTINGS_FILE", ".app-settings.json"))
+SETTINGS_KEY_FILE = Path(os.getenv("AI_WEB_SETTINGS_KEY_FILE", ".app-settings.key"))
 HISTORY_ROOT = Path(os.getenv("AI_WEB_HISTORY_DIR", "history"))
 HISTORY_LOCK_FILE = HISTORY_ROOT / ".history.lock"
 SCHEDULE_FILE = Path(os.getenv("AI_WEB_SCHEDULE_FILE", "scheduled-jobs.json"))
@@ -98,6 +99,7 @@ PROTECTED_NAMES = {
     ".app-memory.db-wal",
     ".app-memory.db-shm",
     ".app-usage.jsonl",
+    ".app-settings.key",
     "MEMORY.md",
     "DREAMS.md",
 }

@@ -9,7 +9,10 @@ import os
 import re
 import threading
 import uuid
+from copy import deepcopy
 from typing import Any
+
+from cryptography.fernet import Fernet, InvalidToken
 
 from core.config import (
     AGENT_TOOL_TIMEOUT_MAX,
@@ -18,6 +21,7 @@ from core.config import (
     DEFAULT_MEMORY_SETTINGS,
     SENSITIVE_ENV_PARTS,
     SETTINGS_FILE,
+    SETTINGS_KEY_FILE,
 )
 from core.model_cache import forget_model_names
 from core.provider_catalog import PROVIDERS
@@ -70,6 +74,9 @@ DEFAULT_SETTINGS = {
         if item.strip()
     ],
     "machine_access": True,
+    # Machine access remains available, but paths outside the project and
+    # workspace must be explicitly allowlisted before a tool can use them.
+    "machine_access_allowlist": [],
     "custom_api_keys": {},
     # Linked services: id -> {"token": str, "enabled": bool}. Tokens are
     # exported to tool commands as environment variables.
@@ -86,6 +93,126 @@ DEFAULT_SETTINGS = {
 # core/provider_catalog.py; this module only needs the id list to normalize and
 # store per-provider values.
 SETTINGS_LOCK = threading.RLock()
+ENCRYPTED_SECRET_PREFIX = "enc:v1:"
+MACHINE_ACCESS_ALLOWLIST_LIMIT = 32
+
+
+def normalize_machine_access_allowlist(value: Any) -> list[str]:
+    """Normalize explicit host paths permitted by machine-scoped tools."""
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    paths: list[str] = []
+    for item in value:
+        text = str(item or "").strip()
+        if not text or "\x00" in text:
+            continue
+        path = os.path.realpath(os.path.abspath(os.path.expanduser(text)))
+        if path not in paths:
+            paths.append(path)
+        if len(paths) >= MACHINE_ACCESS_ALLOWLIST_LIMIT:
+            break
+    return paths
+
+
+def _settings_fernet() -> Fernet:
+    """Load or create the local key used to encrypt persisted secrets."""
+    configured = os.getenv("AI_WEB_SETTINGS_KEY", "").strip()
+    if configured:
+        return Fernet(configured.encode("ascii"))
+    SETTINGS_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        key = SETTINGS_KEY_FILE.read_bytes().strip()
+    except FileNotFoundError:
+        key = Fernet.generate_key()
+        descriptor = os.open(
+            SETTINGS_KEY_FILE,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(key + b"\n")
+        except BaseException:
+            try:
+                SETTINGS_KEY_FILE.unlink(missing_ok=True)
+            finally:
+                raise
+    if len(key) != 44:
+        raise ValueError("The settings encryption key is invalid")
+    return Fernet(key)
+
+
+def _decrypt_secret(value: Any, fernet: Fernet) -> tuple[str, bool]:
+    """Decrypt one persisted secret and report whether it was encrypted."""
+    text = str(value or "")
+    if not text.startswith(ENCRYPTED_SECRET_PREFIX):
+        return text, bool(text)
+    try:
+        plain = fernet.decrypt(text[len(ENCRYPTED_SECRET_PREFIX) :].encode()).decode()
+    except (InvalidToken, UnicodeDecodeError, ValueError):
+        # Do not overwrite ciphertext that belongs to a different key. The
+        # provider sees an empty value until the correct key is restored.
+        return "", False
+    return plain, True
+
+
+def _decrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> bool:
+    """Decrypt supported secret fields from an older or encrypted settings file."""
+    changed = False
+    if "discord_token" in settings:
+        plain, encrypted = _decrypt_secret(settings.get("discord_token"), fernet)
+        settings["discord_token"] = plain
+        changed = changed or encrypted
+    api_keys = settings.get("api_keys")
+    if isinstance(api_keys, dict):
+        for name, value in list(api_keys.items()):
+            plain, encrypted = _decrypt_secret(value, fernet)
+            api_keys[name] = plain
+            changed = changed or encrypted
+    custom_keys = settings.get("custom_api_keys")
+    if isinstance(custom_keys, dict):
+        for name, value in list(custom_keys.items()):
+            plain, encrypted = _decrypt_secret(value, fernet)
+            custom_keys[name] = plain
+            changed = changed or encrypted
+    connectors = settings.get("connectors")
+    if isinstance(connectors, dict):
+        for item in connectors.values():
+            if isinstance(item, dict) and "token" in item:
+                plain, encrypted = _decrypt_secret(item.get("token"), fernet)
+                item["token"] = plain
+                changed = changed or encrypted
+    return changed
+
+
+def _encrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> None:
+    """Encrypt secret fields in a copy prepared for disk storage."""
+
+    def encrypt(value: Any) -> str:
+        text = str(value or "")
+        if not text or text.startswith(ENCRYPTED_SECRET_PREFIX):
+            return text
+        token = fernet.encrypt(text.encode()).decode()
+        return ENCRYPTED_SECRET_PREFIX + token
+
+    if "discord_token" in settings:
+        settings["discord_token"] = encrypt(settings.get("discord_token"))
+
+    api_keys = settings.get("api_keys")
+    if isinstance(api_keys, dict):
+        settings["api_keys"] = {
+            name: encrypt(value) for name, value in api_keys.items()
+        }
+    custom_keys = settings.get("custom_api_keys")
+    if isinstance(custom_keys, dict):
+        settings["custom_api_keys"] = {
+            name: encrypt(value) for name, value in custom_keys.items()
+        }
+    connectors = settings.get("connectors")
+    if isinstance(connectors, dict):
+        for item in connectors.values():
+            if isinstance(item, dict) and "token" in item:
+                item["token"] = encrypt(item.get("token"))
 
 
 def normalize_update_settings(value: Any) -> dict[str, Any]:
@@ -332,12 +459,15 @@ def load_settings() -> dict[str, Any]:
     save, losing the user's change.
     """
     with SETTINGS_LOCK:
+        fernet = _settings_fernet()
         settings = DEFAULT_SETTINGS.copy()
+        secrets_changed = False
         if SETTINGS_FILE.exists():
             try:
                 settings.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError):
                 pass
+        secrets_changed = _decrypt_persisted_secrets(settings, fernet)
         migrated = migrate_legacy_api_key(settings)
         settings.pop("terminal_enabled", None)
         # The round cap is the AGENT_MAX_ROUNDS constant, so an old key written
@@ -354,6 +484,9 @@ def load_settings() -> dict[str, Any]:
         )
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["connectors"] = normalize_connectors(settings.get("connectors"))
+        settings["machine_access_allowlist"] = normalize_machine_access_allowlist(
+            settings.get("machine_access_allowlist")
+        )
         settings["visible_models"] = normalize_visible_models(
             settings.get("visible_models")
         )
@@ -376,7 +509,7 @@ def load_settings() -> dict[str, Any]:
                 ):
                     cleaned_policies[tool_name] = policy
             settings["tool_approval_policies"] = cleaned_policies
-        if migrated:
+        if migrated or secrets_changed:
             # Persist the migrated key only now that the rest is normalized.
             try:
                 save_settings(settings)
@@ -388,12 +521,14 @@ def load_settings() -> dict[str, Any]:
 def save_settings(settings: dict[str, Any]) -> None:
     """Write the current settings atomically so readers never see a partial file."""
     with SETTINGS_LOCK:
+        stored = deepcopy(settings)
+        _encrypt_persisted_secrets(stored, _settings_fernet())
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
         temp_path = SETTINGS_FILE.with_name(
             f".{SETTINGS_FILE.name}.{uuid.uuid4().hex}.tmp"
         )
         try:
-            payload = json.dumps(settings, ensure_ascii=False, indent=2).encode("utf-8")
+            payload = json.dumps(stored, ensure_ascii=False, indent=2).encode("utf-8")
             descriptor = os.open(
                 temp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
             )

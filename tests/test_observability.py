@@ -32,6 +32,26 @@ def test_log_events_carry_the_current_request_id(tmp_path, monkeypatch):
     assert record["details"]["request_id"] == request_id
 
 
+def test_log_events_drop_sensitive_detail_fields(tmp_path, monkeypatch):
+    import core.log
+
+    monkeypatch.setattr(core.log, "LOG_FILE", tmp_path / "app.log")
+    core.log.log_event(
+        "test.secret",
+        "safe message",
+        token="ghp-secret",
+        prompt="private prompt",
+        outcome="success",
+    )
+
+    record = next(
+        item for item in reversed(core.log.APP_LOGS) if item["event"] == "test.secret"
+    )
+    assert "token" not in record["details"]
+    assert "prompt" not in record["details"]
+    assert record["details"]["outcome"] == "success"
+
+
 def test_provider_request_logs_latency_and_outcome(monkeypatch):
     import core.providers
 

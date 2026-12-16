@@ -37,6 +37,7 @@ from core.config import (
     PROTECTED_PARTS,
     SENSITIVE_ENV_PARTS,
     SETTINGS_FILE,
+    SETTINGS_KEY_FILE,
     TOOL_ALIASES,
     TOOL_MAX_READ_BYTES,
     TOOL_MAX_WRITE_BYTES,
@@ -64,6 +65,7 @@ from core.settings import (
     SETTINGS_LOCK,
     load_settings,
     normalize_custom_key_name,
+    normalize_machine_access_allowlist,
     normalize_tool_timeout,
     secret_values,
     stored_custom_api_keys,
@@ -204,6 +206,31 @@ def machine_access_enabled(settings: dict[str, Any] | None = None) -> bool:
     return bool(settings.get("machine_access", True))
 
 
+def machine_access_roots(settings: dict[str, Any] | None = None) -> list[Path]:
+    """Return canonical roots permitted to machine-scoped file tools."""
+    settings = settings if settings is not None else load_settings()
+    workspace = WORKSPACE_ROOT
+    if not workspace.is_absolute():
+        workspace = PROJECT_ROOT / workspace
+    roots = [PROJECT_ROOT.resolve(), workspace.resolve()]
+    roots.extend(
+        Path(path).resolve()
+        for path in normalize_machine_access_allowlist(
+            settings.get("machine_access_allowlist")
+        )
+    )
+    return list(dict.fromkeys(roots))
+
+
+def machine_path_allowed(path: Path, settings: dict[str, Any] | None = None) -> bool:
+    """Check a canonical path against the machine access allowlist."""
+    candidate = Path(os.path.realpath(os.path.abspath(str(path))))
+    return any(
+        root == candidate or root in candidate.parents
+        for root in machine_access_roots(settings)
+    )
+
+
 def approval_required_tools(settings: dict[str, Any] | None = None) -> set[str]:
     """Return the tools that need a fresh, single-use user approval.
 
@@ -311,7 +338,7 @@ def configured_secret_targets() -> list[Path]:
     """Return the settings, auth, history, memory and certificate paths in use."""
     # ENV_FILE is included because .env itself can be a symlink: resolving the
     # write target would otherwise hide the protected name behind its target.
-    targets = [SETTINGS_FILE, AUTH_FILE, HISTORY_ROOT, ENV_FILE]
+    targets = [SETTINGS_FILE, SETTINGS_KEY_FILE, AUTH_FILE, HISTORY_ROOT, ENV_FILE]
     # The memory paths can be moved with AI_WEB_MEMORY_*; the static names above
     # would then miss them, so the configured locations are compared too.
     targets.extend(
@@ -690,6 +717,8 @@ def _handle_list_files(arguments: dict[str, Any], approved: bool) -> dict[str, A
     requested_path = str(workspace_tool_path(arguments.get("path", ".")))
     if machine_access:
         root = resolve_machine_path(requested_path, must_exist=True)
+        if not machine_path_allowed(root):
+            raise PermissionError("The path is outside the machine access allowlist")
         if protected_write_target(root):
             raise PermissionError(
                 "Access to files or folders holding secrets is not allowed"
@@ -760,6 +789,8 @@ def _handle_read_file(arguments: dict[str, Any], approved: bool) -> dict[str, An
     requested_path = str(workspace_tool_path(arguments.get("path", "")))
     if machine_access:
         path = resolve_machine_path(requested_path, must_exist=True)
+        if not machine_path_allowed(path):
+            raise PermissionError("The path is outside the machine access allowlist")
     else:
         path = resolve_project_path(requested_path, must_exist=True)
         file_text = os.path.normpath(str(path))
@@ -808,6 +839,8 @@ def _handle_write_file(arguments: dict[str, Any], approved: bool) -> dict[str, A
     requested_path = str(workspace_tool_path(arguments.get("path", "")))
     if machine_access:
         path = resolve_machine_path(requested_path)
+        if not machine_path_allowed(path):
+            raise PermissionError("The path is outside the machine access allowlist")
     else:
         path = resolve_tool_path(requested_path)
         write_text = os.path.normpath(str(path))

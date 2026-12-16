@@ -163,6 +163,34 @@ def test_list_files_still_lists_the_workspace(project_only):
     assert result["ok"] is True
 
 
+def test_machine_access_rejects_paths_outside_the_allowlist(tmp_path, monkeypatch):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "note.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(
+        tools, "load_settings", lambda: {"machine_access_allowlist": []}
+    )
+
+    with pytest.raises(PermissionError, match="allowlist"):
+        tools._handle_read_file({"path": str(outside / "note.txt")}, approved=False)
+
+
+def test_machine_access_accepts_an_explicit_allowlist_path(tmp_path, monkeypatch):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "note.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(
+        tools,
+        "load_settings",
+        lambda: {"machine_access_allowlist": [str(outside)]},
+    )
+
+    result = tools._handle_read_file(
+        {"path": str(outside / "note.txt")}, approved=False
+    )
+    assert result["content"] == "x"
+
+
 @pytest.fixture()
 def fake_project(tmp_path, monkeypatch):
     project = tmp_path / "project"

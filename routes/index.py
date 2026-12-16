@@ -683,15 +683,7 @@ def memory_run_post():
             settings=load_settings(),
             language=language,
         )
-        safe_result = dict(result) if isinstance(result, dict) else result
-        if isinstance(safe_result, dict) and isinstance(safe_result.get("stats"), dict):
-            safe_stats = dict(safe_result["stats"])
-            # The engine already stores a category. Only a known category may
-            # leave the server, so raw exception text can never reach the page.
-            kind = str(safe_stats.get("llm_error") or "")
-            safe_stats["llm_error"] = kind if kind in memory.LLM_ERROR_KINDS else ""
-            safe_result["stats"] = safe_stats
-        return jsonify(safe_result)
+        return jsonify(_safe_memory_run_result(result))
     except RuntimeError as exc:
         if str(exc) == "memory_busy":
             return jsonify({"error": status_message(language, "memory_busy")}), 409
@@ -3912,6 +3904,82 @@ def _stream_agent_response(
     return _turn_event_response(turn_id)
 
 
+def _safe_api_value(value: Any, key: str = "") -> Any:
+    """Remove traceback-shaped values before an internal payload reaches JSON."""
+    lowered = key.lower()
+    if lowered in {"traceback", "stack_trace", "stacktrace", "exception", "debug"}:
+        return None
+    if isinstance(value, dict):
+        return {
+            str(item_key): safe_value
+            for item_key, item_value in value.items()
+            if (safe_value := _safe_api_value(item_value, str(item_key))) is not None
+        }
+    if isinstance(value, list):
+        return [_safe_api_value(item, key) for item in value]
+    if isinstance(value, str):
+        if "traceback (most recent call last)" in value.lower() or "\n" in value:
+            return "Request failed"
+        return redact_secrets(value)[:2_000]
+    return value
+
+
+def _safe_memory_run_result(result: Any) -> dict[str, Any]:
+    """Return only the documented, non-exception fields from a memory run."""
+    if not isinstance(result, dict):
+        return {"ok": False, "status": "failed", "stats": {}}
+    raw_stats = result.get("stats")
+    safe_stats: dict[str, Any] = {}
+    if isinstance(raw_stats, dict):
+        numeric_fields = {
+            "candidates_in_window",
+            "clusters",
+            "conversations",
+            "evicted",
+            "llm_calls",
+            "messages",
+            "merged_candidates",
+            "new_candidates",
+            "notes_written",
+            "passed",
+            "promoted",
+            "scored",
+        }
+        for name in numeric_fields:
+            value = raw_stats.get(name)
+            if isinstance(value, (bool, int, float)):
+                safe_stats[name] = value
+        kind = raw_stats.get("llm_error")
+        safe_stats["llm_error"] = kind if kind in memory.LLM_ERROR_KINDS else ""
+        safe_stats["llm_skipped"] = bool(raw_stats.get("llm_skipped"))
+    safe_promoted = []
+    for item in (
+        result.get("promoted", []) if isinstance(result.get("promoted"), list) else []
+    ):
+        if not isinstance(item, dict):
+            continue
+        safe_promoted.append(
+            {
+                "id": str(item.get("id") or "")[:100],
+                "text": redact_secrets(str(item.get("text") or ""))[:400],
+                "score": item.get("score")
+                if isinstance(item.get("score"), (int, float))
+                else 0,
+                "theme": str(item.get("theme") or "")[:100],
+            }
+        )
+    return {
+        "ok": bool(result.get("ok")),
+        "run_id": str(result.get("run_id") or "")[:100],
+        "status": str(result.get("status") or "")[:40],
+        "dry_run": bool(result.get("dry_run")),
+        "stats": safe_stats,
+        "promoted": safe_promoted,
+        "capabilities": _safe_api_value(result.get("capabilities"), "capabilities")
+        or {},
+    }
+
+
 def _json_status(payload: dict[str, Any], status: int) -> Response:
     """Return one JSON body with an explicit status as a single Response.
 
@@ -3919,9 +3987,11 @@ def _json_status(payload: dict[str, Any], status: int) -> Response:
     invoke the view directly and expect a response object with ``status_code``,
     so the status is set on the response instead.
     """
-    response = jsonify(payload)
-    response.status_code = status
-    return response
+    return Response(
+        json.dumps(_safe_api_value(payload), ensure_ascii=False),
+        status=status,
+        mimetype="application/json",
+    )
 
 
 @index_bp.post("/api/chat")

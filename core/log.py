@@ -7,6 +7,7 @@ redacted before it is stored.
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -41,6 +42,10 @@ _SEQ_LOCK = threading.Lock()
 # Logs are written for many small events; the page is told at most this often.
 LOG_SIGNAL_SECONDS = 2.0
 _last_log_signal = 0.0
+SENSITIVE_LOG_KEY_PATTERN = re.compile(
+    r"(?:api[_-]?key|authorization|token|secret|password|passwd|credential|content|prompt|command|stdout|stderr)",
+    re.IGNORECASE,
+)
 
 
 def _next_seq() -> int:
@@ -134,7 +139,7 @@ def log_event(event: str, message: str, **details: Any) -> None:
         prune_old_logs()
     safe_details = {}
     for key, value in details.items():
-        if key.lower() in {"api_key", "authorization", "token", "content"}:
+        if SENSITIVE_LOG_KEY_PATTERN.search(str(key)):
             continue
         safe_details[key] = redact_secrets(str(value))[:500]
     record = {
