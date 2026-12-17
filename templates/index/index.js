@@ -5425,7 +5425,34 @@ async function sendChatMessage(
       }
       return;
     }
-    if (queued && queuedTask) queuedFailed = true;
+    if (queued && queuedTask) {
+      queuedFailed = true;
+      // Remove the failed attempt from the transcript and the saved history so
+      // Retry starts clean instead of adding a second copy of the prompt.
+      const prefix = messages.slice(0, messageStart);
+      if (targetConversationId) {
+        pendingHistoryAppends.delete(targetConversationId);
+        try {
+          await updateHistory(targetConversationId, {
+            messages: prefix.map(historyMessagePayload),
+            compaction: contextCompaction,
+            compaction_count: compactionCount,
+          });
+        } catch (rollbackError) {
+          // Keep the saved history as it was when its rollback fails.
+        }
+      }
+      messages.splice(0, messages.length, ...prefix);
+      if (targetConversationId) persistedMessageCount = prefix.length;
+      removeTypingIndicator();
+      renderMessages();
+      refreshContextReport();
+      showNotice(
+        t("chat.errorPrefix", { message: e.message }),
+        true,
+      );
+      return;
+    }
     messages.push(errorMessage);
     addMessage("assistant", errorMessage.content, null, messages.length - 1);
     const saved = targetConversationId
