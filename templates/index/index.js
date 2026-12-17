@@ -4966,10 +4966,11 @@ function restoreFailedQueuedTaskToStorage(id, task) {
   return saveSavedTaskQueue(localStorage, id, items, Date.now(), saved.paused);
 }
 
-// Undo the saved copy of a failed queued attempt. When the PATCH fails the old
-// saved history stays as it was; the local rollback still keeps Retry clean.
+// Undo the saved copy of a failed queued attempt. Returns false when the
+// PATCH fails so the caller can tell the user that the saved history may
+// still hold the failed attempt; the local rollback still keeps Retry clean.
 async function rollbackQueuedAttempt(attempt) {
-  if (!attempt?.conversationId) return;
+  if (!attempt?.conversationId) return true;
   pendingHistoryAppends.delete(attempt.conversationId);
   try {
     await updateHistory(attempt.conversationId, {
@@ -4977,8 +4978,9 @@ async function rollbackQueuedAttempt(attempt) {
       compaction: attempt.compaction,
       compaction_count: attempt.compactionCount,
     });
+    return true;
   } catch (rollbackError) {
-    // Keep the saved history as it was when its rollback fails.
+    return false;
   }
 }
 
@@ -5484,12 +5486,13 @@ async function sendChatMessage(
       if (queued && queuedTask) {
         // The user opened another conversation while this queued task ran:
         // undo the old record and keep the failed task in its saved queue.
-        await rollbackQueuedAttempt(queuedAttempt);
+        const rolledBack = await rollbackQueuedAttempt(queuedAttempt);
         restoreQueuedFailureAfterSwitch(
           targetConversationId,
           queuedTask,
           queuedAttempt?.messageId,
         );
+        if (!rolledBack) showNotice(t("queue.rollbackFailed"));
         return;
       }
       if (targetConversationId && conversationId === targetConversationId) {
@@ -5509,7 +5512,7 @@ async function sendChatMessage(
       queuedFailed = true;
       // Remove the failed attempt from the transcript and the saved history so
       // Retry starts clean instead of adding a second copy of the prompt.
-      await rollbackQueuedAttempt(queuedAttempt);
+      const rolledBack = await rollbackQueuedAttempt(queuedAttempt);
       const prefix = queuedAttempt?.prefix ?? messages.slice(0, messageStart);
       if (
         sessionToken === chatSessionToken &&
@@ -5524,8 +5527,11 @@ async function sendChatMessage(
         removeTypingIndicator();
         renderMessages();
         refreshContextReport();
+        const errorText = t("chat.errorPrefix", { message: e.message });
         showNotice(
-          t("chat.errorPrefix", { message: e.message }),
+          rolledBack
+            ? errorText
+            : `${errorText} ${t("queue.rollbackFailed")}`,
           true,
         );
       } else {
@@ -5535,6 +5541,7 @@ async function sendChatMessage(
           queuedTask,
           queuedAttempt?.messageId,
         );
+        if (!rolledBack) showNotice(t("queue.rollbackFailed"));
       }
       return;
     }

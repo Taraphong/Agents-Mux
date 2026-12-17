@@ -206,6 +206,23 @@ test("saved queues keep the failed mark and paused flag", () => {
   assert.equal(loadSavedTaskQueueState(storage, "chat-a").paused, false);
 });
 
+test("a failed history rollback tells the user", async () => {
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const rollback = functionBody(source, "async function rollbackQueuedAttempt(");
+  assert.ok(rollback.includes("if (!attempt?.conversationId) return true;"));
+  assert.ok(rollback.includes("return true;"));
+  assert.ok(rollback.includes("return false;"));
+  const settle = functionBody(source, "async function sendChatMessage(");
+  assert.equal(
+    settle.split("const rolledBack = await rollbackQueuedAttempt(queuedAttempt);").length - 1,
+    2,
+  );
+  assert.equal(settle.split('t("queue.rollbackFailed")').length - 1, 3);
+});
+
 test("the page saves each conversation's queue and resumes it on open", async () => {
   const source = await readFile(
     new URL("../../templates/index/index.js", import.meta.url),
@@ -253,6 +270,7 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   for (const key of [
     "queue.saveFailed",
     "queue.clearFailed",
+    "queue.rollbackFailed",
     "queue.pause",
     "queue.resume",
     "queue.moveUp",
