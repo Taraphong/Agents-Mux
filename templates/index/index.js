@@ -4948,6 +4948,62 @@ function restoreFailedQueuedTask(task) {
   renderTaskQueue();
 }
 
+// Save a failed task back into the stored queue of a conversation that is no
+// longer open. The live queue belongs to the new conversation, so the stored
+// copy must hold this task until that conversation is opened again.
+function restoreFailedQueuedTaskToStorage(id, task) {
+  if (!id || !task) return false;
+  const saved = loadSavedTaskQueueState(localStorage, id);
+  const items = [
+    {
+      text: task.text,
+      attachment: task.attachment || null,
+      skills: task.skills || null,
+      failed: true,
+    },
+    ...saved.items,
+  ].slice(0, TASK_QUEUE_LIMIT);
+  return saveSavedTaskQueue(localStorage, id, items, Date.now(), saved.paused);
+}
+
+// Undo the saved copy of a failed queued attempt. When the PATCH fails the old
+// saved history stays as it was; the local rollback still keeps Retry clean.
+async function rollbackQueuedAttempt(attempt) {
+  if (!attempt?.conversationId) return;
+  pendingHistoryAppends.delete(attempt.conversationId);
+  try {
+    await updateHistory(attempt.conversationId, {
+      messages: attempt.prefix.map(historyMessagePayload),
+      compaction: attempt.compaction,
+      compaction_count: attempt.compactionCount,
+    });
+  } catch (rollbackError) {
+    // Keep the saved history as it was when its rollback fails.
+  }
+}
+
+function removeQueuedAttemptMessageFromOpenChat(messageId, targetId) {
+  if (!messageId || conversationId !== targetId) return;
+  const index = messages.findIndex(
+    (message) => message.message_id === messageId,
+  );
+  if (index < 0) return;
+  messages.splice(index, 1);
+  persistedMessageCount = Math.min(persistedMessageCount, messages.length);
+  renderMessages();
+  refreshContextReport();
+}
+
+function restoreQueuedFailureAfterSwitch(targetId, task, messageId) {
+  if (!targetId || !task) return;
+  restoreFailedQueuedTaskToStorage(targetId, task);
+  if (conversationId === targetId) {
+    // The same conversation was reopened while its queued task failed.
+    loadTaskQueueForConversation(targetId);
+    removeQueuedAttemptMessageFromOpenChat(messageId, targetId);
+  }
+}
+
 // Show the waiting tasks above the composer, oldest first, with controls to
 // pause, reorder, edit, retry, skip or drop them before their turn starts.
 function renderTaskQueue() {
@@ -5200,6 +5256,18 @@ async function sendChatMessage(
   if (questionAnswer) userMessage.question_answer = true;
   if (hidden) userMessage.hidden = true;
   const messageStart = messages.length;
+  // Keep what this attempt adds so a failure can undo it even after another
+  // conversation is opened while the request or its rollback is in flight.
+  const queuedAttempt =
+    queued && queuedTask
+      ? {
+          prefix: messages.slice(0, messageStart),
+          compaction: contextCompaction,
+          compactionCount,
+          messageId: userMessage.message_id,
+          conversationId: null,
+        }
+      : null;
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
@@ -5252,6 +5320,7 @@ async function sendChatMessage(
     targetConversationId = savedConversation.id;
     targetGeneration =
       savedConversation.generation || conversationGeneration || null;
+    if (queuedAttempt) queuedAttempt.conversationId = targetConversationId;
     // Recorded only once the turn is saved, so a failed send is not recalled.
     // An automatic turn is not a prompt the user chose, so it stays out of the
     // recall list.
@@ -5412,6 +5481,17 @@ async function sendChatMessage(
       message_id: newMessageId(),
     };
     if (sessionToken !== chatSessionToken) {
+      if (queued && queuedTask) {
+        // The user opened another conversation while this queued task ran:
+        // undo the old record and keep the failed task in its saved queue.
+        await rollbackQueuedAttempt(queuedAttempt);
+        restoreQueuedFailureAfterSwitch(
+          targetConversationId,
+          queuedTask,
+          queuedAttempt?.messageId,
+        );
+        return;
+      }
       if (targetConversationId && conversationId === targetConversationId) {
         messages.push(errorMessage);
         addMessage("assistant", errorMessage.content, null, messages.length - 1);
@@ -5429,28 +5509,33 @@ async function sendChatMessage(
       queuedFailed = true;
       // Remove the failed attempt from the transcript and the saved history so
       // Retry starts clean instead of adding a second copy of the prompt.
-      const prefix = messages.slice(0, messageStart);
-      if (targetConversationId) {
-        pendingHistoryAppends.delete(targetConversationId);
-        try {
-          await updateHistory(targetConversationId, {
-            messages: prefix.map(historyMessagePayload),
-            compaction: contextCompaction,
-            compaction_count: compactionCount,
-          });
-        } catch (rollbackError) {
-          // Keep the saved history as it was when its rollback fails.
+      await rollbackQueuedAttempt(queuedAttempt);
+      const prefix = queuedAttempt?.prefix ?? messages.slice(0, messageStart);
+      if (
+        sessionToken === chatSessionToken &&
+        targetConversationId === conversationId
+      ) {
+        messages.splice(0, messages.length, ...prefix);
+        if (queuedAttempt) {
+          contextCompaction = queuedAttempt.compaction;
+          compactionCount = queuedAttempt.compactionCount;
         }
+        if (targetConversationId) persistedMessageCount = prefix.length;
+        removeTypingIndicator();
+        renderMessages();
+        refreshContextReport();
+        showNotice(
+          t("chat.errorPrefix", { message: e.message }),
+          true,
+        );
+      } else {
+        queuedFailed = false;
+        restoreQueuedFailureAfterSwitch(
+          targetConversationId,
+          queuedTask,
+          queuedAttempt?.messageId,
+        );
       }
-      messages.splice(0, messages.length, ...prefix);
-      if (targetConversationId) persistedMessageCount = prefix.length;
-      removeTypingIndicator();
-      renderMessages();
-      refreshContextReport();
-      showNotice(
-        t("chat.errorPrefix", { message: e.message }),
-        true,
-      );
       return;
     }
     messages.push(errorMessage);
