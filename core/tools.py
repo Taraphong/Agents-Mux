@@ -414,9 +414,20 @@ def protected_write_target(path: Path) -> bool:
 
 
 def display_tool_path(path: Path) -> str:
-    """Show a project-relative path when possible, otherwise the absolute path."""
+    """Show a path the file tools can resolve back to the same location.
+
+    Relative paths passed to read_file, write_file and list_files are resolved
+    inside the workspace folder, so workspace files must be displayed relative
+    to that folder. A project-relative path such as ``workspace/scripts/x.py``
+    would make the model pass it back and open ``workspace/workspace/scripts``.
+    Files outside the workspace stay absolute because that is how relative
+    paths resolve there too.
+    """
+    workspace = WORKSPACE_ROOT
+    if not workspace.is_absolute():
+        workspace = PROJECT_ROOT / workspace
     try:
-        return str(path.relative_to(PROJECT_ROOT))
+        return str(path.resolve().relative_to(workspace.resolve()))
     except ValueError:
         return str(path)
 
