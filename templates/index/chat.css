@@ -1795,6 +1795,31 @@ body.light-theme .chat-form .context-meter:hover {
   font-size: 0.72rem;
   font-weight: 600;
 }
+.task-queue-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-queue-pause {
+  padding: 2px 8px;
+  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.12));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim, #94a3b8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.task-queue-pause:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f8fafc);
+}
+.task-queue-pause.paused {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
 .task-queue-list {
   display: grid;
   gap: 4px;
@@ -1828,8 +1853,19 @@ body.light-theme .chat-form .context-meter:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.task-queue-remove {
+.task-queue-actions {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+.task-queue-actions.editing {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.task-queue-action {
+  flex: 0 0 auto;
+  min-width: 22px;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -1837,13 +1873,44 @@ body.light-theme .chat-form .context-meter:hover {
   border-radius: 8px;
   background: transparent;
   color: var(--dim, #94a3b8);
-  font-size: 0.95rem;
+  font-size: 0.85rem;
   line-height: 1;
   cursor: pointer;
 }
-.task-queue-remove:hover {
+.task-queue-action.task-queue-text-action {
+  width: auto;
+  padding: 0 7px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.task-queue-action:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text, #f8fafc);
+}
+.task-queue-action:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.task-queue-failed {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(248, 113, 113, 0.2);
+  color: #fecdd3;
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+.task-queue-edit-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 24px;
+  padding: 2px 8px;
+  border: 1px solid rgba(129, 140, 248, 0.5);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.5);
+  color: var(--text, #f8fafc);
+  font: inherit;
+  font-size: 0.8rem;
 }
 body.light-theme .task-queue {
   background: #eef2ff;
@@ -1853,11 +1920,30 @@ body.light-theme .task-queue-item,
 body.light-theme .task-queue-order {
   color: #172033;
 }
-body.light-theme .task-queue-remove {
+body.light-theme .task-queue-pause,
+body.light-theme .task-queue-action {
   color: #51617a;
 }
-body.light-theme .task-queue-remove:hover {
+body.light-theme .task-queue-pause {
+  border-color: #cbd5e1;
+}
+body.light-theme .task-queue-pause:hover,
+body.light-theme .task-queue-action:hover:not(:disabled) {
   background: #e2e8f0;
+  color: #172033;
+}
+body.light-theme .task-queue-pause.paused {
+  border-color: #d9a441;
+  background: #fff4d6;
+  color: #7a5b16;
+}
+body.light-theme .task-queue-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+body.light-theme .task-queue-edit-input {
+  border-color: #a5b4fc;
+  background: #ffffff;
   color: #172033;
 }
 /* Shown when the browser refuses to store the queue, so it lasts only for

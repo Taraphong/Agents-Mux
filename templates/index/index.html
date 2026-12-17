@@ -363,7 +363,17 @@
                     <span class="task-queue-title" data-i18n="queue.title"
                       >คิวงาน</span
                     >
-                    <span id="task-queue-count" class="task-queue-count"></span>
+                    <span class="task-queue-head-actions">
+                      <span id="task-queue-count" class="task-queue-count"></span>
+                      <button
+                        id="task-queue-pause"
+                        class="task-queue-pause"
+                        type="button"
+                        aria-pressed="false"
+                      >
+                        พักคิว
+                      </button>
+                    </span>
                   </div>
                   <ol
                     id="task-queue-list"

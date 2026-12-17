@@ -8,6 +8,7 @@ import {
   TASK_QUEUES_STORAGE_KEY,
   createTaskQueue,
   loadSavedTaskQueue,
+  loadSavedTaskQueueState,
   saveSavedTaskQueue,
 } from "../../templates/index/task-queue.js";
 
@@ -156,6 +157,55 @@ test("storage limits and broken data are handled without throwing", () => {
   assert.equal(saveSavedTaskQueue(refusing, "chat-x", [], 2), false);
 });
 
+test("failed tasks return to the front, can be edited, moved and retried", () => {
+  const queue = createTaskQueue();
+  const first = queue.enqueue({ text: "first", skills: ["s"], attachment: { name: "a.png" } });
+  const second = queue.enqueue({ text: "second" });
+  assert.equal(queue.next().id, first.id);
+  const failed = queue.restoreFailed({ ...first });
+  assert.equal(failed.failed, true);
+  assert.notEqual(failed.id, first.id);
+  assert.deepEqual(queue.list().map((item) => item.text), ["first", "second"]);
+  assert.equal(queue.head().id, failed.id);
+  // The failed head keeps the next normal task waiting until the user acts.
+  assert.equal(queue.move(failed.id, 1), true);
+  assert.deepEqual(queue.list().map((item) => item.text), ["second", "first"]);
+  assert.equal(queue.move(second.id, -1), false);
+  assert.equal(queue.move(failed.id, -1), true);
+  assert.equal(queue.move(failed.id, -1), false);
+  assert.equal(queue.edit(failed.id, "  "), false);
+  assert.equal(queue.edit(failed.id, "  fixed  "), true);
+  assert.equal(queue.list()[0].text, "fixed");
+  assert.equal(queue.list()[0].failed, true);
+  assert.deepEqual(queue.list()[0].skills, ["s"]);
+  assert.deepEqual(queue.list()[0].attachment, { name: "a.png" });
+  // Only a failed task can use retry; it goes to the front and clears the mark.
+  assert.equal(queue.retry(second.id), false);
+  assert.equal(queue.move(failed.id, 1), true);
+  assert.equal(queue.retry(failed.id), true);
+  assert.equal(queue.head().text, "fixed");
+  assert.equal(queue.head().failed, undefined);
+});
+
+test("saved queues keep the failed mark and paused flag", () => {
+  const storage = memoryStorage();
+  saveSavedTaskQueue(
+    storage,
+    "chat-a",
+    [{ text: "retry me", skills: ["s"], failed: true }, { text: "next" }],
+    100,
+    true,
+  );
+  const state = loadSavedTaskQueueState(storage, "chat-a");
+  assert.equal(state.paused, true);
+  assert.equal(state.items[0].failed, true);
+  assert.equal(state.items[1].failed, undefined);
+  assert.equal(loadSavedTaskQueueState(storage, "missing").paused, false);
+  // Saving as not paused updates the flag for the same conversation.
+  saveSavedTaskQueue(storage, "chat-a", [{ text: "next" }], 200, false);
+  assert.equal(loadSavedTaskQueueState(storage, "chat-a").paused, false);
+});
+
 test("the page saves each conversation's queue and resumes it on open", async () => {
   const source = await readFile(
     new URL("../../templates/index/index.js", import.meta.url),
@@ -164,6 +214,10 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   const settle = functionBody(source, "async function sendChatMessage(");
   const finallyBlock = settle.slice(settle.indexOf("} finally {"));
   assert.ok(finallyBlock.includes("resumeQueueAfterTurn(conversationId);"));
+  assert.ok(finallyBlock.includes("restoreFailedQueuedTask(queuedTask);"));
+  assert.ok(source.includes("loadSavedTaskQueueState"));
+  assert.ok(source.includes("function toggleTaskQueuePause()"));
+  assert.ok(source.includes("function renderTaskQueue()"));
   const liveBody = functionBody(source, "async function refreshLiveState(");
   assert.ok(liveBody.includes("runNextQueuedTask();"));
   assert.ok(source.includes("clearTaskQueue();"));
@@ -186,14 +240,30 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   assert.ok(openBody.indexOf("loadTaskQueueForConversation(id);") > staleCheck);
   const drainBody = functionBody(source, "function runNextQueuedTask()");
   assert.ok(drainBody.includes("if (pageUnloading) return;"));
+  assert.ok(drainBody.includes("if (taskQueuePaused) return;"));
+  assert.ok(drainBody.includes("if (!head || head.failed) return;"));
   assert.equal(source.split("resumeQueueAfterTurn(conversationId);").length - 1, 2);
   // A refused browser store keeps an inline warning that names both causes.
   assert.ok(source.includes("renderTaskQueueWarning();"));
   assert.ok(source.includes('taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";'));
   const html = await readFile(new URL("../../templates/index/index.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="task-queue-warning"'));
+  assert.ok(html.includes('id="task-queue-pause"'));
   const i18n = await readFile(new URL("../../templates/index/i18n.js", import.meta.url), "utf8");
-  for (const key of ["queue.saveFailed", "queue.clearFailed"]) {
+  for (const key of [
+    "queue.saveFailed",
+    "queue.clearFailed",
+    "queue.pause",
+    "queue.resume",
+    "queue.moveUp",
+    "queue.moveDown",
+    "queue.edit",
+    "queue.saveEdit",
+    "queue.retry",
+    "queue.skip",
+    "queue.failed",
+    "queue.editEmpty",
+  ]) {
     assert.equal(i18n.split(`"${key}"`).length - 1, 2, key);
   }
 });

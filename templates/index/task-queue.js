@@ -13,6 +13,7 @@ export const SAVED_TASK_QUEUE_LIMIT = 50;
  * @property {string} text
  * @property {object|null} attachment
  * @property {string[]|null} skills
+ * @property {boolean} [failed]
  */
 
 /**
@@ -37,11 +38,14 @@ function cleanTask(task) {
     ? [...new Set(source.skills.map(String).filter(Boolean))]
     : [];
   if (!text.trim() && !attachment) return null;
-  return {
+  /** @type {SavedTask} */
+  const kept = {
     text,
     attachment,
     skills: skills.length ? skills : null,
   };
+  if (source.failed === true) kept.failed = true;
+  return kept;
 }
 
 /**
@@ -50,6 +54,7 @@ function cleanTask(task) {
  * @property {string} text
  * @property {object|null} attachment
  * @property {string[]|null} skills
+ * @property {boolean} [failed]
  */
 
 /**
@@ -83,6 +88,26 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
     next() {
       return items.shift() ?? null;
     },
+    /** Look at the oldest task without removing it. */
+    head() {
+      return items[0] ? { ...items[0] } : null;
+    },
+    /**
+     * Put a failed task back at the front with a fresh id and mark it failed,
+     * so it waits for the user to retry or skip it.
+     * @param {unknown} task
+     * @returns {QueuedTask|null}
+     */
+    restoreFailed(task) {
+      if (items.length >= limit) return null;
+      const clean = cleanTask(task);
+      if (!clean) return null;
+      clean.failed = true;
+      const entry = makeItem(clean);
+      if (!entry) return null;
+      items.unshift(entry);
+      return entry;
+    },
     /**
      * Remove one waiting task by id; returns whether it was there.
      * @param {number} id
@@ -91,6 +116,44 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
       const index = items.findIndex((item) => item.id === id);
       if (index < 0) return false;
       items.splice(index, 1);
+      return true;
+    },
+    /**
+     * Replace the text of one waiting task. Empty text is refused.
+     * @param {number} id
+     * @param {unknown} text
+     */
+    edit(id, text) {
+      const trimmed = String(text ?? "").trim();
+      if (!trimmed) return false;
+      const item = items.find((entry) => entry.id === id);
+      if (!item) return false;
+      item.text = trimmed;
+      return true;
+    },
+    /**
+     * Move one waiting task up (-1) or down (1) by one place.
+     * @param {number} id
+     * @param {number} offset
+     */
+    move(id, offset) {
+      const index = items.findIndex((item) => item.id === id);
+      const target = index + offset;
+      if (index < 0 || target < 0 || target >= items.length) return false;
+      [items[index], items[target]] = [items[target], items[index]];
+      return true;
+    },
+    /**
+     * Move a failed task to the front and clear its failed mark so it runs
+     * again. Only failed tasks can be retried this way.
+     * @param {number} id
+     */
+    retry(id) {
+      const index = items.findIndex((item) => item.id === id);
+      if (index < 0 || !items[index].failed) return false;
+      const [item] = items.splice(index, 1);
+      delete item.failed;
+      items.unshift(item);
       return true;
     },
     clear() {
@@ -125,10 +188,10 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
 /**
  * Read the whole saved queue map, dropping entries that lost their shape.
  * @param {Storage} storage
- * @returns {Record<string, {items: SavedTask[], saved_at: number}>}
+ * @returns {Record<string, {items: SavedTask[], saved_at: number, paused: boolean}>}
  */
 function readSavedQueues(storage) {
-  /** @type {Record<string, {items: SavedTask[], saved_at: number}>} */
+  /** @type {Record<string, {items: SavedTask[], saved_at: number, paused: boolean}>} */
   const kept = {};
   try {
     const raw = JSON.parse(storage.getItem(TASK_QUEUES_STORAGE_KEY) || "{}");
@@ -143,6 +206,7 @@ function readSavedQueues(storage) {
       kept[conversationId] = {
         items,
         saved_at: Number.isFinite(savedAt) ? savedAt : 0,
+        paused: entry.paused === true,
       };
     }
   } catch (error) {
@@ -152,14 +216,27 @@ function readSavedQueues(storage) {
 }
 
 /**
+ * Return the saved tasks and paused flag of one conversation.
+ * @param {Storage} storage
+ * @param {string|null|undefined} conversationId
+ */
+export function loadSavedTaskQueueState(storage, conversationId) {
+  if (!conversationId) return { items: [], paused: false };
+  const entry = readSavedQueues(storage)[conversationId];
+  if (!entry) return { items: [], paused: false };
+  return {
+    items: entry.items.map((item) => ({ ...item })),
+    paused: Boolean(entry.paused),
+  };
+}
+
+/**
  * Return the saved tasks of one conversation, oldest first.
  * @param {Storage} storage
  * @param {string|null|undefined} conversationId
  */
 export function loadSavedTaskQueue(storage, conversationId) {
-  if (!conversationId) return [];
-  const entry = readSavedQueues(storage)[conversationId];
-  return entry ? entry.items.map((item) => ({ ...item })) : [];
+  return loadSavedTaskQueueState(storage, conversationId).items;
 }
 
 /**
@@ -171,12 +248,14 @@ export function loadSavedTaskQueue(storage, conversationId) {
  * @param {string|null|undefined} conversationId
  * @param {unknown} tasks
  * @param {number} [now]
+ * @param {boolean} [paused]
  */
 export function saveSavedTaskQueue(
   storage,
   conversationId,
   tasks,
   now = Date.now(),
+  paused = false,
 ) {
   if (!conversationId) return false;
   const queues = readSavedQueues(storage);
@@ -184,12 +263,13 @@ export function saveSavedTaskQueue(
     .map(cleanTask)
     .filter(Boolean)
     .slice(0, TASK_QUEUE_LIMIT);
-  /** @type {Record<string, {items: SavedTask[], saved_at: number}>} */
+  /** @type {Record<string, {items: SavedTask[], saved_at: number, paused: boolean}>} */
   let nextQueues = queues;
   if (items.length) {
     queues[conversationId] = {
       items,
       saved_at: Number.isFinite(now) ? now : 0,
+      paused: Boolean(paused),
     };
     const newest = Object.keys(queues)
       .sort((a, b) => queues[b].saved_at - queues[a].saved_at)

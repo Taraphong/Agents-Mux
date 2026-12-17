@@ -13,7 +13,7 @@ import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
 import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
-import { TASK_QUEUE_LIMIT, createTaskQueue, loadSavedTaskQueue, saveSavedTaskQueue } from "./task-queue.js?v=1";
+import { TASK_QUEUE_LIMIT, createTaskQueue, loadSavedTaskQueueState, saveSavedTaskQueue } from "./task-queue.js?v=2";
 import {
   HISTORY_SEEN_KEY,
   markSeen,
@@ -212,6 +212,10 @@ const taskQueue = createTaskQueue();
 // Set when the browser refuses to store the queue so the inline warning can
 // tell the user that the queue will not survive a reload.
 let taskQueueSaveError = "";
+// Pausing stops new queued tasks; the turn already running continues.
+let taskQueuePaused = false;
+// The waiting task whose text is open in the inline editor, if any.
+let editingTaskId = null;
 let sendSequence = 0;
 let chatSessionToken = 0;
 let slashMatches = [];
@@ -4796,13 +4800,20 @@ $("stop").addEventListener("click", (event) => {
   clearTaskQueue();
   cancelActiveTurn();
 });
+$("task-queue-pause")?.addEventListener("click", toggleTaskQueuePause);
 
 // Save the waiting tasks of the open conversation in this browser so a reload
 // or coming back to the conversation can run them again. A failed store shows
 // a warning, because the queue then lasts only for this page.
 function persistTaskQueue() {
   if (!conversationId) return;
-  const saved = saveSavedTaskQueue(localStorage, conversationId, taskQueue.list());
+  const saved = saveSavedTaskQueue(
+    localStorage,
+    conversationId,
+    taskQueue.list(),
+    Date.now(),
+    taskQueuePaused,
+  );
   // "clear" means the browser kept an old saved queue that should be gone.
   taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";
   renderTaskQueueWarning();
@@ -4826,9 +4837,11 @@ function renderTaskQueueWarning() {
 // Drop the in-memory queue without touching what this browser saved for the
 // conversation; used when the page leaves a conversation.
 function discardTaskQueue() {
-  if (!taskQueue.size && !taskQueueSaveError) return;
+  if (!taskQueue.size && !taskQueueSaveError && !taskQueuePaused) return;
   taskQueue.clear();
   taskQueueSaveError = "";
+  taskQueuePaused = false;
+  editingTaskId = null;
   renderTaskQueue();
 }
 
@@ -4836,6 +4849,8 @@ function discardTaskQueue() {
 function clearTaskQueue() {
   if (!taskQueue.size) return;
   taskQueue.clear();
+  taskQueuePaused = false;
+  editingTaskId = null;
   persistTaskQueue();
   renderTaskQueue();
 }
@@ -4843,13 +4858,98 @@ function clearTaskQueue() {
 // Bring back the tasks saved for a conversation. They wait until the page is
 // idle; the caller runs the next one once any running turn is attached.
 function loadTaskQueueForConversation(id) {
+  const saved = id
+    ? loadSavedTaskQueueState(localStorage, id)
+    : { items: [], paused: false };
   taskQueueSaveError = "";
-  taskQueue.replace(id ? loadSavedTaskQueue(localStorage, id) : []);
+  taskQueuePaused = Boolean(saved.paused && saved.items.length);
+  editingTaskId = null;
+  taskQueue.replace(saved.items);
   renderTaskQueue();
 }
 
-// Show the waiting tasks above the composer, oldest first, each with a button
-// to drop it before its turn starts.
+function queueActionButton(text, label, onAction, className = "task-queue-action", disabled = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = text;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.disabled = disabled;
+  button.addEventListener("click", onAction);
+  return button;
+}
+
+function startTaskQueueEdit(id) {
+  editingTaskId = id;
+  renderTaskQueue();
+  const input = $("task-queue-list")?.querySelector(".task-queue-edit-input");
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+function cancelTaskQueueEdit() {
+  editingTaskId = null;
+  renderTaskQueue();
+}
+
+function saveTaskQueueEdit(id, input) {
+  if (!taskQueue.edit(id, input.value)) {
+    showNotice(t("queue.editEmpty"), true);
+    input.focus();
+    return;
+  }
+  editingTaskId = null;
+  persistTaskQueue();
+  renderTaskQueue();
+}
+
+function removeQueuedTask(id) {
+  if (!taskQueue.remove(id)) return;
+  if (editingTaskId === id) editingTaskId = null;
+  if (!taskQueue.size) taskQueuePaused = false;
+  persistTaskQueue();
+  renderTaskQueue();
+  runNextQueuedTask();
+}
+
+function moveQueuedTask(id, offset) {
+  if (!taskQueue.move(id, offset)) return;
+  persistTaskQueue();
+  renderTaskQueue();
+}
+
+function retryQueuedTask(id) {
+  if (!taskQueue.retry(id)) return;
+  editingTaskId = null;
+  persistTaskQueue();
+  renderTaskQueue();
+  runNextQueuedTask();
+}
+
+function toggleTaskQueuePause() {
+  taskQueuePaused = !taskQueuePaused;
+  persistTaskQueue();
+  renderTaskQueue();
+  if (!taskQueuePaused) runNextQueuedTask();
+}
+
+// Put a queued task that could not finish back at the front and mark it failed,
+// so it waits for Retry or Skip instead of being lost.
+function restoreFailedQueuedTask(task) {
+  if (!task || task.failedRestored) return;
+  task.failedRestored = true;
+  if (!taskQueue.restoreFailed(task)) {
+    showNotice(t("queue.full", { limit: TASK_QUEUE_LIMIT }), true);
+  }
+  persistTaskQueue();
+  renderTaskQueue();
+}
+
+// Show the waiting tasks above the composer, oldest first, with controls to
+// pause, reorder, edit, retry, skip or drop them before their turn starts.
 function renderTaskQueue() {
   renderTaskQueueWarning();
   const panel = $("task-queue");
@@ -4859,33 +4959,78 @@ function renderTaskQueue() {
   const items = taskQueue.list();
   panel.hidden = items.length === 0;
   if (count) count.textContent = items.length ? String(items.length) : "";
+  const pauseButton = $("task-queue-pause");
+  if (pauseButton) {
+    pauseButton.textContent = t(taskQueuePaused ? "queue.resume" : "queue.pause");
+    pauseButton.setAttribute("aria-pressed", taskQueuePaused ? "true" : "false");
+    pauseButton.classList.toggle("paused", taskQueuePaused);
+  }
+  if (editingTaskId != null && !items.some((item) => item.id === editingTaskId)) {
+    editingTaskId = null;
+  }
   list.replaceChildren();
   items.forEach((item, index) => {
     const row = document.createElement("li");
-    row.className = "task-queue-item";
+    row.className = item.failed
+      ? "task-queue-item failed"
+      : "task-queue-item";
     const order = document.createElement("span");
     order.className = "task-queue-order";
     order.textContent = String(index + 1);
-    const text = document.createElement("span");
-    text.className = "task-queue-text";
     const preview = item.attachment?.name
       ? `${item.text} · ${item.attachment.name}`
       : item.text;
+    const actions = document.createElement("span");
+    actions.className = "task-queue-actions";
+    if (editingTaskId === item.id) {
+      actions.classList.add("editing");
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "task-queue-edit-input";
+      input.value = item.text;
+      input.setAttribute("aria-label", t("queue.edit"));
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          saveTaskQueueEdit(item.id, input);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          cancelTaskQueueEdit();
+        }
+      });
+      actions.append(
+        input,
+        queueActionButton("✓", t("queue.saveEdit"), () => saveTaskQueueEdit(item.id, input)),
+        queueActionButton("×", t("common.cancel"), cancelTaskQueueEdit),
+      );
+      row.append(order, actions);
+      list.appendChild(row);
+      return;
+    }
+    const text = document.createElement("span");
+    text.className = "task-queue-text";
     text.textContent = preview;
     text.title = preview;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "task-queue-remove";
-    remove.textContent = "×";
-    const label = t("queue.remove");
-    remove.title = label;
-    remove.setAttribute("aria-label", label);
-    remove.addEventListener("click", () => {
-      taskQueue.remove(item.id);
-      persistTaskQueue();
-      renderTaskQueue();
-    });
-    row.append(order, text, remove);
+    if (item.failed) {
+      const badge = document.createElement("span");
+      badge.className = "task-queue-failed";
+      badge.textContent = t("queue.failed");
+      actions.append(
+        queueActionButton("✎", t("queue.edit"), () => startTaskQueueEdit(item.id)),
+        queueActionButton(t("queue.retry"), t("queue.retry"), () => retryQueuedTask(item.id), "task-queue-action task-queue-text-action"),
+        queueActionButton(t("queue.skip"), t("queue.skip"), () => removeQueuedTask(item.id), "task-queue-action task-queue-text-action"),
+      );
+      row.append(order, badge, text, actions);
+      list.appendChild(row);
+      return;
+    }
+    actions.append(
+      queueActionButton("↑", t("queue.moveUp"), () => moveQueuedTask(item.id, -1), "task-queue-action", index === 0),
+      queueActionButton("↓", t("queue.moveDown"), () => moveQueuedTask(item.id, 1), "task-queue-action", index === items.length - 1),
+      queueActionButton("✎", t("queue.edit"), () => startTaskQueueEdit(item.id)),
+      queueActionButton("×", t("queue.remove"), () => removeQueuedTask(item.id)),
+    );
+    row.append(order, text, actions);
     list.appendChild(row);
   });
 }
@@ -4949,12 +5094,16 @@ function runNextQueuedTask() {
   // start the next task, or that task is lost before the new page loads it.
   if (pageUnloading) return;
   if (chatBusy || attachmentPreparing || !taskQueue.size) return;
+  if (taskQueuePaused) return;
   // On load the saved queue waits for the first live read, so a turn on
   // another device is seen before a restored task starts.
   if (!liveStateLoaded) return;
   if (runningTurnFor(liveWorkState.turns, conversationId)) return;
   // A previous approval prompt that still waits for an answer holds the queue.
   if (awaitingToolApproval()) return;
+  const head = taskQueue.head();
+  // A failed task waits for the user to retry or skip it.
+  if (!head || head.failed) return;
   const item = taskQueue.next();
   if (!item) return;
   renderTaskQueue();
@@ -4968,14 +5117,17 @@ function runNextQueuedTask() {
   void sendChatMessage(item.text, item.skills, null, {
     queued: true,
     attachment: item.attachment || null,
-  }).finally(() => runNextQueuedTask());
+    queuedTask: item,
+  })
+    .catch(() => restoreFailedQueuedTask(item))
+    .finally(() => runNextQueuedTask());
 }
 
 async function sendChatMessage(
   content,
   requestedSkills = null,
   historyEntry = null,
-  { hidden = false, queued = false, attachment = null } = {},
+  { hidden = false, queued = false, attachment = null, queuedTask = null } = {},
 ) {
   const toolResult = pendingToolResult;
   pendingToolResult = null;
@@ -4993,6 +5145,7 @@ async function sendChatMessage(
       }),
       true,
     );
+    if (queued && queuedTask) restoreFailedQueuedTask(queuedTask);
     return;
   }
   const sessionToken = chatSessionToken;
@@ -5046,6 +5199,7 @@ async function sendChatMessage(
   }
   if (questionAnswer) userMessage.question_answer = true;
   if (hidden) userMessage.hidden = true;
+  const messageStart = messages.length;
   messages.push(userMessage);
   addMessage("user", userMessage.content, userMessage, messages.length - 1);
   addTypingIndicator();
@@ -5070,10 +5224,21 @@ async function sendChatMessage(
   // A request that failed before any answer keeps the marker so a reload can
   // collect the result the server may still be producing.
   let turnSettled = false;
+  // Set when a queued task fails, so finally puts it back in the queue.
+  let queuedFailed = false;
   try {
     const savedConversation = await saveConversation(sessionToken);
     if (sessionToken !== chatSessionToken) return;
     if (!savedConversation) {
+      if (queued && queuedTask) {
+        // Nothing reached the server: take the user message back off the
+        // transcript and let the failed queue row handle the retry.
+        messages.splice(messageStart);
+        removeTypingIndicator();
+        renderMessages();
+        queuedFailed = true;
+        return;
+      }
       // Initial save failed: keep the user message in messages but
       // do NOT send the AI request. Record the failure so a retry
       // can reuse the exact same message (same message_id).
@@ -5260,6 +5425,7 @@ async function sendChatMessage(
       }
       return;
     }
+    if (queued && queuedTask) queuedFailed = true;
     messages.push(errorMessage);
     addMessage("assistant", errorMessage.content, null, messages.length - 1);
     const saved = targetConversationId
@@ -5293,7 +5459,11 @@ async function sendChatMessage(
       $("input").focus();
       // The answer changed the conversation size, so the meter follows it.
       refreshContextReport();
-      resumeQueueAfterTurn(conversationId);
+      if (queuedFailed && queuedTask && !(userStopTurnId && userStopTurnId === runningTurnId)) {
+        restoreFailedQueuedTask(queuedTask);
+      } else {
+        resumeQueueAfterTurn(conversationId);
+      }
     }
   }
 }
@@ -10766,7 +10936,7 @@ function applyTranslations() {
   }
   if (connectionState.known) updateConnectionUi();
   updateAttachmentChip();
-  renderTaskQueueWarning();
+  renderTaskQueue();
   renderMessages(true);
   renderContextMeter();
   renderHistoryList(currentHistoryItems);
