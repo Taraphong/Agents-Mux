@@ -12,6 +12,7 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,6 +24,10 @@ from core.live import publish as publish_live_change
 
 TASK_QUEUE_LIMIT = 20
 TASK_QUEUE_TEXT_LIMIT = 20_000
+# An approved tool has a short window to send its continuation turn. Holding
+# the queue for this window stops the worker starting the next task between
+# the approval being cleared from history and the continuation turn starting.
+APPROVAL_HOLD_SECONDS = 120.0
 _CONVERSATION_RE = re.compile(r"^[a-f0-9-]{36}$")
 
 _LOCK = threading.RLock()
@@ -128,11 +133,13 @@ def _load_unlocked() -> dict[str, dict[str, Any]]:
                     items.append(cleaned)
         running = _clean_running(entry.get("running"))
         paused = bool(entry.get("paused") and (items or running))
+        hold_until = float(entry.get("approval_hold_until") or 0)
         if items or running:
             kept[conversation_id] = {
                 "items": items,
                 "paused": paused,
                 "running": running,
+                "approval_hold_until": hold_until,
                 "updated_at": float(entry.get("updated_at") or 0),
             }
     return kept
@@ -148,12 +155,16 @@ def _write_unlocked(queues: dict[str, dict[str, Any]]) -> None:
         paused = bool(entry.get("paused") and (items or running))
         if not items and not running:
             continue
-        cleaned[conversation_id] = {
+        saved_entry = {
             "items": items,
             "paused": paused,
             "running": running,
             "updated_at": entry.get("updated_at") or 0,
         }
+        hold_until = float(entry.get("approval_hold_until") or 0)
+        if hold_until > 0:
+            saved_entry["approval_hold_until"] = hold_until
+        cleaned[conversation_id] = saved_entry
     payload = json.dumps(cleaned, ensure_ascii=False, indent=2)
     temp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
@@ -182,13 +193,19 @@ def _entry_for(
 ) -> dict[str, Any]:
     entry = queues.get(conversation_id)
     if not entry:
-        entry = {"items": [], "paused": False, "running": None, "updated_at": 0.0}
+        entry = {
+            "items": [],
+            "paused": False,
+            "running": None,
+            "approval_hold_until": 0.0,
+            "updated_at": 0.0,
+        }
         queues[conversation_id] = entry
     return entry
 
 
 def _touch(entry: dict[str, Any], now: float | None = None) -> None:
-    entry["updated_at"] = float(now if now is not None else __import__("time").time())
+    entry["updated_at"] = float(now if now is not None else time.time())
 
 
 def task_queue_state(conversation_id: str) -> dict[str, Any]:
@@ -347,6 +364,49 @@ def replace_waiting(
         return _state(entry)
 
 
+def approval_hold_active(conversation_id: str, now: float | None = None) -> bool:
+    """Whether an approved tool still expects its continuation turn."""
+    now_value = float(now if now is not None else time.time())
+    with _store_lock():
+        entry = _load_unlocked().get(conversation_id)
+        if not entry or not entry.get("items"):
+            return False
+        return float(entry.get("approval_hold_until") or 0) > now_value
+
+
+def set_approval_hold(
+    conversation_id: str,
+    now: float | None = None,
+    seconds: float = APPROVAL_HOLD_SECONDS,
+) -> bool:
+    """Block the queue until the approved tool's continuation turn starts."""
+    if not valid_conversation_id(conversation_id):
+        return False
+    now_value = float(now if now is not None else time.time())
+    with _store_lock():
+        queues = _load_unlocked()
+        entry = queues.get(conversation_id)
+        if not entry or not entry.get("items"):
+            return False
+        entry["approval_hold_until"] = now_value + max(1.0, float(seconds))
+        _touch(entry, now_value)
+        _write_unlocked(queues)
+        return True
+
+
+def clear_approval_hold(conversation_id: str) -> bool:
+    """Release an approval hold once the continuation turn has registered."""
+    with _store_lock():
+        queues = _load_unlocked()
+        entry = queues.get(conversation_id)
+        if not entry or float(entry.get("approval_hold_until") or 0) <= 0:
+            return False
+        entry["approval_hold_until"] = 0.0
+        _touch(entry)
+        _write_unlocked(queues)
+        return True
+
+
 def clear_waiting(conversation_id: str) -> dict[str, Any]:
     with _store_lock():
         queues = _load_unlocked()
@@ -355,6 +415,7 @@ def clear_waiting(conversation_id: str) -> dict[str, Any]:
             return _state(None)
         entry["items"] = []
         entry["paused"] = False
+        entry["approval_hold_until"] = 0.0
         _touch(entry)
         _write_unlocked(queues)
         return _state(entry)

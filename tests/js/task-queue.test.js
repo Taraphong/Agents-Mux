@@ -240,6 +240,7 @@ test("the page mirrors the server queue and stops only the running task", async 
   assert.ok(source.includes("function applyTaskQueueState("));
   assert.ok(source.includes("async function loadTaskQueueForConversation("));
   assert.ok(source.includes("function stopRunningQueuedTask("));
+  assert.ok(source.includes("message?.queued === true"));
   assert.ok(source.includes("function toggleTaskQueuePause()"));
   assert.ok(source.includes("function renderTaskQueue()"));
   const stopListener = source.slice(

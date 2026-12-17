@@ -118,7 +118,9 @@ from core.schedule_store import (
 from core.task_queue_store import (
     TASK_QUEUE_LIMIT,
     TaskQueueFull,
+    approval_hold_active,
     cancel_action_for_running,
+    clear_approval_hold as clear_task_queue_approval_hold,
     clear_conversation as clear_task_queue_conversation,
     clear_waiting as clear_task_queue_waiting,
     complete_running as complete_task_queue_running,
@@ -133,6 +135,7 @@ from core.task_queue_store import (
     request_cancel_running,
     replace_waiting as replace_task_queue_waiting,
     retry_task as retry_task_queue_item,
+    set_approval_hold as set_task_queue_approval_hold,
     set_paused as set_task_queue_paused,
     task_queue_state,
     valid_conversation_id as valid_task_queue_conversation_id,
@@ -431,6 +434,18 @@ def tools_execute():
             ), 403
     try:
         result = run_local_tool(name, arguments, approved=approved)
+        # An approved tool card is followed by a page continuation turn that
+        # carries the tool result. Hold the queue from the moment the token is
+        # spent until that turn registers, so the worker cannot slip in while
+        # the page clears the card and sends the result.
+        conversation_id = body.get("conversation_id")
+        if (
+            approved
+            and needs_approval
+            and isinstance(conversation_id, str)
+            and set_task_queue_approval_hold(conversation_id)
+        ):
+            notify_task_queue_worker()
         return jsonify({"ok": True, "result": result})
     except (
         FileNotFoundError,
@@ -1513,6 +1528,19 @@ def history_update(conversation_id: str):
                     entry = {"role": role, "content": content[:20000]}
                     if isinstance(message_id, str) and message_id.strip():
                         entry["message_id"] = message_id.strip()[:100]
+                    # A reordered transcript can insert an assistant answer with
+                    # its model, usage or approval metadata. Keep durable fields
+                    # the same way an append does; the browser-only approval
+                    # deadline is recalculated from the server clock.
+                    for key, value in item.items():
+                        if key in {
+                            "role",
+                            "content",
+                            "message_id",
+                            "approval_deadline",
+                        }:
+                            continue
+                        entry[key] = value
                 # An automatic turn is stored but hidden from the transcript; a
                 # prompt edit must not make it visible again.
                 if item.get("hidden") is True:
@@ -4059,12 +4087,17 @@ def _stream_agent_response(
     """
     turn_id = str(body.get("turn_id") or "").strip()[:100] or uuid.uuid4().hex
     body = {**body, "turn_id": turn_id}
+    conversation_id = str(body.get("conversation_id") or "")
     _register_agent_turn(
         turn_id,
         resumable=True,
-        conversation_id=str(body.get("conversation_id") or ""),
+        conversation_id=conversation_id,
         kind="agent" if body.get("agent_mode") else "chat",
     )
+    # The continuation turn now owns the conversation; clear the approval
+    # hold only after the active turn is visible to the queue worker.
+    if conversation_id and clear_task_queue_approval_hold(conversation_id):
+        notify_task_queue_worker()
 
     @copy_current_request_context
     def work() -> None:
@@ -4163,6 +4196,7 @@ def _queue_assistant_message(payload: dict[str, Any]) -> dict[str, Any]:
         "role": "assistant",
         "content": str(payload.get("answer") or ""),
         "message_id": uuid.uuid4().hex,
+        "queued": True,
     }
     for key in (
         "duration_ms",
@@ -4237,6 +4271,7 @@ def _run_queued_task(conversation_id: str, task: dict[str, Any]) -> None:
             "role": "user",
             "content": str(task.get("text") or ""),
             "message_id": user_message_id,
+            "queued": True,
         }
         if isinstance(task.get("attachment"), dict):
             user_message["attachment"] = task["attachment"]
@@ -4338,6 +4373,8 @@ def _start_next_queued_task(conversation_id: str) -> None:
     record = read_history_file(path) if path else None
     if not record:
         clear_task_queue_conversation(conversation_id)
+        return
+    if approval_hold_active(conversation_id):
         return
     if record.get("locked") or _record_has_pending_approval(record, time.time()):
         return

@@ -2242,6 +2242,7 @@ async function approveToolRequest(event) {
         name: request.name,
         arguments: request.arguments,
         approval_id: button.approvalId,
+        conversation_id: targetConversationId,
       }),
     });
     const data = await response.json();
@@ -5874,18 +5875,58 @@ async function resumeActiveTurn() {
       );
       return;
     }
-    messages.push(assistantMessage);
-    removeTypingIndicator();
-    addMessage("assistant", data.answer, assistantMessage, messages.length - 1);
-    setChatModelFallback(data.fallback_used || "");
-    const saved = await saveConversation(sessionToken);
-    if (!saved) {
-      queuePendingAppend(
-        targetConversationId,
-        [assistantMessage],
-        targetGeneration,
-      );
-      showNotice(t("chat.saveWarning"), true);
+    // Queue worker messages carry queued: true. If this turn ran while the
+    // page was closed, the worker finished later queued tasks before the page
+    // came back to save this answer; put the answer before that first queued
+    // message so the transcript keeps the order the turns really ran in.
+    const firstQueued = messages.findIndex(
+      (message) => message?.queued === true,
+    );
+    if (firstQueued >= 0) {
+      messages.splice(firstQueued, 0, assistantMessage);
+      removeTypingIndicator();
+      setChatModelFallback(data.fallback_used || "");
+      renderMessages();
+      try {
+        const response = await fetch(
+          `/api/history/${encodeURIComponent(targetConversationId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              messages: messages.map(historyMessagePayload),
+              compaction: contextCompaction,
+              compaction_count: compactionCount,
+            }),
+          },
+        );
+        if (!response.ok) throw new Error(t("chat.saveWarning"));
+        const record = await response.json();
+        conversationGeneration = record.generation || conversationGeneration;
+        persistedMessageCount = messages.length;
+        await loadHistoryList();
+      } catch (error) {
+        queuePendingAppend(
+          targetConversationId,
+          [assistantMessage],
+          targetGeneration,
+        );
+        showNotice(t("chat.saveWarning"), true);
+      }
+    } else {
+      messages.push(assistantMessage);
+      removeTypingIndicator();
+      addMessage("assistant", data.answer, assistantMessage, messages.length - 1);
+      setChatModelFallback(data.fallback_used || "");
+      const saved = await saveConversation(sessionToken);
+      if (!saved) {
+        queuePendingAppend(
+          targetConversationId,
+          [assistantMessage],
+          targetGeneration,
+        );
+        showNotice(t("chat.saveWarning"), true);
+      }
     }
   } catch (e) {
     // The page is leaving again: keep the marker for the next reload instead of

@@ -108,6 +108,10 @@ def test_store_actions_persist_order_and_failed_state(
         queue_store.remove_task(cid, persisted["items"][1]["id"])["items"][0]["text"]
         == "edited"
     )
+    assert queue_store.set_approval_hold(cid, now=100.0, seconds=10) is True
+    assert queue_store.approval_hold_active(cid, now=105.0) is True
+    assert queue_store.approval_hold_active(cid, now=111.0) is False
+    assert queue_store.clear_approval_hold(cid) is True
     assert queue_store.clear_waiting(cid)["items"] == []
     assert queue_store.task_queue_state(cid)["items"] == []
 
@@ -185,6 +189,26 @@ def test_queue_endpoints_require_history_and_mutate_server_state(
         json={"items": [{"text": "local"}], "paused": False},
     )
     assert [item["text"] for item in response.get_json()["items"]] == ["local"]
+    # Reordering a resumed answer through PATCH keeps its durable metadata.
+    response = client.patch(
+        f"/api/history/{cid}",
+        json={
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": "resumed",
+                    "message_id": "m-resumed",
+                    "model": "test-model",
+                    "queued": True,
+                    "approval_deadline": 123,
+                }
+            ]
+        },
+    )
+    stored = response.get_json()["messages"][0]
+    assert stored["model"] == "test-model"
+    assert stored["queued"] is True
+    assert "approval_deadline" not in stored
     assert client.delete(f"/api/history/{cid}").status_code == 200
     assert queue_store.task_queue_state(cid)["items"] == []
 
@@ -243,6 +267,8 @@ def test_worker_runs_queued_tasks_to_history_without_a_page(
     ]
     assert record["messages"][3]["model"] == "test-model"
     assert record["messages"][3]["message_id"]
+    assert record["messages"][2]["queued"] is True
+    assert record["messages"][3]["queued"] is True
     assert [item[0]["messages"][-1]["content"] for item in seen] == [
         "first queued",
         "second queued",
@@ -344,6 +370,129 @@ def test_worker_stop_restores_failed_and_skip_moves_on(
     assert state["items"][0]["text"] == "next task"
     assert state["items"][0].get("failed") is None
     assert [item["content"] for item in read_record(path)["messages"]] == ["old"]
+
+
+def test_approval_hold_closes_gap_until_continuation_turn_starts(
+    tmp_path, monkeypatch, queue_file
+):
+    import threading
+
+    import core.tools
+    from flask import Response
+
+    from routes import index as index_routes
+
+    cid = "3" * 36
+    setup_history(
+        tmp_path,
+        monkeypatch,
+        cid,
+        messages=[
+            {
+                "role": "assistant",
+                "content": "waiting for approval",
+                "message_id": "approval-message",
+                "tool_request": {
+                    "name": "run_command",
+                    "arguments": {"command": "echo hi"},
+                },
+                "approval_id": "stored-approval",
+                "approval_expires_at": time.time() + 300,
+            }
+        ],
+    )
+    queue_store.enqueue_task(cid, {"text": "next queued task"})
+    client = make_client()
+    monkeypatch.setattr(index_routes, "load_settings", lambda: {"machine_access": True})
+    monkeypatch.setattr(index_routes, "_tool_needs_approval", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        index_routes,
+        "run_local_tool",
+        lambda name, arguments, approved=False: {"ok": True},
+    )
+    approval_id, _expires = core.tools.request_tool_approval(
+        "run_command", {"command": "echo hi"}
+    )
+    response = client.post(
+        "/api/tools/execute",
+        json={
+            "name": "run_command",
+            "arguments": {"command": "echo hi"},
+            "approval_id": approval_id,
+            "conversation_id": cid,
+        },
+    )
+    assert response.status_code == 200
+    assert response.get_json()["ok"] is True
+    assert queue_store.approval_hold_active(cid) is True
+
+    # The page clears the stored card before it posts the continuation turn.
+    # The hold must keep the worker from starting the next task in that gap.
+    response = client.post(
+        f"/api/history/{cid}/approvals/clear",
+        json={"message_id": "approval-message"},
+    )
+    assert response.status_code == 200
+    calls = []
+    monkeypatch.setattr(index_routes, "notify_task_queue_worker", lambda: None)
+    monkeypatch.setattr(
+        index_routes,
+        "_run_queued_turn",
+        lambda body, continuation, language: (
+            calls.append(body) or ({"answer": "later"}, 200)
+        ),
+    )
+    index_routes._start_next_queued_task(cid)
+    time.sleep(0.05)
+    assert queue_store.task_queue_state(cid)["running"] is None
+    assert calls == []
+
+    # The streaming continuation turn clears the hold only after its active
+    # turn is visible; the worker still waits for that turn to finish.
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_turn(body, emit=None, continuation=False):
+        started.set()
+        assert release.wait(3)
+        return {"answer": "continued"}, 200
+
+    monkeypatch.setattr(index_routes, "_run_agent_turn", fake_turn)
+    monkeypatch.setattr(
+        index_routes,
+        "_turn_event_response",
+        lambda turn_id, after=0: Response("ok"),
+    )
+    response = client.post(
+        "/api/chat",
+        json={
+            "stream": True,
+            "conversation_id": cid,
+            "turn_id": "queue-approval-continuation",
+            "messages": [{"role": "user", "content": "tool result"}],
+        },
+    )
+    assert response.status_code == 200
+    assert started.wait(2)
+    assert queue_store.approval_hold_active(cid) is False
+    index_routes._start_next_queued_task(cid)
+    time.sleep(0.05)
+    assert calls == []
+    release.set()
+    assert wait_until(lambda: not index_routes._conversation_has_active_turn(cid))
+    monkeypatch.setattr(
+        index_routes,
+        "notify_task_queue_worker",
+        lambda: index_routes._start_next_queued_task(cid),
+    )
+    index_routes._start_next_queued_task(cid)
+    assert wait_until(lambda: len(calls) == 1)
+    assert wait_until(
+        lambda: (
+            queue_store.task_queue_state(cid)
+            == {"items": [], "paused": False, "running": None}
+        )
+    )
 
 
 def test_worker_waits_for_an_active_turn_or_a_pending_approval(
