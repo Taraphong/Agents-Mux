@@ -74,6 +74,7 @@ from core.history import (
     append_history_messages,
     find_history_file,
     read_history_file,
+    remove_history_message,
     save_history,
     save_work_handoff,
 )
@@ -113,6 +114,28 @@ from core.schedule_store import (
     load_schedules,
     save_schedules,
     validate_cron,
+)
+from core.task_queue_store import (
+    TASK_QUEUE_LIMIT,
+    TaskQueueFull,
+    cancel_action_for_running,
+    clear_conversation as clear_task_queue_conversation,
+    clear_waiting as clear_task_queue_waiting,
+    complete_running as complete_task_queue_running,
+    edit_task as edit_task_queue_item,
+    enqueue_task as enqueue_task_queue_item,
+    fail_running as fail_task_queue_running,
+    list_queue_conversation_ids,
+    move_task as move_task_queue_item,
+    pop_next_task,
+    recover_stale_running,
+    remove_task as remove_task_queue_item,
+    request_cancel_running,
+    replace_waiting as replace_task_queue_waiting,
+    retry_task as retry_task_queue_item,
+    set_paused as set_task_queue_paused,
+    task_queue_state,
+    valid_conversation_id as valid_task_queue_conversation_id,
 )
 from core.settings import (
     SETTINGS_LOCK,
@@ -1184,6 +1207,154 @@ def history_get(conversation_id: str):
     return jsonify(payload)
 
 
+def _task_queue_conversation_exists(conversation_id: str) -> bool:
+    path = find_history_file(conversation_id)
+    return bool(path and path.exists())
+
+
+def _task_queue_error(key: str, status: int, **kwargs: Any):
+    return jsonify({"error": status_message(request_language(), key, **kwargs)}), status
+
+
+@index_bp.get("/api/history/<conversation_id>/queue")
+def history_queue_get(conversation_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    return no_store(jsonify(task_queue_state(conversation_id)))
+
+
+@index_bp.post("/api/history/<conversation_id>/queue/items")
+def history_queue_enqueue(conversation_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    body = request.get_json(silent=True) or {}
+    try:
+        state = enqueue_task_queue_item(
+            conversation_id,
+            {
+                "text": body.get("text"),
+                "attachment": body.get("attachment"),
+                "skills": body.get("skills"),
+            },
+        )
+    except TaskQueueFull:
+        return _task_queue_error("queue_full", 409, limit=TASK_QUEUE_LIMIT)
+    except ValueError:
+        return _task_queue_error("queue_invalid", 400)
+    notify_task_queue_worker()
+    return jsonify(state)
+
+
+@index_bp.put("/api/history/<conversation_id>/queue")
+def history_queue_replace(conversation_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    body = request.get_json(silent=True) or {}
+    try:
+        state = replace_task_queue_waiting(
+            conversation_id,
+            body.get("items"),
+            parse_bool(body.get("paused"), False),
+        )
+    except ValueError:
+        return _task_queue_error("queue_invalid", 400)
+    notify_task_queue_worker()
+    return jsonify(state)
+
+
+@index_bp.patch("/api/history/<conversation_id>/queue")
+def history_queue_pause(conversation_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    body = request.get_json(silent=True) or {}
+    if "paused" not in body:
+        return _task_queue_error("queue_invalid", 400)
+    state = set_task_queue_paused(
+        conversation_id, parse_bool(body.get("paused"), False)
+    )
+    notify_task_queue_worker()
+    return jsonify(state)
+
+
+@index_bp.delete("/api/history/<conversation_id>/queue")
+def history_queue_clear(conversation_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    state = clear_task_queue_waiting(conversation_id)
+    notify_task_queue_worker()
+    return jsonify(state)
+
+
+@index_bp.delete("/api/history/<conversation_id>/queue/items/<item_id>")
+def history_queue_item_remove(conversation_id: str, item_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    state = remove_task_queue_item(conversation_id, item_id)
+    if state is None:
+        return _task_queue_error("queue_item_not_found", 404)
+    notify_task_queue_worker()
+    return jsonify(state)
+
+
+@index_bp.post("/api/history/<conversation_id>/queue/items/<item_id>/edit")
+def history_queue_item_edit(conversation_id: str, item_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    body = request.get_json(silent=True) or {}
+    if not str(body.get("text") or "").strip():
+        return _task_queue_error("queue_text_empty", 400)
+    state = edit_task_queue_item(conversation_id, item_id, body.get("text"))
+    if state is None:
+        return _task_queue_error("queue_item_not_found", 404)
+    return jsonify(state)
+
+
+@index_bp.post("/api/history/<conversation_id>/queue/items/<item_id>/move")
+def history_queue_item_move(conversation_id: str, item_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    body = request.get_json(silent=True) or {}
+    offset = body.get("offset")
+    if isinstance(offset, bool) or offset not in {-1, 1}:
+        return _task_queue_error("queue_invalid", 400)
+    state = move_task_queue_item(conversation_id, item_id, int(offset))
+    if state is None:
+        return _task_queue_error("queue_item_not_found", 404)
+    return jsonify(state)
+
+
+@index_bp.post("/api/history/<conversation_id>/queue/items/<item_id>/retry")
+def history_queue_item_retry(conversation_id: str, item_id: str):
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    state = retry_task_queue_item(conversation_id, item_id)
+    if state is None:
+        return _task_queue_error("queue_item_not_found", 404)
+    notify_task_queue_worker()
+    return jsonify(state)
+
+
+@index_bp.post("/api/history/<conversation_id>/queue/running/<action>")
+def history_queue_running_action(conversation_id: str, action: str):
+    if action not in {"stop", "skip"}:
+        return _task_queue_error("queue_invalid", 400)
+    if not _task_queue_conversation_exists(conversation_id):
+        return _task_queue_error("queue_not_found", 404)
+    turn_id = request_cancel_running(conversation_id, action)
+    if not turn_id:
+        return _task_queue_error("queue_running_not_found", 404)
+    _cancel_agent_turn(turn_id)
+    log_event(
+        "queue.running_cancel",
+        "Asked a running queued task to stop",
+        conversation=conversation_id,
+        turn_id=turn_id,
+        action=action,
+    )
+    notify_task_queue_worker()
+    return jsonify(task_queue_state(conversation_id))
+
+
 @index_bp.post("/api/history/<conversation_id>/approvals/clear")
 def history_clear_approval(conversation_id: str):
     """Clear a used or rejected approval token from one stored message.
@@ -1431,6 +1602,7 @@ def history_delete(conversation_id: str):
             else []
         )
         path.unlink()
+    clear_task_queue_conversation(conversation_id)
     # The approval banner reads history records; dropping the file is not
     # enough while the scan cache and pending tokens still remember it.
     discard_tool_approvals(approval_ids)
@@ -3943,6 +4115,275 @@ def _stream_agent_response(
 
     threading.Thread(target=work, daemon=True).start()
     return _turn_event_response(turn_id)
+
+
+TASK_QUEUE_WAKE = threading.Condition()
+TASK_QUEUE_ACTIVE: set[str] = set()
+TASK_QUEUE_ACTIVE_LOCK = threading.Lock()
+_TASK_QUEUE_WORKER_STARTED = False
+_TASK_QUEUE_WORKER_LOCK = threading.Lock()
+_TASK_QUEUE_APP: Any = None
+
+
+def notify_task_queue_worker() -> None:
+    with TASK_QUEUE_WAKE:
+        TASK_QUEUE_WAKE.notify_all()
+
+
+def _conversation_has_active_turn(conversation_id: str) -> bool:
+    now = time.time()
+    with ACTIVE_AGENT_TURNS_LOCK:
+        _prune_agent_turns(now)
+        return any(
+            state.get("resumable")
+            and not state.get("done")
+            and state.get("conversation_id") == conversation_id
+            for state in ACTIVE_AGENT_TURNS.values()
+        )
+
+
+def _record_has_pending_approval(record: dict[str, Any], now: float) -> bool:
+    messages = record.get("messages")
+    if not isinstance(messages, list):
+        return False
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        request_item = message.get("tool_request")
+        expires = message.get("approval_expires_at")
+        if not isinstance(request_item, dict):
+            continue
+        if isinstance(expires, (int, float)) and float(expires) > now:
+            return True
+    return False
+
+
+def _queue_assistant_message(payload: dict[str, Any]) -> dict[str, Any]:
+    message: dict[str, Any] = {
+        "role": "assistant",
+        "content": str(payload.get("answer") or ""),
+        "message_id": uuid.uuid4().hex,
+    }
+    for key in (
+        "duration_ms",
+        "usage",
+        "reasoning",
+        "model",
+        "fallback_used",
+        "tool_request",
+        "tool_request_display",
+        "question_request",
+        "approval_id",
+        "approval_expires_at",
+    ):
+        if payload.get(key) is not None:
+            message[key] = payload[key]
+    if payload.get("work_offer"):
+        message["work_offer"] = True
+        message["work_offer_until"] = int(time.time() * 1000) + 30_000
+    return message
+
+
+def _rollback_queued_user_message(conversation_id: str, message_id: str) -> None:
+    try:
+        remove_history_message(conversation_id, message_id)
+    except Exception as exc:
+        log_event(
+            "queue.rollback_failed",
+            "Could not remove a failed queued prompt from history",
+            conversation=conversation_id,
+            error=redact_secrets(str(exc))[:200],
+        )
+
+
+def _run_queued_turn(
+    body: dict[str, Any], continuation: bool, language: str
+) -> tuple[dict[str, Any], int]:
+    app = _TASK_QUEUE_APP
+    if app is not None:
+        # The worker has no HTTP request of its own; a request context gives
+        # shared helpers the page language the task was queued in.
+        with app.test_request_context(headers={"X-Interface-Language": language}):
+            return _run_agent_turn(body, continuation=continuation)
+    return _run_agent_turn(body, continuation=continuation)
+
+
+def _run_queued_task(conversation_id: str, task: dict[str, Any]) -> None:
+    turn_id = str(task.get("turn_id") or "")
+    status = 500
+    payload: dict[str, Any] = {"error": "Queued task failed"}
+    user_message_id = uuid.uuid4().hex
+    registered = False
+    try:
+        path = find_history_file(conversation_id)
+        record = read_history_file(path) if path else None
+        if not record:
+            fail_task_queue_running(conversation_id, turn_id)
+            return
+        kind = "agent" if record.get("kind") == "agent" else "chat"
+        _register_agent_turn(
+            turn_id,
+            resumable=True,
+            conversation_id=conversation_id,
+            kind=kind,
+        )
+        registered = True
+        base_messages = [
+            dict(message)
+            for message in (record.get("messages") or [])
+            if isinstance(message, dict) and message.get("role") != "divider"
+        ]
+        user_message: dict[str, Any] = {
+            "role": "user",
+            "content": str(task.get("text") or ""),
+            "message_id": user_message_id,
+        }
+        if isinstance(task.get("attachment"), dict):
+            user_message["attachment"] = task["attachment"]
+        skills = task.get("skills")
+        if isinstance(skills, list) and skills:
+            user_message["skill"] = str(skills[-1])
+        append_history_messages(conversation_id, [user_message])
+        settings = load_settings()
+        language = normalize_language(settings.get("language"))
+        body: dict[str, Any] = {
+            "messages": base_messages + [user_message],
+            "agent_mode": kind == "agent",
+            "conversation_id": conversation_id,
+            "turn_id": turn_id,
+            "temporary": False,
+            "lang": language,
+        }
+        if isinstance(skills, list) and skills:
+            body["skills"] = skills
+        current = body
+        for attempt in range(MAX_STREAM_CONTINUATIONS):
+            payload, status = _run_queued_turn(current, attempt > 0, language)
+            if (
+                status == 202
+                and payload.get("continue_needed")
+                and isinstance(payload.get("new_messages"), list)
+            ):
+                current = {
+                    **current,
+                    "messages": [
+                        *(current.get("messages") or []),
+                        *payload["new_messages"],
+                    ],
+                }
+                continue
+            break
+        if status == 200:
+            assistant = _queue_assistant_message(payload)
+            append_history_messages(conversation_id, [assistant])
+            complete_task_queue_running(conversation_id, turn_id)
+            log_event(
+                "queue.task_done",
+                "Finished a queued chat task",
+                conversation=conversation_id,
+                turn_id=turn_id,
+            )
+        elif status == 409 and payload.get("cancelled"):
+            action = cancel_action_for_running(conversation_id, turn_id)
+            _rollback_queued_user_message(conversation_id, user_message_id)
+            if action == "skip":
+                complete_task_queue_running(conversation_id, turn_id)
+            else:
+                fail_task_queue_running(conversation_id, turn_id)
+        else:
+            _rollback_queued_user_message(conversation_id, user_message_id)
+            fail_task_queue_running(conversation_id, turn_id)
+            log_event(
+                "queue.task_failed",
+                "A queued chat task failed",
+                conversation=conversation_id,
+                turn_id=turn_id,
+                status=status,
+            )
+    except Exception as exc:
+        _rollback_queued_user_message(conversation_id, user_message_id)
+        fail_task_queue_running(conversation_id, turn_id)
+        log_event(
+            "queue.task_error",
+            "A queued chat task raised an error",
+            conversation=conversation_id,
+            turn_id=turn_id,
+            error=redact_secrets(str(exc))[:200],
+        )
+    finally:
+        if registered:
+            _publish_agent_final(turn_id, payload, status)
+        with TASK_QUEUE_ACTIVE_LOCK:
+            TASK_QUEUE_ACTIVE.discard(conversation_id)
+        notify_task_queue_worker()
+
+
+def _start_next_queued_task(conversation_id: str) -> None:
+    if not valid_task_queue_conversation_id(conversation_id):
+        return
+    with TASK_QUEUE_ACTIVE_LOCK:
+        if conversation_id in TASK_QUEUE_ACTIVE:
+            return
+    state = task_queue_state(conversation_id)
+    if (
+        state.get("running")
+        or state.get("paused")
+        or not state.get("items")
+        or state["items"][0].get("failed")
+    ):
+        return
+    if _conversation_has_active_turn(conversation_id):
+        return
+    path = find_history_file(conversation_id)
+    record = read_history_file(path) if path else None
+    if not record:
+        clear_task_queue_conversation(conversation_id)
+        return
+    if record.get("locked") or _record_has_pending_approval(record, time.time()):
+        return
+    turn_id = uuid.uuid4().hex
+    task = pop_next_task(conversation_id, turn_id, time.time())
+    if not task:
+        return
+    with TASK_QUEUE_ACTIVE_LOCK:
+        TASK_QUEUE_ACTIVE.add(conversation_id)
+    threading.Thread(
+        target=_run_queued_task,
+        args=(conversation_id, task),
+        daemon=True,
+        name="task-queue-turn",
+    ).start()
+
+
+def _task_queue_worker_loop() -> None:
+    while True:
+        try:
+            for conversation_id in list_queue_conversation_ids():
+                _start_next_queued_task(conversation_id)
+        except Exception as exc:
+            log_event(
+                "queue.worker_error",
+                "The task queue worker hit an error",
+                error=redact_secrets(str(exc))[:200],
+            )
+        with TASK_QUEUE_WAKE:
+            TASK_QUEUE_WAKE.wait(timeout=1.0)
+
+
+def start_task_queue_worker(app: Any = None) -> None:
+    global _TASK_QUEUE_WORKER_STARTED, _TASK_QUEUE_APP
+    with _TASK_QUEUE_WORKER_LOCK:
+        if app is not None:
+            _TASK_QUEUE_APP = app
+        if _TASK_QUEUE_WORKER_STARTED:
+            return
+        recover_stale_running()
+        _TASK_QUEUE_WORKER_STARTED = True
+        threading.Thread(
+            target=_task_queue_worker_loop,
+            daemon=True,
+            name="task-queue-worker",
+        ).start()
 
 
 def _safe_api_value(value: Any, key: str = "") -> Any:

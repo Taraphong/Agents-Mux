@@ -90,6 +90,7 @@ MACHINE_TOOL_NAMES = {
     "update_settings",
 }
 SCHEDULE_LOCK_FILE = Path(f"{SCHEDULE_FILE}.lock")
+TASK_QUEUE_FILE = Path(os.getenv("AI_WEB_TASK_QUEUE_FILE", ".app-task-queues.json"))
 SCHEDULE_CONTEXT_MESSAGES = 40
 PROTECTED_NAMES = {
     ".env",
@@ -99,6 +100,7 @@ PROTECTED_NAMES = {
     ".app-memory.db-wal",
     ".app-memory.db-shm",
     ".app-usage.jsonl",
+    ".app-task-queues.json",
     ".app-settings.key",
     "MEMORY.md",
     "DREAMS.md",

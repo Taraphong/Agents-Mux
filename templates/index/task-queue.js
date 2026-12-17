@@ -50,7 +50,7 @@ function cleanTask(task) {
 
 /**
  * @typedef {Object} QueuedTask
- * @property {number} id
+ * @property {number|string} id
  * @property {string} text
  * @property {object|null} attachment
  * @property {string[]|null} skills
@@ -110,7 +110,7 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
     },
     /**
      * Remove one waiting task by id; returns whether it was there.
-     * @param {number} id
+     * @param {number|string} id
      */
     remove(id) {
       const index = items.findIndex((item) => item.id === id);
@@ -120,7 +120,7 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
     },
     /**
      * Replace the text of one waiting task. Empty text is refused.
-     * @param {number} id
+     * @param {number|string} id
      * @param {unknown} text
      */
     edit(id, text) {
@@ -133,7 +133,7 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
     },
     /**
      * Move one waiting task up (-1) or down (1) by one place.
-     * @param {number} id
+     * @param {number|string} id
      * @param {number} offset
      */
     move(id, offset) {
@@ -146,7 +146,7 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
     /**
      * Move a failed task to the front and clear its failed mark so it runs
      * again. Only failed tasks can be retried this way.
-     * @param {number} id
+     * @param {number|string} id
      */
     retry(id) {
       const index = items.findIndex((item) => item.id === id);
@@ -160,18 +160,31 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
       items.length = 0;
     },
     /**
-     * Replace the waiting tasks with saved ones, oldest first. Each restored
-     * task gets a fresh id so a button from the saved list cannot remove a
-     * different task.
+     * Replace the waiting tasks with another list, oldest first. By default
+     * each restored task gets a fresh id so a button from an old list cannot
+     * remove a different task. Server-backed queues pass `keepIds` so their
+     * stable string ids stay valid for actions.
      * @param {unknown} tasks
+     * @param {{keepIds?: boolean}} [options]
      * @returns {number}
      */
-    replace(tasks) {
+    replace(tasks, { keepIds = false } = {}) {
       items.length = 0;
       for (const task of Array.isArray(tasks) ? tasks : []) {
         if (items.length >= limit) break;
-        const entry = makeItem(task);
-        if (entry) items.push(entry);
+        const clean = cleanTask(task);
+        if (!clean) continue;
+        const source = /** @type {Record<string, unknown>} */ (
+          task && typeof task === "object" ? task : {}
+        );
+        const sourceId = source.id;
+        const id =
+          keepIds &&
+          (typeof sourceId === "string" || typeof sourceId === "number") &&
+          String(sourceId)
+            ? sourceId
+            : nextId++;
+        items.push({ id, ...clean });
       }
       return items.length;
     },

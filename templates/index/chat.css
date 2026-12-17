@@ -1900,6 +1900,13 @@ body.light-theme .chat-form .context-meter:hover {
   font-size: 0.66rem;
   font-weight: 600;
 }
+.task-queue-item.running .task-queue-order {
+  background: rgba(52, 211, 153, 0.24);
+}
+.task-queue-failed.task-queue-running-badge {
+  background: rgba(52, 211, 153, 0.2);
+  color: #bbf7d0;
+}
 .task-queue-edit-input {
   flex: 1 1 120px;
   min-width: 0;
@@ -1940,6 +1947,10 @@ body.light-theme .task-queue-pause.paused {
 body.light-theme .task-queue-failed {
   background: #fee2e2;
   color: #991b1b;
+}
+body.light-theme .task-queue-failed.task-queue-running-badge {
+  background: #dcfce7;
+  color: #166534;
 }
 body.light-theme .task-queue-edit-input {
   border-color: #a5b4fc;

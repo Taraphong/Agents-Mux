@@ -223,7 +223,7 @@ test("a failed history rollback tells the user", async () => {
   assert.equal(settle.split('t("queue.rollbackFailed")').length - 1, 3);
 });
 
-test("the page saves each conversation's queue and resumes it on open", async () => {
+test("the page mirrors the server queue and stops only the running task", async () => {
   const source = await readFile(
     new URL("../../templates/index/index.js", import.meta.url),
     "utf8",
@@ -232,16 +232,29 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   const finallyBlock = settle.slice(settle.indexOf("} finally {"));
   assert.ok(finallyBlock.includes("resumeQueueAfterTurn(conversationId);"));
   assert.ok(finallyBlock.includes("restoreFailedQueuedTask(queuedTask);"));
-  assert.ok(source.includes("loadSavedTaskQueueState"));
+  // Saved conversations read and change the server queue, not browser storage.
+  assert.equal(source.includes("loadSavedTaskQueueState"), false);
+  assert.equal(source.includes("saveSavedTaskQueue"), false);
+  assert.ok(source.includes("function queueApiRequest("));
+  assert.ok(source.includes("taskQueue.replace(items, { keepIds: true });"));
+  assert.ok(source.includes("function applyTaskQueueState("));
+  assert.ok(source.includes("async function loadTaskQueueForConversation("));
+  assert.ok(source.includes("function stopRunningQueuedTask("));
   assert.ok(source.includes("function toggleTaskQueuePause()"));
   assert.ok(source.includes("function renderTaskQueue()"));
+  const stopListener = source.slice(
+    source.indexOf('$("stop").addEventListener("click"'),
+    source.indexOf('$("task-queue-pause")?.addEventListener'),
+  );
+  assert.ok(stopListener.includes("cancelActiveTurn();"));
+  assert.ok(stopListener.includes('stopRunningQueuedTask("stop")'));
+  assert.equal(stopListener.includes("clearTaskQueue"), false);
   const liveBody = functionBody(source, "async function refreshLiveState(");
   assert.ok(liveBody.includes("runNextQueuedTask();"));
-  assert.ok(source.includes("clearTaskQueue();"));
+  assert.ok(source.includes("async function clearTaskQueue()"));
   assert.ok(source.includes("discardTaskQueue();"));
-  assert.ok(source.includes("saveSavedTaskQueue(localStorage, id, [])"));
+  assert.ok(source.includes('stopRunningQueuedTask("skip")'));
   const openBody = functionBody(source, "async function openConversation(");
-  assert.ok(openBody.includes("runNextQueuedTask();"));
   // A late open must stop before loading its queue over a newer conversation,
   // using the token that invalidateChatSession() leaves for this open.
   const invalidated = openBody.indexOf("invalidateChatSession();");
@@ -256,13 +269,12 @@ test("the page saves each conversation's queue and resumes it on open", async ()
   assert.ok(staleCheck > listAwait);
   assert.ok(openBody.indexOf("loadTaskQueueForConversation(id);") > staleCheck);
   const drainBody = functionBody(source, "function runNextQueuedTask()");
+  assert.ok(drainBody.includes("if (conversationId) return;"));
   assert.ok(drainBody.includes("if (pageUnloading) return;"));
   assert.ok(drainBody.includes("if (taskQueuePaused) return;"));
   assert.ok(drainBody.includes("if (!head || head.failed) return;"));
   assert.equal(source.split("resumeQueueAfterTurn(conversationId);").length - 1, 2);
-  // A refused browser store keeps an inline warning that names both causes.
   assert.ok(source.includes("renderTaskQueueWarning();"));
-  assert.ok(source.includes('taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";'));
   const html = await readFile(new URL("../../templates/index/index.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="task-queue-warning"'));
   assert.ok(html.includes('id="task-queue-pause"'));
@@ -281,7 +293,25 @@ test("the page saves each conversation's queue and resumes it on open", async ()
     "queue.skip",
     "queue.failed",
     "queue.editEmpty",
+    "queue.running",
+    "queue.stopRunning",
+    "queue.skipRunning",
   ]) {
     assert.equal(i18n.split(`"${key}"`).length - 1, 2, key);
   }
+});
+
+test("mirrored server tasks keep their string ids", () => {
+  const queue = createTaskQueue();
+  queue.replace(
+    [
+      { id: "server-a", text: "one" },
+      { id: "server-b", text: "two", failed: true },
+    ],
+    { keepIds: true },
+  );
+  assert.equal(queue.head().id, "server-a");
+  assert.equal(queue.list()[1].failed, true);
+  assert.equal(queue.remove("server-b"), true);
+  assert.deepEqual(queue.list().map((item) => item.id), ["server-a"]);
 });

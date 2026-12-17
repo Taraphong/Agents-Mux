@@ -13,7 +13,7 @@ import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates } from "./live.js?v=1";
 import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
-import { TASK_QUEUE_LIMIT, createTaskQueue, loadSavedTaskQueueState, saveSavedTaskQueue } from "./task-queue.js?v=2";
+import { TASK_QUEUE_LIMIT, createTaskQueue } from "./task-queue.js?v=2";
 import {
   HISTORY_SEEN_KEY,
   markSeen,
@@ -208,7 +208,13 @@ let chatHandoffInFlight = false;
 // by an older request, and a turn can never leave the Stop button behind.
 let chatBusyOwner = 0;
 // Tasks typed while a turn runs wait here and run one at a time, in order.
+// Saved conversations mirror the server queue; only a temporary chat (no
+// conversation id) keeps its queue in this page.
 const taskQueue = createTaskQueue();
+// The task the server queue worker is running for the open conversation.
+let taskQueueRunning = null;
+// Guards against an older queue GET overwriting a newer state.
+let taskQueueLoadToken = 0;
 // Set when the browser refuses to store the queue so the inline warning can
 // tell the user that the queue will not survive a reload.
 let taskQueueSaveError = "";
@@ -2656,6 +2662,7 @@ $("chat-form").addEventListener("submit", async (event) => {
   // tool approval is unfinished work too.
   const busy =
     chatBusy ||
+    Boolean(taskQueueRunning) ||
     Boolean(runningTurnFor(liveWorkState.turns, conversationId)) ||
     awaitingToolApproval();
   if (busy) {
@@ -4792,35 +4799,23 @@ function addUserStopDivider() {
 // The turn the user asked to stop; a 409 for this turn draws the divider.
 let userStopTurnId = null;
 
-// Stop cancels the running turn and drops the tasks still waiting; Send adds
-// the typed task to the queue while a turn runs.
+// Stop cancels the running turn without dropping the tasks still waiting.
+// For a server-queued task it asks the worker to stop that task only.
 $("stop").addEventListener("click", (event) => {
-  if (!chatBusy) return;
-  event.preventDefault();
-  clearTaskQueue();
-  cancelActiveTurn();
+  if (chatBusy) {
+    event.preventDefault();
+    cancelActiveTurn();
+    return;
+  }
+  if (taskQueueRunning && conversationId) {
+    event.preventDefault();
+    void stopRunningQueuedTask("stop");
+  }
 });
 $("task-queue-pause")?.addEventListener("click", toggleTaskQueuePause);
 
-// Save the waiting tasks of the open conversation in this browser so a reload
-// or coming back to the conversation can run them again. A failed store shows
-// a warning, because the queue then lasts only for this page.
-function persistTaskQueue() {
-  if (!conversationId) return;
-  const saved = saveSavedTaskQueue(
-    localStorage,
-    conversationId,
-    taskQueue.list(),
-    Date.now(),
-    taskQueuePaused,
-  );
-  // "clear" means the browser kept an old saved queue that should be gone.
-  taskQueueSaveError = saved ? "" : taskQueue.size ? "save" : "clear";
-  renderTaskQueueWarning();
-}
-
-// Show why the queue is not kept across a reload when the browser refuses
-// storage. The warning stays while the queue lives only in this page.
+// Show why the queue is not kept when the browser refuses storage. Saved
+// conversations use the server queue; this warning covers a temporary chat.
 function renderTaskQueueWarning() {
   const warning = $("task-queue-warning");
   if (!warning) return;
@@ -4834,38 +4829,133 @@ function renderTaskQueueWarning() {
   warning.hidden = !key;
 }
 
-// Drop the in-memory queue without touching what this browser saved for the
-// conversation; used when the page leaves a conversation.
+// Mirror one server queue payload on screen. Keep the server string ids so
+// edit, move, retry and remove buttons target the same task.
+function applyTaskQueueState(state) {
+  taskQueueLoadToken++;
+  const items = Array.isArray(state?.items) ? state.items : [];
+  const running =
+    state?.running && typeof state.running === "object" ? state.running : null;
+  taskQueueRunning = running;
+  taskQueueSaveError = "";
+  taskQueuePaused = Boolean(state?.paused && (items.length || running));
+  editingTaskId = null;
+  taskQueue.replace(items, { keepIds: true });
+  renderTaskQueue();
+  updateSendState();
+}
+
+// Call one queue endpoint of a saved conversation. A failed mutation shows
+// the server message (already bilingual) and returns null so the UI keeps its
+// previous state until the next live refresh.
+async function queueApiRequest(id, path = "", { method = "GET", body = null } = {}) {
+  let response;
+  try {
+    response = await fetch(
+      `/api/history/${encodeURIComponent(id)}/queue${path}`,
+      {
+        method,
+        headers: body === null ? undefined : { "Content-Type": "application/json" },
+        body: body === null ? undefined : JSON.stringify(body),
+      },
+    );
+  } catch (error) {
+    if (method !== "GET") showNotice(t("queue.saveFailed"), true);
+    return null;
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch (error) {
+    data = null;
+  }
+  if (!response.ok) {
+    if (method !== "GET") {
+      showNotice(data?.error || t("queue.saveFailed"), true);
+    }
+    return null;
+  }
+  return data;
+}
+
+// Fetch the queue of the open saved conversation. A reply for a conversation
+// that is no longer open is ignored so switching tabs cannot cross queues.
+async function loadTaskQueueForConversation(id) {
+  const token = ++taskQueueLoadToken;
+  if (!id) {
+    taskQueueSaveError = "";
+    taskQueuePaused = false;
+    taskQueueRunning = null;
+    editingTaskId = null;
+    taskQueue.replace([]);
+    renderTaskQueue();
+    updateSendState();
+    return;
+  }
+  const state = await queueApiRequest(id);
+  if (conversationId !== id || token !== taskQueueLoadToken) return;
+  if (state && typeof state === "object") {
+    applyTaskQueueState(state);
+  } else {
+    taskQueueRunning = null;
+    taskQueue.replace([], { keepIds: true });
+    renderTaskQueue();
+    updateSendState();
+  }
+}
+
+// Save the waiting tasks of the open conversation on the server so a reload,
+// another device or the background worker can run them. Used only when a new
+// conversation is saved for the first time while its page queue has tasks.
+let taskQueueSyncToken = 0;
+function persistTaskQueue() {
+  if (!conversationId) return;
+  const id = conversationId;
+  const token = ++taskQueueSyncToken;
+  const items = taskQueue.list();
+  void queueApiRequest(id, "", {
+    method: "PUT",
+    body: { items, paused: taskQueuePaused },
+  }).then((state) => {
+    if (!state || token !== taskQueueSyncToken || conversationId !== id) return;
+    applyTaskQueueState(state);
+  });
+}
+
+// Drop the in-memory queue when the page leaves a conversation; the saved
+// queue stays on the server.
 function discardTaskQueue() {
-  if (!taskQueue.size && !taskQueueSaveError && !taskQueuePaused) return;
+  taskQueueLoadToken++;
+  if (!taskQueue.size && !taskQueueRunning && !taskQueuePaused) return;
   taskQueue.clear();
   taskQueueSaveError = "";
   taskQueuePaused = false;
+  taskQueueRunning = null;
   editingTaskId = null;
   renderTaskQueue();
+  updateSendState();
 }
 
-// Stop clears the queue on screen and in browser storage.
-function clearTaskQueue() {
-  if (!taskQueue.size) return;
-  taskQueue.clear();
-  taskQueuePaused = false;
-  editingTaskId = null;
-  persistTaskQueue();
-  renderTaskQueue();
+// Drop the waiting tasks of the open conversation. A running task is not
+// cleared here; use Stop or Skip for it.
+async function clearTaskQueue() {
+  if (!conversationId) {
+    if (!taskQueue.size) return;
+    taskQueue.clear();
+    taskQueuePaused = false;
+    editingTaskId = null;
+    renderTaskQueue();
+    return;
+  }
+  const state = await queueApiRequest(conversationId, "", { method: "DELETE" });
+  if (state) applyTaskQueueState(state);
 }
 
-// Bring back the tasks saved for a conversation. They wait until the page is
-// idle; the caller runs the next one once any running turn is attached.
-function loadTaskQueueForConversation(id) {
-  const saved = id
-    ? loadSavedTaskQueueState(localStorage, id)
-    : { items: [], paused: false };
-  taskQueueSaveError = "";
-  taskQueuePaused = Boolean(saved.paused && saved.items.length);
-  editingTaskId = null;
-  taskQueue.replace(saved.items);
-  renderTaskQueue();
+async function stopRunningQueuedTask(action) {
+  if (!conversationId || !taskQueueRunning) return;
+  const id = conversationId;
+  const state = await queueApiRequest(id, `/running/${action}`, { method: "POST" });
+  if (state && conversationId === id) applyTaskQueueState(state);
 }
 
 function queueActionButton(text, label, onAction, className = "task-queue-action", disabled = false) {
@@ -4895,75 +4985,105 @@ function cancelTaskQueueEdit() {
   renderTaskQueue();
 }
 
-function saveTaskQueueEdit(id, input) {
-  if (!taskQueue.edit(id, input.value)) {
+async function saveTaskQueueEdit(id, input) {
+  const text = input.value.trim();
+  if (!text) {
+    showNotice(t("queue.editEmpty"), true);
+    input.focus();
+    return;
+  }
+  if (conversationId) {
+    const target = conversationId;
+    const state = await queueApiRequest(target, `/items/${encodeURIComponent(id)}/edit`, {
+      method: "POST",
+      body: { text },
+    });
+    if (state && conversationId === target) applyTaskQueueState(state);
+    return;
+  }
+  if (!taskQueue.edit(id, text)) {
     showNotice(t("queue.editEmpty"), true);
     input.focus();
     return;
   }
   editingTaskId = null;
-  persistTaskQueue();
   renderTaskQueue();
 }
 
 function removeQueuedTask(id) {
+  if (conversationId) {
+    const target = conversationId;
+    void queueApiRequest(target, `/items/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }).then((state) => {
+      if (state && conversationId === target) applyTaskQueueState(state);
+    });
+    return;
+  }
   if (!taskQueue.remove(id)) return;
   if (editingTaskId === id) editingTaskId = null;
   if (!taskQueue.size) taskQueuePaused = false;
-  persistTaskQueue();
   renderTaskQueue();
   runNextQueuedTask();
 }
 
 function moveQueuedTask(id, offset) {
+  if (conversationId) {
+    const target = conversationId;
+    void queueApiRequest(target, `/items/${encodeURIComponent(id)}/move`, {
+      method: "POST",
+      body: { offset },
+    }).then((state) => {
+      if (state && conversationId === target) applyTaskQueueState(state);
+    });
+    return;
+  }
   if (!taskQueue.move(id, offset)) return;
-  persistTaskQueue();
   renderTaskQueue();
 }
 
 function retryQueuedTask(id) {
+  if (conversationId) {
+    const target = conversationId;
+    void queueApiRequest(target, `/items/${encodeURIComponent(id)}/retry`, {
+      method: "POST",
+    }).then((state) => {
+      if (state && conversationId === target) applyTaskQueueState(state);
+    });
+    return;
+  }
   if (!taskQueue.retry(id)) return;
   editingTaskId = null;
-  persistTaskQueue();
   renderTaskQueue();
   runNextQueuedTask();
 }
 
 function toggleTaskQueuePause() {
+  if (conversationId) {
+    const target = conversationId;
+    void queueApiRequest(target, "", {
+      method: "PATCH",
+      body: { paused: !taskQueuePaused },
+    }).then((state) => {
+      if (state && conversationId === target) applyTaskQueueState(state);
+    });
+    return;
+  }
   taskQueuePaused = !taskQueuePaused;
-  persistTaskQueue();
   renderTaskQueue();
   if (!taskQueuePaused) runNextQueuedTask();
 }
 
 // Put a queued task that could not finish back at the front and mark it failed,
-// so it waits for Retry or Skip instead of being lost.
+// so it waits for Retry or Skip instead of being lost. This is only used by a
+// temporary chat; saved conversations let the server worker mark failures.
 function restoreFailedQueuedTask(task) {
   if (!task || task.failedRestored) return;
   task.failedRestored = true;
   if (!taskQueue.restoreFailed(task)) {
     showNotice(t("queue.full", { limit: TASK_QUEUE_LIMIT }), true);
   }
-  persistTaskQueue();
   renderTaskQueue();
-}
-
-// Save a failed task back into the stored queue of a conversation that is no
-// longer open. The live queue belongs to the new conversation, so the stored
-// copy must hold this task until that conversation is opened again.
-function restoreFailedQueuedTaskToStorage(id, task) {
-  if (!id || !task) return false;
-  const saved = loadSavedTaskQueueState(localStorage, id);
-  const items = [
-    {
-      text: task.text,
-      attachment: task.attachment || null,
-      skills: task.skills || null,
-      failed: true,
-    },
-    ...saved.items,
-  ].slice(0, TASK_QUEUE_LIMIT);
-  return saveSavedTaskQueue(localStorage, id, items, Date.now(), saved.paused);
 }
 
 // Undo the saved copy of a failed queued attempt. Returns false when the
@@ -4998,10 +5118,9 @@ function removeQueuedAttemptMessageFromOpenChat(messageId, targetId) {
 
 function restoreQueuedFailureAfterSwitch(targetId, task, messageId) {
   if (!targetId || !task) return;
-  restoreFailedQueuedTaskToStorage(targetId, task);
   if (conversationId === targetId) {
     // The same conversation was reopened while its queued task failed.
-    loadTaskQueueForConversation(targetId);
+    void loadTaskQueueForConversation(targetId);
     removeQueuedAttemptMessageFromOpenChat(messageId, targetId);
   }
 }
@@ -5015,7 +5134,8 @@ function renderTaskQueue() {
   const count = $("task-queue-count");
   if (!panel || !list) return;
   const items = taskQueue.list();
-  panel.hidden = items.length === 0;
+  const running = taskQueueRunning;
+  panel.hidden = items.length === 0 && !running;
   if (count) count.textContent = items.length ? String(items.length) : "";
   const pauseButton = $("task-queue-pause");
   if (pauseButton) {
@@ -5027,6 +5147,32 @@ function renderTaskQueue() {
     editingTaskId = null;
   }
   list.replaceChildren();
+  if (running) {
+    const row = document.createElement("li");
+    row.className = "task-queue-item running";
+    const order = document.createElement("span");
+    order.className = "task-queue-order";
+    order.textContent = "▶";
+    const badge = document.createElement("span");
+    badge.className = "task-queue-failed task-queue-running-badge";
+    badge.textContent = t("queue.running");
+    const text = document.createElement("span");
+    text.className = "task-queue-text";
+    const runningText = String(running.text || t("chat.defaultAttachmentPrompt"));
+    const preview = running.attachment?.name
+      ? `${runningText} · ${running.attachment.name}`
+      : runningText;
+    text.textContent = preview;
+    text.title = preview;
+    const actions = document.createElement("span");
+    actions.className = "task-queue-actions";
+    actions.append(
+      queueActionButton(t("queue.stopRunning"), t("queue.stopRunning"), () => void stopRunningQueuedTask("stop"), "task-queue-action task-queue-text-action"),
+      queueActionButton(t("queue.skipRunning"), t("queue.skipRunning"), () => void stopRunningQueuedTask("skip"), "task-queue-action task-queue-text-action"),
+    );
+    row.append(order, badge, text, actions);
+    list.appendChild(row);
+  }
   items.forEach((item, index) => {
     const row = document.createElement("li");
     row.className = item.failed
@@ -5096,22 +5242,51 @@ function renderTaskQueue() {
 // Move the typed message into the queue and clear the composer for the next
 // one. The attachment and skill chip travel with the task that claimed them.
 function queueChatMessage(content) {
-  const queued = taskQueue.enqueue({
+  const task = {
     text: content || t("chat.defaultAttachmentPrompt"),
     attachment: pendingAttachment,
     skills: pendingSkill ? [pendingSkill] : null,
-  });
-  if (!queued) {
+  };
+  if (!conversationId) {
+    const queued = taskQueue.enqueue(task);
+    if (!queued) {
+      showNotice(t("queue.full", { limit: TASK_QUEUE_LIMIT }), true);
+      return false;
+    }
+    $("input").value = "";
+    clearAttachment();
+    clearPendingSkill();
+    resizeInput();
+    updateSendState();
+    renderTaskQueue();
+    return true;
+  }
+  if (taskQueue.size >= TASK_QUEUE_LIMIT) {
     showNotice(t("queue.full", { limit: TASK_QUEUE_LIMIT }), true);
     return false;
   }
+  // Saved conversations send the task to the server queue, where the worker
+  // runs it even after this page closes. Clear the composer now; on a failed
+  // save put the text back when the user has not typed something else.
+  const target = conversationId;
   $("input").value = "";
   clearAttachment();
   clearPendingSkill();
   resizeInput();
   updateSendState();
-  renderTaskQueue();
-  persistTaskQueue();
+  void queueApiRequest(target, "/items", { method: "POST", body: task }).then(
+    (state) => {
+      if (state && conversationId === target) {
+        applyTaskQueueState(state);
+        return;
+      }
+      if (conversationId === target && !$("input").value.trim()) {
+        $("input").value = task.text;
+        resizeInput();
+        updateSendState();
+      }
+    },
+  );
   return true;
 }
 
@@ -5127,6 +5302,7 @@ function resumeQueueAfterTurn(id) {
       liveWorkState = { ...liveWorkState, turns };
       renderLiveIndicators();
     }
+    if (id === conversationId) void loadTaskQueueForConversation(id);
   }
   runNextQueuedTask();
 }
@@ -5148,6 +5324,9 @@ function awaitingToolApproval() {
 // calls this when its turn settles, and the live work list calls it when
 // another device's turn ends.
 function runNextQueuedTask() {
+  // Saved conversations run their queue in the server worker, not here. Only
+  // a temporary chat (no conversation id) still runs its queue in this page.
+  if (conversationId) return;
   // A reload aborts the running request; the page that is leaving must not
   // start the next task, or that task is lost before the new page loads it.
   if (pageUnloading) return;
@@ -5906,6 +6085,50 @@ function addLiveTokens(event) {
   liveTurnTokens += total;
   renderLiveTokens();
 }
+// Pull a saved conversation's messages again when the server worker finishes a
+// queued task in the background. Skip when this page is busy or has local
+// messages that are not saved yet.
+async function refreshOpenConversationMessages(id) {
+  let response;
+  try {
+    response = await fetch(`/api/history/${encodeURIComponent(id)}`);
+    if (!response.ok) return;
+  } catch (error) {
+    return;
+  }
+  let record;
+  try {
+    record = await response.json();
+  } catch (error) {
+    return;
+  }
+  if (conversationId !== id || chatBusy || temporaryChat) return;
+  if (messages.length !== persistedMessageCount) return;
+  const recordMessages = Array.isArray(record.messages) ? record.messages : [];
+  messages.splice(0, messages.length, ...recordMessages);
+  contextCompaction =
+    record.compaction && typeof record.compaction === "object"
+      ? record.compaction
+      : null;
+  compactionCount = Number(record.compaction_count) || 0;
+  recordMessages.forEach((message) =>
+    stampApprovalDeadline(message, record.server_time),
+  );
+  persistedMessageCount = recordMessages.length;
+  seedPromptHistory(recordMessages);
+  renderMessages();
+  refreshContextReport();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !conversationId) return;
+  const id = conversationId;
+  void loadTaskQueueForConversation(id);
+  if (!chatBusy && messages.length === persistedMessageCount) {
+    void refreshOpenConversationMessages(id);
+  }
+});
+
 function applyLiveChange(change) {
   const topics = Array.isArray(change.topics) ? change.topics : [];
   // An empty topic list means the page cannot name what changed, so the open
@@ -5920,6 +6143,17 @@ function applyLiveChange(change) {
     return;
   }
   if (everything || topics.includes("history")) loadHistoryList();
+  if ((everything || topics.includes("queue")) && conversationId) {
+    void loadTaskQueueForConversation(conversationId);
+  }
+  if (
+    (everything || topics.includes("history")) &&
+    conversationId &&
+    !chatBusy &&
+    messages.length === persistedMessageCount
+  ) {
+    void refreshOpenConversationMessages(conversationId);
+  }
   if (everything || topics.includes("presence")) loadAuthSessions();
   if (
     (everything || topics.includes("logs")) &&
@@ -7491,8 +7725,9 @@ function updateSendState() {
   // While a turn runs or a tool approval waits, Stop cancels the turn and
   // Send adds the typed task to the queue; an empty composer has nothing to
   // queue, so Send is off.
-  const queueing = chatBusy || awaitingToolApproval();
-  if (stop) stop.hidden = !chatBusy;
+  const queueing =
+    chatBusy || awaitingToolApproval() || Boolean(taskQueueRunning);
+  if (stop) stop.hidden = !chatBusy && !(taskQueueRunning && conversationId);
   send.classList.remove("stop-round");
   send.disabled = queueing
     ? !hasContent
@@ -9804,9 +10039,10 @@ async function deleteHistory(id) {
   if (!response.ok)
     throw new Error(data.error || t("history.deleteFailed"));
   pendingHistoryAppends.delete(id);
-  // A deleted conversation cannot come back, so neither can its saved queue.
-  saveSavedTaskQueue(localStorage, id, []);
+  // The server delete clears the conversation queue too.
   if (id === conversationId) {
+    taskQueueSyncToken++;
+    discardTaskQueue();
     invalidateChatSession();
     forgetOpenConversation();
     conversationId = null;

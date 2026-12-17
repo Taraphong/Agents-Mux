@@ -50,7 +50,7 @@ from core.tls import (  # noqa: E402
 )
 from core.tools import workspace_directory  # noqa: E402
 from core.update_job import start_update_watcher  # noqa: E402
-from routes.index import index_bp  # noqa: E402
+from routes.index import index_bp, start_task_queue_worker  # noqa: E402
 from routes.pair import pair_bp  # noqa: E402
 from services.discord_bot import start_discord_bot  # noqa: E402
 from services.scheduler import start_scheduler  # noqa: E402
@@ -264,6 +264,7 @@ def start_background_tasks(default: bool = False) -> None:
     if not enabled:
         return
     start_scheduler()
+    start_task_queue_worker(app)
     memory.start_scheduler()
     # The idle update check follows the same switch: it is a background task.
     start_update_watcher()
