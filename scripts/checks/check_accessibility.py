@@ -87,9 +87,19 @@ def declarations(css: str, selector: str) -> dict[str, str]:
     return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", blocks[-1]))
 
 
+def page_markup(page: str) -> str:
+    """Read the page shell together with its Jinja partials."""
+    page_root = ROOT / "templates" / page
+    markup = [ (page_root / f"{page}.html").read_text(encoding="utf-8") ]
+    partials = page_root / "partials"
+    if partials.is_dir():
+        markup.extend(path.read_text(encoding="utf-8") for path in sorted(partials.glob("*.html")))
+    return "\n".join(markup)
+
+
 def main() -> int:
     failures: list[str] = []
-    index_html = (ROOT / "templates/index/index.html").read_text(encoding="utf-8")
+    index_html = page_markup("index")
     pair_html = (ROOT / "templates/pair/pair.html").read_text(encoding="utf-8")
     css = (ROOT / "templates/index/index.css").read_text(encoding="utf-8")
     audits: list[tuple[str, MarkupAudit]] = []

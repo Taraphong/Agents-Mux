@@ -6,6 +6,21 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const failures = [];
 
+function pageMarkup(page) {
+  const pageRoot = path.join(root, "templates", page);
+  const files = [path.join(pageRoot, `${page}.html`)];
+  const partialRoot = path.join(pageRoot, "partials");
+  if (fs.existsSync(partialRoot)) {
+    files.push(
+      ...fs.readdirSync(partialRoot)
+        .filter((file) => file.endsWith(".html"))
+        .sort()
+        .map((file) => path.join(partialRoot, file)),
+    );
+  }
+  return files.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+}
+
 function dictionaryFrom(source, name) {
   const marker = `const ${name} = {`;
   const start = source.indexOf(marker);
@@ -27,7 +42,7 @@ function checkPage(page, dictionaryFile, dictionaryName, scriptFiles) {
   for (const key of th) if (!en.has(key)) failures.push(`${page}: English is missing ${key}`);
   for (const key of en) if (!th.has(key)) failures.push(`${page}: Thai is missing ${key}`);
 
-  const html = fs.readFileSync(path.join(root, `templates/${page}/${page}.html`), "utf8");
+  const html = pageMarkup(page);
   const used = new Set();
   for (const match of html.matchAll(/data-i18n(?:-placeholder|-title|-aria-label)?="([^"]+)"/g)) {
     used.add(match[1]);

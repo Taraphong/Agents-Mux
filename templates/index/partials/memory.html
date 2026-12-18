@@ -1,0 +1,50 @@
+<section id="memory-view" class="view">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 data-i18n="memory.title">ความจำระยะยาว</h2>
+                  <p class="hint" data-i18n="memory.hint">
+                    ระบบจะย่อยบันทึกประจำวันและประวัติแชทเป็นความจำระยะยาวตอนเครื่องว่าง
+                    แล้วเขียนเฉพาะเรื่องที่ผ่านเกณฑ์ลง MEMORY.md
+                  </p>
+                </div>
+                <div class="memory-actions">
+                  <button type="button" id="memory-run" data-i18n="memory.runNow">
+                    รันเลย
+                  </button>
+                  <button
+                    type="button"
+                    id="memory-dry-run"
+                    class="secondary"
+                    data-i18n="memory.dryRun"
+                  >
+                    ทดลอง (ไม่เขียน)
+                  </button>
+                  <button
+                    type="button"
+                    id="memory-reindex"
+                    class="secondary"
+                    data-i18n="memory.reindex"
+                  >
+                    สร้างดัชนีใหม่
+                  </button>
+                </div>
+              </div>
+              <div class="memory-grid" id="memory-status"></div>
+              <p class="hint" id="memory-last-run"></p>
+            </div>
+            <div class="card">
+              <h2 data-i18n="memory.promotedTitle">สิ่งที่จำได้</h2>
+              <p class="hint" data-i18n="memory.promotedHint">
+                แต่ละรายการมาจาก MEMORY.md และลบออกจากทั้งสองชั้นข้อมูลได้
+              </p>
+              <div id="memory-entries" class="memory-entries"></div>
+            </div>
+            <div class="card">
+              <h2 data-i18n="memory.dreamsTitle">DREAMS.md</h2>
+              <p class="hint" data-i18n="memory.dreamsHint">
+                สรุปกลางคืนว่าอะไรถูกเลือก อะไรถูกข้าม
+              </p>
+              <pre id="memory-dreams" class="memory-dreams"></pre>
+            </div>
+          </section>

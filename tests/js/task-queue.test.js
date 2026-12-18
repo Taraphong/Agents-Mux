@@ -276,7 +276,7 @@ test("the page mirrors the server queue and stops only the running task", async 
   assert.ok(drainBody.includes("if (!head || head.failed) return;"));
   assert.equal(source.split("resumeQueueAfterTurn(conversationId);").length - 1, 2);
   assert.ok(source.includes("renderTaskQueueWarning();"));
-  const html = await readFile(new URL("../../templates/index/index.html", import.meta.url), "utf8");
+  const html = await readFile(new URL("../../templates/index/partials/chat.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="task-queue-warning"'));
   assert.ok(html.includes('id="task-queue-pause"'));
       const i18n = await readFile(new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url), "utf8");
