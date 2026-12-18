@@ -12,6 +12,8 @@
     "skipLibCheck": true
   },
   "files": [
+    "templates/index/modules/i18n.js",
+    "templates/index/modules/i18n-dictionary.js",
     "templates/index/modules/chat.js",
     "templates/index/modules/connector-card.js",
     "templates/index/modules/history.js",

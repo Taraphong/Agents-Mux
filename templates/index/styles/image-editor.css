@@ -1,0 +1,270 @@
+/* Image editor: the picture is the point, so the dialog is wider than a form
+   and the canvas scales down to fit a phone screen. Every control here is an
+   icon with no surface of its own: hover changes the icon colour only, and the
+   chosen tool keeps the accent colour with a heavier stroke. */
+.image-edit-modal {
+  width: min(780px, 100%);
+  --ie-ink: #a1a1aa;
+  --ie-ink-hover: #ffffff;
+  --ie-ink-on: #a5b4fc;
+  --ie-apply: #34d399;
+  --ie-apply-hover: #6ee7b7;
+}
+body.light-theme .image-edit-modal {
+  --ie-ink: #525a68;
+  --ie-ink-hover: #0b1020;
+  --ie-ink-on: #4338ca;
+  --ie-apply: #15803d;
+  --ie-apply-hover: #14532d;
+}
+/* The dialog carries no panel: it covers the page with the plain theme colour,
+   so the picture and its controls stand alone. The id outranks .modal. */
+#image-edit-modal {
+  background: #0b0b0b;
+}
+body.light-theme #image-edit-modal {
+  background: #f7f7f7;
+}
+#image-edit-modal .image-edit-modal {
+  padding: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.image-edit-modal h3 {
+  margin: 0;
+}
+.image-edit-size {
+  color: var(--muted, #94a3b8);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.image-edit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  margin: 12px 0 6px;
+}
+.image-edit-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 5px;
+  background: var(--line-soft, rgba(148, 163, 184, 0.3));
+}
+.image-edit-colors,
+.image-edit-widths {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.image-edit-modal .image-edit-icon,
+.image-edit-modal .image-edit-swatch {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ie-ink);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color 0.15s ease;
+}
+.image-edit-modal .image-edit-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.image-edit-modal .image-edit-icon:hover:not(:disabled),
+.image-edit-modal .image-edit-swatch:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ie-ink-hover);
+  box-shadow: none;
+  transform: none;
+}
+.image-edit-modal .image-edit-icon:active:not(:disabled),
+.image-edit-modal .image-edit-swatch:active:not(:disabled) {
+  transform: none;
+}
+.image-edit-modal .image-edit-icon:focus-visible,
+.image-edit-modal .image-edit-swatch:focus-visible {
+  outline: 2px solid var(--ie-ink-on);
+  outline-offset: 1px;
+}
+.image-edit-modal .image-edit-icon:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.image-edit-modal .image-edit-icon[aria-pressed="true"] {
+  color: var(--ie-ink-on);
+}
+.image-edit-modal .image-edit-icon[aria-pressed="true"] svg {
+  stroke-width: 2.4;
+}
+/* The colour dot uses a border and an outline, not a shadow: the theme strips
+   every box-shadow, and a white dot still needs an edge on the light dialog. */
+.image-edit-swatch::before {
+  content: "";
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 999px;
+  background: var(--swatch, #f43f5e);
+}
+.image-edit-swatch[aria-pressed="true"] {
+  color: var(--ie-ink-on);
+}
+.image-edit-swatch[aria-pressed="true"]::before {
+  border-color: transparent;
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+body.light-theme .image-edit-swatch::before {
+  border-color: rgba(15, 23, 42, 0.35);
+}
+body.light-theme .image-edit-swatch[aria-pressed="true"]::before {
+  border-color: transparent;
+}
+.image-edit-text-row {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.image-edit-text-row[hidden] {
+  display: none;
+}
+.image-edit-text-row input {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--ie-ink);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+}
+body.light-theme .image-edit-text-row input {
+  color: var(--ie-ink-hover);
+}
+.image-edit-modal .hint {
+  margin: 0 0 10px;
+}
+/* The picture sits in a scroll box, so a zoomed view can be panned. */
+.image-edit-viewport {
+  max-height: min(60vh, 540px);
+  overflow: auto;
+}
+#image-edit-canvas {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  max-height: min(60vh, 540px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: none;
+}
+/* A white picture needs a dark edge on the light screen. */
+body.light-theme #image-edit-canvas {
+  border-color: rgba(15, 23, 42, 0.18);
+}
+/* A narrow screen: the toolbar wraps, so the group dividers would hang at the
+   end of a row. Drop them and give the picture the space they used. */
+@media (max-width: 520px) {
+  #image-edit-modal {
+    padding: 8px;
+  }
+  #image-edit-modal .image-edit-modal {
+    padding: 6px;
+  }
+  .image-edit-sep {
+    display: none;
+  }
+  .image-edit-modal .image-edit-icon,
+  .image-edit-modal .image-edit-swatch {
+    width: 32px;
+    height: 32px;
+  }
+  .image-edit-viewport,
+  #image-edit-canvas {
+    max-height: min(52vh, 420px);
+  }
+}
+.image-edit-zoom {
+  min-width: 30px;
+  color: var(--ie-ink);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.image-edit-caption-row {
+  display: flex;
+  margin: 8px 0 0;
+}
+.image-edit-caption-row input {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--ie-ink);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+}
+/* Announces tool switches and edits to a screen reader, but draws nothing. */
+.image-edit-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.image-edit-actions {
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+#image-edit-apply {
+  color: var(--ie-apply);
+}
+.image-edit-modal #image-edit-apply:hover:not(:disabled) {
+  color: var(--ie-apply-hover);
+  background: transparent;
+}
+nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  color: #9ca3af;
+  background: transparent;
+  padding: 12px;
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+  margin: 3px 0;
+}
+nav button[hidden] {
+  display: none;
+}
+nav button.active,
+nav button:hover {
+  color: white;
+  background: #202b49;
+}

@@ -56,7 +56,7 @@ function checkPage(page, dictionaryFile, dictionaryName, scriptFiles) {
   console.log(`${page}: ${th.size} Thai / ${en.size} English keys, ${used.size} static keys checked`);
 }
 
-checkPage("index", "templates/index/modules/i18n.js", "I18N", [
+checkPage("index", "templates/index/modules/i18n-dictionary.js", "I18N", [
   ...fs.readdirSync(path.join(root, "templates/index/modules"))
     .filter((file) => file.endsWith(".js"))
     .map((file) => `templates/index/modules/${file}`),
