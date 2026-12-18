@@ -28,16 +28,16 @@ import { installSchedules } from "./modules/schedules-page.js?v=1";
 import { createPromptHistory } from "./modules/prompt-history.js?v=1";
 import { $, escapeHtml } from "./modules/dom.js?v=1";
 import { createTheme } from "./modules/theme.js?v=1";
+import { createState } from "./modules/state.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.
 // A fresh conversation chooses its mode; once the conversation starts, the
 // mode is locked for that history record.
-let pageMode = "chat";
+const state = createState();
 // The sidebar can browse the other mode's conversations without touching the
 // open conversation; the mode stays locked to what is on screen.
-let historyViewKind = pageMode;
-const isWorkMode = () => pageMode === "agent";
+const isWorkMode = () => state.pageMode === "agent";
 function historyKind() {
   return isWorkMode() ? "agent" : "chat";
 }
@@ -325,7 +325,7 @@ function applyHistoryHeading() {
   const historyTitle = document.querySelector(".history-title");
   if (historyTitle) {
     historyTitle.textContent = t(
-      historyViewKind === "agent" ? "sidebar.agentHistory" : "sidebar.history",
+      state.historyViewKind === "agent" ? "sidebar.agentHistory" : "sidebar.history",
     );
   }
 }
@@ -333,7 +333,7 @@ function updateHistoryFilter() {
   document.querySelectorAll("[data-history-kind]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
-      String(button.dataset.historyKind === historyViewKind),
+      String(button.dataset.historyKind === state.historyViewKind),
     );
   });
 }
@@ -348,7 +348,7 @@ function updateModeSwitch() {
   document.querySelectorAll("[data-chat-mode]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
-      String(button.dataset.chatMode === pageMode),
+      String(button.dataset.chatMode === state.pageMode),
     );
   });
   // Tool-only controls would look usable here, but the server ignores tools in
@@ -358,11 +358,11 @@ function updateModeSwitch() {
 }
 function applyPageMode(mode, { reloadHistory } = {}) {
   const next = mode === "agent" ? "agent" : "chat";
-  const changed = next !== pageMode;
-  pageMode = next;
+  const changed = next !== state.pageMode;
+  state.pageMode = next;
   // The sidebar follows the mode unless the user browses the other list on
   // purpose; a new or opened conversation starts from its own mode's list.
-  historyViewKind = pageMode;
+  state.historyViewKind = state.pageMode;
   updateModeSwitch();
   updatePageTitle();
   updateHistoryFilter();
@@ -402,7 +402,7 @@ commandModeSelect.addEventListener("change", () => {
 // the handoff is offered from then on. A temporary chat promises never to write
 // a record, so it stays out of the handoff even though it has turns.
 function chatWorkCanMove() {
-  return pageMode === "chat" && messages.length > 0 && !temporaryChat;
+  return state.pageMode === "chat" && messages.length > 0 && !temporaryChat;
 }
 // Carry the open chat into work mode as a new agent conversation. Only the
 // offer card under a reply calls this: accepting it is the confirmation, and a
@@ -8432,7 +8432,7 @@ async function loadHistoryList() {
   // answer may replace the sidebar.
   const request = ++historyListRequest;
   try {
-    const response = await fetch(`/api/history?kind=${historyViewKind}`);
+    const response = await fetch(`/api/history?kind=${state.historyViewKind}`);
     if (!response.ok) throw new Error(`${response.status}`);
     const items = (await response.json()).items || [];
     if (request !== historyListRequest) return;
@@ -8726,8 +8726,8 @@ $("new-chat").addEventListener("click", () => startNewChat("new"));
 document.querySelectorAll("[data-history-kind]").forEach((button) =>
   button.addEventListener("click", () => {
     const kind = button.dataset.historyKind === "agent" ? "agent" : "chat";
-    if (kind === historyViewKind) return;
-    historyViewKind = kind;
+    if (kind === state.historyViewKind) return;
+    state.historyViewKind = kind;
     updateHistoryFilter();
     applyHistoryHeading();
     loadHistoryList();
