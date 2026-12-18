@@ -22,7 +22,7 @@ import {
   unreadIds,
 } from "./modules/history-seen.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./modules/agent-steps.js?v=1";
-import { installImageEditor } from "./modules/image-editor.js?v=1";
+import { installAttachmentHandlers } from "./modules/attachments.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.
@@ -2657,7 +2657,7 @@ $("delete-logs").addEventListener("click", async () => {
 $("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const content = $("input").value.trim();
-  if ((!content && !pendingAttachment) || attachmentPreparing) return;
+  if ((!content && !pendingAttachment) || attachments.isPreparing()) return;
   // This page's turn or another device's turn in the open conversation: one
   // turn at a time keeps the saved transcript in one order, so a new task
   // waits in the queue and starts when the running turn settles. A waiting
@@ -2883,294 +2883,19 @@ $("slash-menu").addEventListener("mousedown", (event) => {
   event.preventDefault();
   applySlashSuggestion(Number(item.dataset.slashIndex));
 });
-let attachmentRequestToken = 0;
-let attachmentPreparing = false;
-let attachmentNoticeKey = "";
-let attachmentNoticeParams = null;
-function updateAttachmentChip() {
-  const chip = $("attachment-chip");
-  const thumb = $("attachment-thumb");
-  const kind = $("attachment-kind");
-  const isImage =
-    Boolean(pendingAttachment) && attachmentKind(pendingAttachment) === "image";
-  // A thumbnail that could not be generated (HEIC and other formats the
-  // browser cannot decode) has no preview; keep the type badge and file name
-  // so the chip never becomes an empty box.
-  const preview = pendingAttachment?.thumbnail || "";
-  const showImagePreview = isImage && Boolean(preview);
-  chip.classList.toggle("is-image", showImagePreview);
-  if (showImagePreview) {
-    thumb.src = preview;
-    thumb.alt = pendingAttachment.name || "";
-    thumb.hidden = false;
-  } else {
-    thumb.removeAttribute("src");
-    thumb.alt = "";
-    thumb.hidden = true;
-  }
-  if (pendingAttachment) {
-    kind.textContent = attachmentKindLabel(attachmentKind(pendingAttachment));
-    kind.hidden = showImagePreview;
-    $("attachment-name").textContent = showImagePreview
-      ? ""
-      : pendingAttachment.name +
-        (pendingAttachment.truncated
-          ? ` · ${t("attachment.truncatedShort")}`
-          : "");
-    chip.title = pendingAttachment.metadata_only
-      ? t("attachment.metadataOnly")
-      : pendingAttachment.truncated
-        ? t("attachment.truncatedChip")
-        : "";
-    chip.hidden = false;
-    return;
-  }
-  kind.hidden = true;
-  chip.title = "";
-  $("attachment-name").textContent = attachmentNoticeKey
-    ? t(attachmentNoticeKey, attachmentNoticeParams || {})
-    : "";
-  chip.hidden = !attachmentNoticeKey;
-}
-function clearAttachment() {
-  // Invalidate any file read still in flight so its result cannot restore a
-  // cleared attachment.
-  attachmentRequestToken += 1;
-  attachmentPreparing = false;
-  pendingAttachment = null;
-  attachmentNoticeKey = "";
-  attachmentNoticeParams = null;
-  $("file-input").value = "";
-  updateAttachmentChip();
-}
-function attachmentNotice(key, params = null) {
-  pendingAttachment = null;
-  attachmentNoticeKey = key;
-  attachmentNoticeParams = params;
-  updateAttachmentChip();
-}
-// Image editor for a pending picture: pen, circle, rectangle, arrow, highlighter
-// and text draw onto a canvas copy of the picture, so the flattened result is
-// the one file the model receives.
-const { imageThumbnail } = installImageEditor({
+const attachments = installAttachmentHandlers({
   $,
   attachmentKind,
+  attachmentKindLabel,
   t,
+  clearPendingSkill,
+  showNotice,
   getPendingAttachment: () => pendingAttachment,
   setPendingAttachment: (value) => { pendingAttachment = value; },
-  setAttachmentNotice: (key, params) => {
-    attachmentNoticeKey = key;
-    attachmentNoticeParams = params;
-  },
-  showNotice,
-  updateAttachmentChip,
   attachmentMaxBytes: ATTACHMENT_MAX_BYTES,
   attachmentMaxMb: ATTACHMENT_MAX_MB,
 });
-
-$("attachment-cancel").addEventListener("click", clearAttachment);
-$("skill-chip").addEventListener("click", () => clearPendingSkill());
-$("attach-button").addEventListener("click", () => $("file-input").click());
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(reader.error || new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
-}
-// Browsers do not always report a MIME type, so a known extension supplies one
-// and an unknown type is rejected instead of being decoded as text.
-const BINARY_EXTENSION_TYPES = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-  ".heic": "image/heic",
-  ".mp3": "audio/mpeg",
-  ".m4a": "audio/mp4",
-  ".wav": "audio/wav",
-  ".ogg": "audio/ogg",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mov": "video/quicktime",
-  ".pdf": "application/pdf",
-};
-const TEXT_EXTENSION_TYPES = {
-  ".txt": "text/plain",
-  ".md": "text/plain",
-  ".log": "text/plain",
-  ".json": "application/json",
-  ".csv": "text/plain",
-  ".yaml": "text/plain",
-  ".yml": "text/plain",
-  ".xml": "text/plain",
-  ".html": "text/plain",
-  ".css": "text/plain",
-  ".js": "text/plain",
-  ".py": "text/plain",
-  ".ts": "text/plain",
-};
-function fileMimeType(file) {
-  const reported = (file.type || "").toLowerCase();
-  if (reported) return reported;
-  const name = String(file.name || "").toLowerCase();
-  const dot = name.lastIndexOf(".");
-  if (dot === -1) return "";
-  const extension = name.slice(dot);
-  return BINARY_EXTENSION_TYPES[extension] || TEXT_EXTENSION_TYPES[extension] || "";
-}
-// One limit for every file, matching the browser and the server.
-const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
-const ATTACHMENT_MAX_MB = Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024));
-// Text is embedded in the prompt, so only a context-sized slice is sent. The
-// full file stays on the machine and the user is told what was trimmed.
-const TEXT_ATTACHMENT_MAX_CHARS = 20000;
-// Text detection: valid UTF-8 without NUL bytes. Anything else is binary.
-async function readFileText(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes.includes(0)) return null;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch (error) {
-    return null;
-  }
-}
-function trimTextAttachment(text) {
-  if (text.length <= TEXT_ATTACHMENT_MAX_CHARS) {
-    return { content: text, truncated: false };
-  }
-  const shown = TEXT_ATTACHMENT_MAX_CHARS;
-  return {
-    content: `${text.slice(0, shown)}\n\n[Content truncated: showing ${shown} of ${text.length} characters.]`,
-    truncated: true,
-    shown_chars: shown,
-    total_chars: text.length,
-  };
-}
-function binaryMetaNote(file, type) {
-  // No provider accepts arbitrary binary inline, so the model still learns
-  // that a file was attached and what it is.
-  return [
-    `[Attached file: ${file.name} — ${type || "unknown type"}, ${file.size} bytes]`,
-    "This format is not sent to the model; only the file name, type and size are available.",
-  ].join("\n");
-}
-async function attachFile(file) {
-  if (!file) return;
-  attachmentRequestToken += 1;
-  const requestToken = attachmentRequestToken;
-  const type = fileMimeType(file);
-  // Images, audio, video and PDFs travel inline as multimodal parts; every
-  // other file is read as text when it is text and kept as metadata otherwise.
-  const isBinary =
-    type.startsWith("image/") ||
-    type.startsWith("audio/") ||
-    type.startsWith("video/") ||
-    type === "application/pdf";
-  if (file.size > ATTACHMENT_MAX_BYTES) {
-    attachmentNotice("attachment.tooLarge", { size: ATTACHMENT_MAX_MB });
-    return;
-  }
-  attachmentPreparing = true;
-  try {
-    if (isBinary) {
-      const dataUrl = await readFileAsDataUrl(file);
-      if (requestToken !== attachmentRequestToken) return;
-      const thumbnail = type.startsWith("image/")
-        ? await imageThumbnail(dataUrl)
-        : "";
-      if (requestToken !== attachmentRequestToken) return;
-      pendingAttachment = {
-        name: file.name,
-        mime_type: type,
-        data: dataUrl.split(",")[1] || "",
-        size: file.size,
-      };
-      if (thumbnail) pendingAttachment.thumbnail = thumbnail;
-    } else {
-      const text = await readFileText(file);
-      if (requestToken !== attachmentRequestToken) return;
-      pendingAttachment =
-        text === null
-          ? {
-              name: file.name,
-              mime_type: type || "application/octet-stream",
-              content: binaryMetaNote(file, type),
-              metadata_only: true,
-              size: file.size,
-            }
-          : {
-              name: file.name,
-              mime_type: type || "text/plain",
-              ...trimTextAttachment(text),
-              size: file.size,
-            };
-    }
-    attachmentNoticeKey = "";
-    attachmentNoticeParams = null;
-    attachmentPreparing = false;
-    updateAttachmentChip();
-  } catch (error) {
-    if (requestToken !== attachmentRequestToken) return;
-    attachmentNotice("attachment.readFailed");
-    attachmentPreparing = false;
-  }
-}
-$("file-input").addEventListener("change", (event) => {
-  const file = event.target.files?.[0];
-  // Clear the input so picking the same file again fires a new change event.
-  event.target.value = "";
-  attachFile(file);
-});
-// Files can also arrive by dragging them anywhere onto the chat or by pasting
-// an image, so both feed the same attachFile path as the picker.
-const chatView = $("chat-view");
-function setDropActive(active) {
-  $("chat-form").classList.toggle("drop-active", active);
-}
-function droppedFiles(event) {
-  return Array.from(event.dataTransfer?.files || []);
-}
-function isChatViewActive() {
-  return chatView.classList.contains("active");
-}
-["dragenter", "dragover"].forEach((type) => {
-  chatView.addEventListener(type, (event) => {
-    if (!isChatViewActive()) return;
-    const types = Array.from(event.dataTransfer?.types || []);
-    if (!types.includes("Files")) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDropActive(true);
-  });
-});
-chatView.addEventListener("dragleave", (event) => {
-  if (!chatView.contains(event.relatedTarget)) setDropActive(false);
-});
-document.addEventListener("drop", (event) => {
-  const files = droppedFiles(event);
-  setDropActive(false);
-  if (!files.length) return;
-  // Never let a dropped file navigate the page away from the app; outside the
-  // chat it is simply ignored.
-  event.preventDefault();
-  if (!isChatViewActive()) return;
-  attachFile(files[0]);
-});
-document.addEventListener("paste", (event) => {
-  if (!isChatViewActive()) return;
-  const items = Array.from(event.clipboardData?.items || []);
-  const imageItem = items.find(
-    (item) => item.kind === "file" && item.type.startsWith("image/"),
-  );
-  const file = imageItem?.getAsFile();
-  if (!file) return;
-  // Do not paste the same picture again as text or a file name.
-  event.preventDefault();
-  attachFile(file);
-});
+const { updateAttachmentChip, clearAttachment, attachmentNotice, attachFile } = attachments;
 function newMessageId() {
   try {
     if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -4546,7 +4271,7 @@ function runNextQueuedTask() {
   // A reload aborts the running request; the page that is leaving must not
   // start the next task, or that task is lost before the new page loads it.
   if (pageUnloading) return;
-  if (chatBusy || attachmentPreparing || !taskQueue.size) return;
+  if (chatBusy || attachments.isPreparing() || !taskQueue.size) return;
   if (taskQueuePaused) return;
   // On load the saved queue waits for the first live read, so a turn on
   // another device is seen before a restored task starts.
