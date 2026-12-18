@@ -90,10 +90,12 @@ def declarations(css: str, selector: str) -> dict[str, str]:
 def page_markup(page: str) -> str:
     """Read the page shell together with its Jinja partials."""
     page_root = ROOT / "templates" / page
-    markup = [ (page_root / f"{page}.html").read_text(encoding="utf-8") ]
+    markup = [(page_root / f"{page}.html").read_text(encoding="utf-8")]
     partials = page_root / "partials"
     if partials.is_dir():
-        markup.extend(path.read_text(encoding="utf-8") for path in sorted(partials.glob("*.html")))
+        markup.extend(
+            path.read_text(encoding="utf-8") for path in sorted(partials.glob("*.html"))
+        )
     return "\n".join(markup)
 
 

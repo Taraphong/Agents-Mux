@@ -8,7 +8,7 @@ import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandi
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./modules/history.js?v=1";
 import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./modules/work-offer.js?v=1";
 import { connectorCardState } from "./modules/connector-card.js?v=1";
-import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./modules/settings.js?v=1";
+import { createSelectedModels, isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./modules/settings.js?v=2";
 import { scheduleRetryText, schedulesSignature } from "./modules/schedules.js?v=1";
 import { createViewRefresh } from "./modules/view-refresh.js?v=1";
 import { createLiveUpdates } from "./modules/live.js?v=1";
@@ -26,6 +26,8 @@ import { installAttachmentHandlers } from "./modules/attachments.js?v=1";
 import { installLogs } from "./modules/logs.js?v=1";
 import { installSchedules } from "./modules/schedules-page.js?v=1";
 import { createPromptHistory } from "./modules/prompt-history.js?v=1";
+import { $, escapeHtml } from "./modules/dom.js?v=1";
+import { createTheme } from "./modules/theme.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.
@@ -40,7 +42,6 @@ function historyKind() {
   return isWorkMode() ? "agent" : "chat";
 }
 
-const $ = (id) => document.getElementById(id);
 installLanguageAwareFetch();
 // Monochrome line icons, drawn with currentColor so they follow the theme
 // (white on the dark theme, black on the light theme).
@@ -61,96 +62,14 @@ let activeProvider = "openai";
 // A custom OpenAI-compatible endpoint is remembered per provider so switching
 // away and back does not silently discard it.
 const customBaseUrls = {};
-// The model picked for each provider is remembered in this browser, so
-// switching to another provider and back keeps the earlier model instead of
-// resetting to the new provider's first one.
-const SELECTED_MODELS_STORAGE_KEY = "ai-control-center-selected-models";
-function loadSelectedModels() {
-  try {
-    const raw = JSON.parse(
-      localStorage.getItem(SELECTED_MODELS_STORAGE_KEY) || "{}",
-    );
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    const saved = {};
-    Object.entries(raw).forEach(([provider, model]) => {
-      if (typeof model === "string" && model.trim())
-        saved[provider] = model.trim();
-    });
-    return saved;
-  } catch (error) {
-    return {};
-  }
-}
-const selectedModels = loadSelectedModels();
-function rememberSelectedModel(provider) {
-  const model = currentModel();
-  if (!provider || !model || model === "__custom__") return;
-  if (selectedModels[provider] === model) return;
-  selectedModels[provider] = model;
-  try {
-    localStorage.setItem(
-      SELECTED_MODELS_STORAGE_KEY,
-      JSON.stringify(selectedModels),
-    );
-  } catch (error) {
-    /* Private mode can refuse storage; the page still remembers the model. */
-  }
-}
-
-// Two flat monochrome themes only: white (light) and black (dark). Every theme
-// control on the page reads and writes the same stored choice.
-const THEME_STORAGE_KEY = "ai-control-center-theme";
-const THEMES = ["light", "dark", "auto"];
-function systemPrefersDark() {
-  // No media query support means the previous default (dark) is kept.
-  return !window.matchMedia || !window.matchMedia("(prefers-color-scheme: light)").matches;
-}
-function resolveTheme(value) {
-  if (value === "auto") return systemPrefersDark() ? "dark" : "light";
-  return value === "light" ? "light" : "dark";
-}
-function currentTheme() {
-  return document.body.classList.contains("light-theme") ? "light" : "dark";
-}
-function applyTheme(value) {
-  const preference = THEMES.includes(value) ? value : "dark";
-  const theme = resolveTheme(preference);
-  document.body.classList.toggle("light-theme", theme === "light");
-  document.body.dataset.themePreference = preference;
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, preference);
-  } catch (error) {
-    // Private mode can refuse storage; the theme still applies to this page.
-  }
-  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
-    const active = button.dataset.themeChoice === preference;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-checked", String(active));
-  });
-  return theme;
-}
-// "Auto" follows the device scheme and keeps following it while the page stays
-// open; explicit choices ignore later system changes.
-if (window.matchMedia) {
-  const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
-  const onSchemeChange = () => {
-    if (document.body.dataset.themePreference === "auto") applyTheme("auto");
-  };
-  if (schemeQuery.addEventListener) schemeQuery.addEventListener("change", onSchemeChange);
-  else if (schemeQuery.addListener) schemeQuery.addListener(onSchemeChange);
-}
-let storedTheme = "dark";
-try {
-  storedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "dark";
-} catch (error) {
-  storedTheme = "dark";
-}
-applyTheme(storedTheme);
-document.querySelectorAll("[data-theme-choice]").forEach((button) => {
-  button.addEventListener("click", () =>
-    applyTheme(button.dataset.themeChoice),
-  );
+// Each provider keeps its last picked model in this browser.
+const { selectedModels, rememberSelectedModel } = createSelectedModels({
+  getCurrentModel: currentModel,
 });
+
+const theme = createTheme();
+const { applyTheme } = theme;
+theme.initialize();
 const messages = [];
 const PROVIDER_LABELS_WEB = {
   openai: "OpenAI / OpenAI-compatible",
@@ -8417,19 +8336,6 @@ $("test").addEventListener("click", async () => {
     $("test").textContent = t("settings.test");
   }
 });
-function escapeHtml(value) {
-  return String(value).replace(
-    /[&<>'"]/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        "'": "&#39;",
-        '\"': "&quot;",
-      })[character],
-  );
-}
 const HISTORY_ITEM_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>';
 // Pinned conversations carry a red pushpin, so the state still reads in the
