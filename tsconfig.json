@@ -20,6 +20,7 @@
     "templates/index/history-seen.js",
     "templates/index/schedules.js",
     "templates/index/settings.js",
+    "templates/index/task-queue.js",
     "templates/index/view-refresh.js",
     "templates/index/work-offer.js"
   ]

@@ -11,7 +11,7 @@ import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } fro
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
 import { createViewRefresh } from "../../templates/index/view-refresh.js";
 import { createLiveUpdates } from "../../templates/index/live.js";
-import { liveTransition, pendingApprovals, runningTurnFor } from "../../templates/index/live-state.js";
+import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "../../templates/index/live-state.js";
 import {
   markSeen,
   parseSeen,
@@ -253,6 +253,35 @@ test("live state finds running work and only unexpired approvals", () => {
   const quiet = liveTransition({ turns, approvals: [] }, { turns, approvals: [] });
   assert.deepEqual(quiet.finished, []);
   assert.equal(quiet.approvals, 0);
+});
+
+test("a waiting approval prompt holds the queue until answered or expired", () => {
+  const now = 1_700_000_000_000;
+  const prompt = {
+    role: "assistant",
+    tool_request: { name: "run_command", arguments: { command: "git status" } },
+    approval_id: "approval-1",
+    approval_deadline: now + 60_000,
+  };
+  // Every prompt still waiting counts, not only the last message.
+  const older = { ...prompt, approval_id: "approval-old", approval_deadline: now + 30_000 };
+  assert.deepEqual(
+    pendingApprovalPrompt([older, { role: "user", content: "ls" }, { role: "assistant", content: "done" }], now),
+    { approvalId: "approval-old" },
+  );
+  assert.deepEqual(pendingApprovalPrompt([prompt], now), { approvalId: "approval-1" });
+  // The newest waiting prompt is the one reported.
+  const newer = { ...prompt, approval_id: "approval-new" };
+  assert.deepEqual(pendingApprovalPrompt([older, newer], now), { approvalId: "approval-new" });
+  // An answered prompt cleared its token; an expired one is no longer waiting.
+  assert.equal(pendingApprovalPrompt([{ ...prompt, approval_id: "" }], now), null);
+  assert.equal(pendingApprovalPrompt([{ ...prompt, approval_deadline: now - 1 }], now), null);
+  // Without a stored deadline the prompt is still offered.
+  assert.deepEqual(pendingApprovalPrompt([{ ...prompt, approval_deadline: undefined }], now), {
+    approvalId: "approval-1",
+  });
+  assert.equal(pendingApprovalPrompt([], now), null);
+  assert.equal(pendingApprovalPrompt(null, now), null);
 });
 
 test("history seen marks only conversations that changed on another device", () => {

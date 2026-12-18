@@ -163,6 +163,30 @@ def test_list_files_still_lists_the_workspace(project_only):
     assert result["ok"] is True
 
 
+def test_listed_workspace_paths_read_back_from_the_workspace(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    workspace = project / "workspace"
+    (workspace / "scripts").mkdir(parents=True)
+    script = workspace / "scripts" / "weather_fetcher.py"
+    script.write_text("print(1)\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "PROJECT_ROOT", project)
+    monkeypatch.setattr(
+        tools,
+        "PROJECT_ROOT_TEXT",
+        os.path.normpath(os.path.realpath(str(project))),
+    )
+    monkeypatch.setattr(tools, "WORKSPACE_ROOT", workspace.relative_to(project))
+    monkeypatch.setattr(tools, "machine_access_enabled", lambda settings=None: False)
+
+    listed = tools._handle_list_files({"path": "."}, approved=False)
+
+    assert listed["files"] == ["scripts/weather_fetcher.py"]
+    read = tools._handle_read_file({"path": listed["files"][0]}, approved=False)
+    assert read["ok"] is True
+    assert read["path"] == "scripts/weather_fetcher.py"
+    assert read["content"] == "print(1)\n"
+
+
 def test_machine_access_rejects_paths_outside_the_allowlist(tmp_path, monkeypatch):
     outside = tmp_path / "outside"
     outside.mkdir()

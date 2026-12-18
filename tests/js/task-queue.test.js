@@ -1,0 +1,318 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+import {
+  SAVED_TASK_QUEUE_LIMIT,
+  TASK_QUEUE_LIMIT,
+  TASK_QUEUES_STORAGE_KEY,
+  createTaskQueue,
+  loadSavedTaskQueue,
+  loadSavedTaskQueueState,
+  saveSavedTaskQueue,
+} from "../../templates/index/task-queue.js";
+
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem(key) {
+      return map.has(key) ? map.get(key) : null;
+    },
+    setItem(key, value) {
+      map.set(key, String(value));
+    },
+  };
+}
+
+function functionBody(source, marker) {
+  const start = source.indexOf(marker);
+  if (start < 0) return "";
+  const end = source.indexOf("\n}\n", start);
+  return source.slice(start, end < 0 ? undefined : end + 3);
+}
+
+test("queued tasks run in the order they were added", () => {
+  const queue = createTaskQueue();
+  const first = queue.enqueue({ text: "first", skills: ["skill-a"] });
+  const second = queue.enqueue({ text: "second", attachment: { name: "a.png" } });
+  assert.equal(queue.size, 2);
+  assert.deepEqual(queue.list().map((item) => item.text), ["first", "second"]);
+  // The listed copy cannot change the waiting task.
+  queue.list()[0].text = "changed";
+  assert.equal(queue.list()[0].text, "first");
+  assert.equal(queue.next().id, first.id);
+  assert.equal(queue.next().id, second.id);
+  assert.equal(queue.next(), null);
+  assert.equal(queue.size, 0);
+  assert.deepEqual(first.skills, ["skill-a"]);
+  assert.deepEqual(second.attachment, { name: "a.png" });
+  // A task with neither text nor attachment cannot be sent.
+  assert.equal(queue.enqueue({ text: "   " }), null);
+});
+
+test("removing and clearing drop waiting tasks", () => {
+  const queue = createTaskQueue();
+  const first = queue.enqueue({ text: "first" });
+  const second = queue.enqueue({ text: "second" });
+  assert.equal(queue.remove(first.id), true);
+  assert.equal(queue.remove(first.id), false);
+  assert.deepEqual(queue.list().map((item) => item.id), [second.id]);
+  queue.clear();
+  assert.equal(queue.size, 0);
+  assert.equal(queue.next(), null);
+});
+
+test("the queue refuses more than its limit", () => {
+  const queue = createTaskQueue({ limit: 2 });
+  assert.ok(queue.enqueue({ text: "one" }));
+  assert.ok(queue.enqueue({ text: "two" }));
+  assert.equal(queue.enqueue({ text: "three" }), null);
+  assert.equal(queue.size, 2);
+  assert.ok(TASK_QUEUE_LIMIT > 2);
+});
+
+test("restored tasks keep their order and get fresh ids", () => {
+  const queue = createTaskQueue();
+  queue.enqueue({ text: "old" });
+  const restored = queue.replace([
+    { id: 1, text: "saved first", skills: ["s1"] },
+    { text: "  " },
+    { id: 2, text: "saved second", attachment: { name: "b.png", data: "x" } },
+  ]);
+  assert.equal(restored, 2);
+  assert.deepEqual(queue.list().map((item) => item.text), ["saved first", "saved second"]);
+  assert.notEqual(queue.list()[0].id, 1);
+  assert.deepEqual(queue.list()[0].skills, ["s1"]);
+  assert.deepEqual(queue.list()[1].attachment, { name: "b.png", data: "x" });
+  // Replacing again drops the old waiting tasks instead of appending.
+  assert.equal(queue.replace([{ text: "only one" }]), 1);
+  assert.deepEqual(queue.list().map((item) => item.text), ["only one"]);
+});
+
+test("saved queues stay apart per conversation", () => {
+  const storage = memoryStorage();
+  assert.equal(
+    saveSavedTaskQueue(
+      storage,
+      "chat-a",
+      [
+        { text: "first", attachment: { name: "a.png", data: "bytes" }, skills: ["s"] },
+        { text: "second" },
+      ],
+      100,
+    ),
+    true,
+  );
+  assert.equal(saveSavedTaskQueue(storage, "chat-b", [{ text: "other" }], 200), true);
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-a").map((item) => item.text),
+    ["first", "second"],
+  );
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-b").map((item) => item.text),
+    ["other"],
+  );
+  assert.deepEqual(loadSavedTaskQueue(storage, "missing"), []);
+  assert.deepEqual(loadSavedTaskQueue(storage, null), []);
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-a")[0].attachment,
+    { name: "a.png", data: "bytes" },
+  );
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-a")[0].skills, ["s"]);
+  // Removing one conversation leaves the other one saved.
+  assert.equal(saveSavedTaskQueue(storage, "chat-a", [], 300), true);
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-a"), []);
+  assert.deepEqual(
+    loadSavedTaskQueue(storage, "chat-b").map((item) => item.text),
+    ["other"],
+  );
+  // A conversation without an id (temporary chat, first save) is not stored.
+  assert.equal(saveSavedTaskQueue(storage, "", [{ text: "x" }], 400), false);
+  assert.equal(saveSavedTaskQueue(storage, null, [{ text: "x" }], 400), false);
+});
+
+test("storage limits and broken data are handled without throwing", () => {
+  const storage = memoryStorage();
+  for (let index = 0; index < SAVED_TASK_QUEUE_LIMIT + 3; index += 1) {
+    saveSavedTaskQueue(storage, `chat-${index}`, [{ text: `task ${index}` }], index + 1);
+  }
+  // The oldest conversations are dropped; the newest ones stay.
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-0"), []);
+  assert.deepEqual(loadSavedTaskQueue(storage, `chat-${SAVED_TASK_QUEUE_LIMIT + 2}`).map((item) => item.text), [
+    `task ${SAVED_TASK_QUEUE_LIMIT + 2}`,
+  ]);
+  storage.setItem(TASK_QUEUES_STORAGE_KEY, "{not json");
+  assert.deepEqual(loadSavedTaskQueue(storage, "chat-1"), []);
+  // A store that refuses writes reports false instead of breaking the page.
+  const refusing = {
+    getItem() {
+      return null;
+    },
+    setItem() {
+      throw new Error("quota");
+    },
+  };
+  assert.equal(saveSavedTaskQueue(refusing, "chat-x", [{ text: "x" }], 1), false);
+  // Removing a saved queue also reports a refused write.
+  assert.equal(saveSavedTaskQueue(refusing, "chat-x", [], 2), false);
+});
+
+test("failed tasks return to the front, can be edited, moved and retried", () => {
+  const queue = createTaskQueue();
+  const first = queue.enqueue({ text: "first", skills: ["s"], attachment: { name: "a.png" } });
+  const second = queue.enqueue({ text: "second" });
+  assert.equal(queue.next().id, first.id);
+  const failed = queue.restoreFailed({ ...first });
+  assert.equal(failed.failed, true);
+  assert.notEqual(failed.id, first.id);
+  assert.deepEqual(queue.list().map((item) => item.text), ["first", "second"]);
+  assert.equal(queue.head().id, failed.id);
+  // The failed head keeps the next normal task waiting until the user acts.
+  assert.equal(queue.move(failed.id, 1), true);
+  assert.deepEqual(queue.list().map((item) => item.text), ["second", "first"]);
+  assert.equal(queue.move(second.id, -1), false);
+  assert.equal(queue.move(failed.id, -1), true);
+  assert.equal(queue.move(failed.id, -1), false);
+  assert.equal(queue.edit(failed.id, "  "), false);
+  assert.equal(queue.edit(failed.id, "  fixed  "), true);
+  assert.equal(queue.list()[0].text, "fixed");
+  assert.equal(queue.list()[0].failed, true);
+  assert.deepEqual(queue.list()[0].skills, ["s"]);
+  assert.deepEqual(queue.list()[0].attachment, { name: "a.png" });
+  // Only a failed task can use retry; it goes to the front and clears the mark.
+  assert.equal(queue.retry(second.id), false);
+  assert.equal(queue.move(failed.id, 1), true);
+  assert.equal(queue.retry(failed.id), true);
+  assert.equal(queue.head().text, "fixed");
+  assert.equal(queue.head().failed, undefined);
+});
+
+test("saved queues keep the failed mark and paused flag", () => {
+  const storage = memoryStorage();
+  saveSavedTaskQueue(
+    storage,
+    "chat-a",
+    [{ text: "retry me", skills: ["s"], failed: true }, { text: "next" }],
+    100,
+    true,
+  );
+  const state = loadSavedTaskQueueState(storage, "chat-a");
+  assert.equal(state.paused, true);
+  assert.equal(state.items[0].failed, true);
+  assert.equal(state.items[1].failed, undefined);
+  assert.equal(loadSavedTaskQueueState(storage, "missing").paused, false);
+  // Saving as not paused updates the flag for the same conversation.
+  saveSavedTaskQueue(storage, "chat-a", [{ text: "next" }], 200, false);
+  assert.equal(loadSavedTaskQueueState(storage, "chat-a").paused, false);
+});
+
+test("a failed history rollback tells the user", async () => {
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const rollback = functionBody(source, "async function rollbackQueuedAttempt(");
+  assert.ok(rollback.includes("if (!attempt?.conversationId) return true;"));
+  assert.ok(rollback.includes("return true;"));
+  assert.ok(rollback.includes("return false;"));
+  const settle = functionBody(source, "async function sendChatMessage(");
+  assert.equal(
+    settle.split("const rolledBack = await rollbackQueuedAttempt(queuedAttempt);").length - 1,
+    2,
+  );
+  assert.equal(settle.split('t("queue.rollbackFailed")').length - 1, 3);
+});
+
+test("the page mirrors the server queue and stops only the running task", async () => {
+  const source = await readFile(
+    new URL("../../templates/index/index.js", import.meta.url),
+    "utf8",
+  );
+  const settle = functionBody(source, "async function sendChatMessage(");
+  const finallyBlock = settle.slice(settle.indexOf("} finally {"));
+  assert.ok(finallyBlock.includes("resumeQueueAfterTurn(conversationId);"));
+  assert.ok(finallyBlock.includes("restoreFailedQueuedTask(queuedTask);"));
+  // Saved conversations read and change the server queue, not browser storage.
+  assert.equal(source.includes("loadSavedTaskQueueState"), false);
+  assert.equal(source.includes("saveSavedTaskQueue"), false);
+  assert.ok(source.includes("function queueApiRequest("));
+  assert.ok(source.includes("taskQueue.replace(items, { keepIds: true });"));
+  assert.ok(source.includes("function applyTaskQueueState("));
+  assert.ok(source.includes("async function loadTaskQueueForConversation("));
+  assert.ok(source.includes("function stopRunningQueuedTask("));
+  assert.ok(source.includes("message?.queued === true"));
+  assert.ok(source.includes("function toggleTaskQueuePause()"));
+  assert.ok(source.includes("function renderTaskQueue()"));
+  const stopListener = source.slice(
+    source.indexOf('$("stop").addEventListener("click"'),
+    source.indexOf('$("task-queue-pause")?.addEventListener'),
+  );
+  assert.ok(stopListener.includes("cancelActiveTurn();"));
+  assert.ok(stopListener.includes('stopRunningQueuedTask("stop")'));
+  assert.equal(stopListener.includes("clearTaskQueue"), false);
+  const liveBody = functionBody(source, "async function refreshLiveState(");
+  assert.ok(liveBody.includes("runNextQueuedTask();"));
+  assert.ok(source.includes("async function clearTaskQueue()"));
+  assert.ok(source.includes("discardTaskQueue();"));
+  assert.ok(source.includes('stopRunningQueuedTask("skip")'));
+  const openBody = functionBody(source, "async function openConversation(");
+  // A late open must stop before loading its queue over a newer conversation,
+  // using the token that invalidateChatSession() leaves for this open.
+  const invalidated = openBody.indexOf("invalidateChatSession();");
+  const tokenReset = openBody.indexOf("loadToken = historyLoadToken;", invalidated);
+  const listAwait = openBody.indexOf("await loadHistoryList();", tokenReset);
+  const staleCheck = openBody.indexOf(
+    "if (loadToken !== historyLoadToken) return false;",
+    listAwait,
+  );
+  assert.ok(tokenReset > invalidated);
+  assert.ok(listAwait > tokenReset);
+  assert.ok(staleCheck > listAwait);
+  assert.ok(openBody.indexOf("loadTaskQueueForConversation(id);") > staleCheck);
+  const drainBody = functionBody(source, "function runNextQueuedTask()");
+  assert.ok(drainBody.includes("if (conversationId) return;"));
+  assert.ok(drainBody.includes("if (pageUnloading) return;"));
+  assert.ok(drainBody.includes("if (taskQueuePaused) return;"));
+  assert.ok(drainBody.includes("if (!head || head.failed) return;"));
+  assert.equal(source.split("resumeQueueAfterTurn(conversationId);").length - 1, 2);
+  assert.ok(source.includes("renderTaskQueueWarning();"));
+  const html = await readFile(new URL("../../templates/index/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('id="task-queue-warning"'));
+  assert.ok(html.includes('id="task-queue-pause"'));
+  const i18n = await readFile(new URL("../../templates/index/i18n.js", import.meta.url), "utf8");
+  for (const key of [
+    "queue.saveFailed",
+    "queue.clearFailed",
+    "queue.rollbackFailed",
+    "queue.pause",
+    "queue.resume",
+    "queue.moveUp",
+    "queue.moveDown",
+    "queue.edit",
+    "queue.saveEdit",
+    "queue.retry",
+    "queue.skip",
+    "queue.failed",
+    "queue.editEmpty",
+    "queue.running",
+    "queue.stopRunning",
+    "queue.skipRunning",
+  ]) {
+    assert.equal(i18n.split(`"${key}"`).length - 1, 2, key);
+  }
+});
+
+test("mirrored server tasks keep their string ids", () => {
+  const queue = createTaskQueue();
+  queue.replace(
+    [
+      { id: "server-a", text: "one" },
+      { id: "server-b", text: "two", failed: true },
+    ],
+    { keepIds: true },
+  );
+  assert.equal(queue.head().id, "server-a");
+  assert.equal(queue.list()[1].failed, true);
+  assert.equal(queue.remove("server-b"), true);
+  assert.deepEqual(queue.list().map((item) => item.id), ["server-a"]);
+});

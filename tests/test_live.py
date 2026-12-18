@@ -71,6 +71,52 @@ def test_live_state_lists_a_waiting_approval(tmp_path, monkeypatch):
     assert body["approvals"][0]["tool"] == "run_command"
 
 
+def test_deleting_a_conversation_clears_its_waiting_approval(tmp_path, monkeypatch):
+    import time
+
+    from core import history as history_module
+    from core.tools import PENDING_TOOL_REQUESTS
+    from routes import index as index_routes
+
+    conversation_id = "b" * 36
+    record = {
+        "id": conversation_id,
+        "title": "waiting",
+        "messages": [
+            {
+                "role": "assistant",
+                "tool_request": {"name": "run_command"},
+                "approval_id": "approval-delete-test",
+                "approval_expires_at": time.time() + 300,
+            }
+        ],
+    }
+    (tmp_path / f"2026-01-01_{conversation_id}.json").write_text(
+        json.dumps(record), encoding="utf-8"
+    )
+    monkeypatch.setattr(index_routes, "HISTORY_ROOT", tmp_path)
+    monkeypatch.setattr(history_module, "HISTORY_ROOT", tmp_path)
+    monkeypatch.setattr(
+        index_routes, "_APPROVALS_CACHE", {"at": 0.0, "items": []}, raising=False
+    )
+    monkeypatch.setitem(
+        PENDING_TOOL_REQUESTS,
+        "approval-delete-test",
+        {"name": "run_command", "arguments": {}, "created_at": time.time()},
+    )
+    client = make_client()
+    assert client.get("/api/live/state").get_json()["approvals"]
+    revision = live.revision()
+
+    response = client.delete(f"/api/history/{conversation_id}")
+
+    assert response.status_code == 200
+    assert client.get("/api/live/state").get_json()["approvals"] == []
+    assert "approval-delete-test" not in PENDING_TOOL_REQUESTS
+    _, topics = live.wait_since(revision, timeout=0)
+    assert {"approvals", "history"} <= set(topics)
+
+
 def test_memory_changes_are_a_known_view():
     start = live.revision()
     live.publish("memory")

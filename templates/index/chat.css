@@ -1773,15 +1773,222 @@ body.light-theme .chat-form .context-meter:hover {
   line-height: 1.5;
   white-space: pre-wrap;
 }
-/* The send button becomes the Stop control while a turn runs. */
-.chat-form #send.stop-round,
-body.light-theme .chat-form #send.stop-round {
+/* Tasks left while a turn runs wait above the composer, oldest first. */
+.task-queue {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07));
+  border-radius: 12px;
+  background: rgba(129, 140, 248, 0.08);
+}
+.task-queue[hidden] {
+  display: none;
+}
+.task-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dim, #94a3b8);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.task-queue-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-queue-pause {
+  padding: 2px 8px;
+  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.12));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim, #94a3b8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.task-queue-pause:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f8fafc);
+}
+.task-queue-pause.paused {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
+.task-queue-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text, #f8fafc);
+  font-size: 0.82rem;
+}
+.task-queue-order {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(129, 140, 248, 0.22);
+  color: var(--text, #f8fafc);
+  font-size: 0.7rem;
+  line-height: 18px;
+  text-align: center;
+}
+.task-queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-queue-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+.task-queue-actions.editing {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.task-queue-action {
+  flex: 0 0 auto;
+  min-width: 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim, #94a3b8);
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.task-queue-action.task-queue-text-action {
+  width: auto;
+  padding: 0 7px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.task-queue-action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f8fafc);
+}
+.task-queue-action:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.task-queue-failed {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(248, 113, 113, 0.2);
+  color: #fecdd3;
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+.task-queue-item.running .task-queue-order {
+  background: rgba(52, 211, 153, 0.24);
+}
+.task-queue-failed.task-queue-running-badge {
+  background: rgba(52, 211, 153, 0.2);
+  color: #bbf7d0;
+}
+.task-queue-edit-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 24px;
+  padding: 2px 8px;
+  border: 1px solid rgba(129, 140, 248, 0.5);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.5);
+  color: var(--text, #f8fafc);
+  font: inherit;
+  font-size: 0.8rem;
+}
+body.light-theme .task-queue {
+  background: #eef2ff;
+  border-color: #d6dfec;
+}
+body.light-theme .task-queue-item,
+body.light-theme .task-queue-order {
+  color: #172033;
+}
+body.light-theme .task-queue-pause,
+body.light-theme .task-queue-action {
+  color: #51617a;
+}
+body.light-theme .task-queue-pause {
+  border-color: #cbd5e1;
+}
+body.light-theme .task-queue-pause:hover,
+body.light-theme .task-queue-action:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: #172033;
+}
+body.light-theme .task-queue-pause.paused {
+  border-color: #d9a441;
+  background: #fff4d6;
+  color: #7a5b16;
+}
+body.light-theme .task-queue-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+body.light-theme .task-queue-failed.task-queue-running-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+body.light-theme .task-queue-edit-input {
+  border-color: #a5b4fc;
+  background: #ffffff;
+  color: #172033;
+}
+/* Shown when the browser refuses to store the queue, so it lasts only for
+   this page and will be lost on reload. */
+.task-queue-warning {
+  margin: 2px 0 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: 10px;
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecdd3;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+.task-queue-warning[hidden] {
+  display: none;
+}
+body.light-theme .task-queue-warning {
+  background: #fff7e6;
+  border-color: #ead7a5;
+  color: #7a5b16;
+}
+/* The Stop control appears next to Send while a turn runs. */
+.chat-form #stop[hidden] {
+  display: none;
+}
+.chat-form .stop-round,
+body.light-theme .chat-form .stop-round {
   background: #b42318;
   color: #fff;
   animation: none;
   box-shadow: 0 4px 14px rgba(180, 35, 24, 0.35);
 }
-.chat-form #send.stop-round:hover:not(:disabled) {
+.chat-form .stop-round:hover:not(:disabled) {
   background: #d92d20;
   filter: none;
   box-shadow: 0 4px 16px rgba(217, 45, 32, 0.45);
@@ -1970,16 +2177,16 @@ body.light-theme .send-round {
 .chat-form .send-round:hover:not(:disabled) {
   filter: brightness(0.9);
 }
-.chat-form #send.stop-round,
-body.light-theme .chat-form #send.stop-round,
-.chat-form #send.stop-round:hover:not(:disabled) {
+.chat-form .stop-round,
+body.light-theme .chat-form .stop-round,
+.chat-form .stop-round:hover:not(:disabled) {
   background: var(--accent-grad);
   color: var(--accent-ink);
   animation: none;
   filter: none;
   box-shadow: none;
 }
-.chat-form #send.stop-round:hover:not(:disabled) {
+.chat-form .stop-round:hover:not(:disabled) {
   filter: brightness(0.9);
 }
 .approval-list-head {

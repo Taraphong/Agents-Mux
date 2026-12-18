@@ -16,6 +16,9 @@ def started(monkeypatch):
     """Record which background loops would be started."""
     calls: list[str] = []
     monkeypatch.setattr(app, "start_scheduler", lambda: calls.append("cron"))
+    monkeypatch.setattr(
+        app, "start_task_queue_worker", lambda *_args, **_kwargs: calls.append("queue")
+    )
     monkeypatch.setattr(memory, "start_scheduler", lambda: calls.append("memory"))
     monkeypatch.setattr(app, "start_update_watcher", lambda: calls.append("update"))
     return calls
@@ -35,7 +38,7 @@ def test_python_app_starts_the_loops_by_default(started, monkeypatch, value):
     else:
         monkeypatch.setenv("AI_WEB_ENABLE_SCHEDULER", value)
     app.start_background_tasks(default=True)
-    assert started == ["cron", "memory", "update"]
+    assert started == ["cron", "queue", "memory", "update"]
 
 
 def test_wsgi_import_keeps_the_loops_off_by_default(started, monkeypatch):
@@ -48,4 +51,4 @@ def test_wsgi_import_keeps_the_loops_off_by_default(started, monkeypatch):
 def test_wsgi_import_starts_the_loops_when_switched_on(started, monkeypatch, value):
     monkeypatch.setenv("AI_WEB_ENABLE_SCHEDULER", value)
     app.start_background_tasks()
-    assert started == ["cron", "memory", "update"]
+    assert started == ["cron", "queue", "memory", "update"]

@@ -26,6 +26,7 @@ TOPICS = frozenset(
         "memory",
         "approvals",
         "turns",
+        "queue",
         "logs",
         "presence",
         "settings",

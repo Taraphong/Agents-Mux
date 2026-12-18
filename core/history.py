@@ -364,6 +364,49 @@ def append_history_messages(
         return record
 
 
+def remove_history_message(
+    conversation_id: str, message_id: str
+) -> dict[str, Any] | None:
+    """Remove one message by id, used when a failed queued task is rolled back."""
+    if not isinstance(conversation_id, str) or not re.fullmatch(
+        r"[a-f0-9-]{36}", conversation_id
+    ):
+        return None
+    target_id = str(message_id or "").strip()[:100]
+    if not target_id:
+        return None
+    with history_mutation_lock():
+        path = find_history_file(conversation_id)
+        if path is None or not path.exists():
+            return None
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(record, dict):
+            return None
+        if record.get("locked"):
+            raise HistoryLocked("This conversation is locked")
+        messages = record.get("messages")
+        if not isinstance(messages, list):
+            return record
+        kept = [
+            message
+            for message in messages
+            if not (
+                isinstance(message, dict)
+                and str(message.get("message_id") or "") == target_id
+            )
+        ]
+        if len(kept) != len(messages):
+            record["messages"] = kept
+            record["updated_at"] = (
+                datetime.now().astimezone().isoformat(timespec="seconds")
+            )
+            _write_history_record(path, record)
+        return record
+
+
 def save_discord_turn(
     conversation_id: str, title: str, context_messages: list[dict[str, Any]]
 ) -> None:

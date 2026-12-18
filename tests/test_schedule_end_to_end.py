@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from core import history
+from core.providers import ProviderReply
 from services import discord_bot, scheduler
 
 TZ = timezone(timedelta(hours=7))
@@ -103,12 +104,12 @@ class ScheduledJob:
         scheduler.execute_schedule(dict(target or JOB))
         return history.load_history_record(CONVERSATION_ID)
 
-    def answer_as_provider(self, messages, settings):
+    def answer_as_provider(self, messages, settings, tools=None):
         self.provider_calls.append(messages)
         self.provider_on_main_thread.append(
             threading.current_thread() is threading.main_thread()
         )
-        return self.answers.pop(0), {"total_tokens": 7}
+        return ProviderReply(text=self.answers.pop(0), usage={"total_tokens": 7})
 
     def run_tool(self, name, arguments, approved=False):
         self.tool_calls.append(
@@ -138,7 +139,7 @@ def job(monkeypatch, history_root, discord_messages):
             "system_prompt": "base prompt",
         },
     )
-    monkeypatch.setattr(scheduler, "call_provider", harness.answer_as_provider)
+    monkeypatch.setattr(scheduler, "call_provider_reply", harness.answer_as_provider)
     monkeypatch.setattr(scheduler, "run_local_tool", harness.run_tool)
     monkeypatch.setattr(
         scheduler,

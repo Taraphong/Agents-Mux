@@ -414,9 +414,20 @@ def protected_write_target(path: Path) -> bool:
 
 
 def display_tool_path(path: Path) -> str:
-    """Show a project-relative path when possible, otherwise the absolute path."""
+    """Show a path the file tools can resolve back to the same location.
+
+    Relative paths passed to read_file, write_file and list_files are resolved
+    inside the workspace folder, so workspace files must be displayed relative
+    to that folder. A project-relative path such as ``workspace/scripts/x.py``
+    would make the model pass it back and open ``workspace/workspace/scripts``.
+    Files outside the workspace stay absolute because that is how relative
+    paths resolve there too.
+    """
+    workspace = WORKSPACE_ROOT
+    if not workspace.is_absolute():
+        workspace = PROJECT_ROOT / workspace
     try:
-        return str(path.relative_to(PROJECT_ROOT))
+        return str(path.resolve().relative_to(workspace.resolve()))
     except ValueError:
         return str(path)
 
@@ -1354,6 +1365,31 @@ def request_tool_approval(name: str, arguments: dict[str, Any]) -> tuple[str, in
             "created_at": now,
         }
     return approval_id, int(now) + APPROVAL_TTL_SECONDS
+
+
+def discard_tool_approvals(approval_ids: Any) -> int:
+    """Drop pending approval tokens that belong to deleted or edited messages.
+
+    A deleted conversation must not leave a usable approval behind in memory,
+    even after its history file and banner are gone.
+    """
+    ids = (
+        {
+            approval_id
+            for approval_id in approval_ids
+            if isinstance(approval_id, str) and approval_id
+        }
+        if isinstance(approval_ids, (list, tuple, set))
+        else set()
+    )
+    if not ids:
+        return 0
+    removed = 0
+    with PENDING_APPROVAL_LOCK:
+        for approval_id in ids:
+            if PENDING_TOOL_REQUESTS.pop(approval_id, None) is not None:
+                removed += 1
+    return removed
 
 
 def consume_tool_approval(
