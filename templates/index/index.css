@@ -1395,13 +1395,13 @@ header h1 {
 }
 .send-round {
   border-radius: 4px;
-  background: var(--indigo);
-  color: #101426;
+  background: var(--accent-grad);
+  color: var(--accent-ink);
   box-shadow: 0 0 16px rgba(129, 140, 248, 0.22);
   animation: none;
 }
 .send-round:hover {
-  background: #a5b4fc;
+  background: var(--accent-grad);
 }
 .card {
   background: rgba(17, 24, 39, 0.78);
@@ -1561,8 +1561,8 @@ body.light-theme .status.offline {
   color: #64748b;
 }
 body.light-theme .send-round {
-  background: #7c6af2;
-  color: #fff;
+  background: var(--accent-grad);
+  color: var(--accent-ink);
 }
 body.light-theme .danger,
 body.light-theme .modal-danger {
