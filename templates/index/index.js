@@ -25,6 +25,7 @@ import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps,
 import { installAttachmentHandlers } from "./modules/attachments.js?v=1";
 import { installLogs } from "./modules/logs.js?v=1";
 import { installSchedules } from "./modules/schedules-page.js?v=1";
+import { createPromptHistory } from "./modules/prompt-history.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.
@@ -2528,88 +2529,15 @@ function resizeInput() {
   el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   el.style.overflowY = "auto";
 }
-// Prompt recall with ArrowUp/ArrowDown, kept per chat. Each conversation has
-// its own list, seeded from its saved user messages so recall still works after
-// reopening it from history.
-const PROMPT_HISTORY_LIMIT = 100;
-const promptHistories = new Map();
-let promptHistoryKey = null;
-let promptHistoryOffset = 0;
-let promptHistoryDraft = "";
-function promptHistoryKeyForCurrentChat() {
-  return conversationId ? `chat:${conversationId}` : `session:${chatSessionToken}`;
-}
-function resetPromptHistoryCursor() {
-  promptHistoryOffset = 0;
-  promptHistoryDraft = "";
-}
-function trimPromptHistory(entries) {
-  if (entries.length > PROMPT_HISTORY_LIMIT)
-    entries.splice(0, entries.length - PROMPT_HISTORY_LIMIT);
-  return entries;
-}
-function promptHistoryEntries() {
-  const key = promptHistoryKeyForCurrentChat();
-  if (key !== promptHistoryKey) {
-    promptHistoryKey = key;
-    resetPromptHistoryCursor();
-    if (!promptHistories.has(key)) promptHistories.set(key, []);
-  }
-  return promptHistories.get(key);
-}
-function rememberPrompt(text) {
-  const value = String(text ?? "").trim();
-  if (!value) return;
-  const entries = promptHistoryEntries();
-  if (entries[entries.length - 1] !== value) entries.push(value);
-  trimPromptHistory(entries);
-  resetPromptHistoryCursor();
-}
-function seedPromptHistory(recordMessages) {
-  const entries = trimPromptHistory(
-    (Array.isArray(recordMessages) ? recordMessages : [])
-      .filter(
-        (message) =>
-          message.role === "user" && !message.tool_result && !message.hidden,
-      )
-      .map((message) => String(message.content ?? "").trim())
-      .filter(Boolean),
-  );
-  promptHistoryKey = promptHistoryKeyForCurrentChat();
-  promptHistories.set(promptHistoryKey, entries);
-  resetPromptHistoryCursor();
-}
-// direction 1 walks back to older prompts, -1 walks forward to the draft.
-function recallPromptHistory(direction) {
-  const input = $("input");
-  const entries = promptHistoryEntries();
-  if (!entries.length) return false;
-  const value = input.value;
-  const caret = input.selectionStart ?? value.length;
-  if (promptHistoryOffset === 0) {
-    if (direction < 0) return false;
-    // Start recalling only from the first line so the arrows still move the
-    // caret inside a multi-line draft.
-    if (value.slice(0, caret).includes("\n")) return false;
-    promptHistoryDraft = value;
-  } else if (direction < 0) {
-    if (value.slice(input.selectionEnd ?? caret).includes("\n")) return false;
-  }
-  const next = Math.min(
-    Math.max(promptHistoryOffset + direction, 0),
-    entries.length,
-  );
-  if (next === promptHistoryOffset) return false;
-  promptHistoryOffset = next;
-  input.value = next === 0 ? promptHistoryDraft : entries[entries.length - next];
-  const end = input.value.length;
-  input.setSelectionRange(end, end);
-  resizeInput();
-  updateSendState();
-  return true;
-}
+const promptHistory = createPromptHistory({
+  getInput: () => $("input"),
+  getConversationId: () => conversationId,
+  getSessionToken: () => chatSessionToken,
+  resizeInput,
+  updateSendState,
+});
 $("input").addEventListener("input", () => {
-  resetPromptHistoryCursor();
+  promptHistory.reset();
   resizeInput();
   updateSlashMenu();
   updateSendState();
@@ -2653,11 +2581,11 @@ $("input").addEventListener("keydown", (event) => {
     !event.metaKey &&
     !event.shiftKey
   ) {
-    if (event.key === "ArrowUp" && recallPromptHistory(1)) {
+    if (event.key === "ArrowUp" && promptHistory.recall(1)) {
       event.preventDefault();
       return;
     }
-    if (event.key === "ArrowDown" && recallPromptHistory(-1)) {
+    if (event.key === "ArrowDown" && promptHistory.recall(-1)) {
       event.preventDefault();
       return;
     }
@@ -4238,7 +4166,7 @@ async function sendChatMessage(
     // Recorded only once the turn is saved, so a failed send is not recalled.
     // An automatic turn is not a prompt the user chose, so it stays out of the
     // recall list.
-    if (!hidden) rememberPrompt(historyEntry ?? content);
+    if (!hidden) promptHistory.remember(historyEntry ?? content);
     // A queued task leaves the composer alone: the user may already be typing
     // the next task or holding a new attachment there.
     if (!queued) {
@@ -4828,7 +4756,7 @@ async function refreshOpenConversationMessages(id) {
     stampApprovalDeadline(message, record.server_time),
   );
   persistedMessageCount = recordMessages.length;
-  seedPromptHistory(recordMessages);
+  promptHistory.seed(recordMessages);
   renderMessages();
   refreshContextReport();
 }
@@ -8682,7 +8610,7 @@ async function openConversation(id) {
     stampApprovalDeadline(message, record.server_time),
   );
   persistedMessageCount = recordMessages.length;
-  seedPromptHistory(recordMessages);
+  promptHistory.seed(recordMessages);
   const pending = pendingHistoryAppends.get(id)?.messages || [];
   if (pending.length) {
     const savedIds = new Set(

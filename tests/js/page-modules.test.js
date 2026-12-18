@@ -12,6 +12,7 @@ import { scheduleRetryText, schedulesSignature } from "../../templates/index/mod
 import { createViewRefresh } from "../../templates/index/modules/view-refresh.js";
 import { createLiveUpdates } from "../../templates/index/modules/live.js";
 import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "../../templates/index/modules/live-state.js";
+import { createPromptHistory } from "../../templates/index/modules/prompt-history.js";
 import {
   markSeen,
   parseSeen,
@@ -179,6 +180,48 @@ test("a view refresh polls only on its own visible view", () => {
   hidden = false; refresh.onVisibilityChange(); assert.equal(calls, 2);
   refresh.stop(); assert.equal(clears, 1);
   assert.equal(schedulesSignature([{ id: "a", last_run_at: "old" }]), schedulesSignature([{ id: "a", last_run_at: "new" }]));
+});
+
+test("prompt history recalls per conversation and restores the draft", () => {
+  let conversationId = null;
+  let sessionToken = 1;
+  const input = {
+    value: "draft",
+    selectionStart: 5,
+    selectionEnd: 5,
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    },
+  };
+  const history = createPromptHistory({
+    getInput: () => input,
+    getConversationId: () => conversationId,
+    getSessionToken: () => sessionToken,
+    resizeInput: () => {},
+    updateSendState: () => {},
+  });
+  history.remember("first");
+  history.remember("second");
+  assert.equal(history.recall(1), true);
+  assert.equal(input.value, "second");
+  assert.equal(history.recall(1), true);
+  assert.equal(input.value, "first");
+  assert.equal(history.recall(-1), true);
+  assert.equal(input.value, "second");
+  assert.equal(history.recall(-1), true);
+  assert.equal(input.value, "draft");
+  conversationId = "chat-1";
+  history.seed([{ role: "user", content: "saved" }, { role: "assistant", content: "answer" }]);
+  input.value = "new";
+  input.selectionStart = 3;
+  input.selectionEnd = 3;
+  assert.equal(history.recall(1), true);
+  assert.equal(input.value, "saved");
+  sessionToken += 1;
+  conversationId = null;
+  input.value = "fresh";
+  assert.equal(history.recall(1), false);
 });
 
 test("live changes merge into one refresh and a dropped stream reconnects", () => {
