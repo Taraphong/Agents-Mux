@@ -259,6 +259,8 @@ path แบบ relative ที่ส่งให้ `list_files`, `read_file`, `
 | `core/memory/` | ระบบคัดกรองความจำเบื้องหลัง (Light/REM/Deep) | ใช่ |
 | `templates/index/` | HTML, CSS, JS ของหน้าแชต (chat, settings, schedule, logs, about) | ใช่ |
 | `templates/pair/` | HTML, CSS, JS ของหน้าจับคู่ | ใช่ |
+| `scripts/checks/` | การตรวจสอบ CSS, accessibility และ UI สองภาษาแบบอัตโนมัติ | ใช่ |
+| `scripts/hooks/` | Git hooks สำหรับตรวจความปลอดภัยของ repository | ใช่ |
 | `skills/` | Skill หนึ่งโฟลเดอร์ต่อหนึ่ง Skill: `SKILL.md` และ `scripts/`, `references/`, `assets/` ตามที่จำเป็น | ใช่ (ยกเว้น Skill ที่คุณเพิ่มเอง) |
 | `install.sh`, `start_web.sh`, `update.sh` | ตัวติดตั้ง ตัวควบคุมโปรเซส และตัวอัปเดต | ใช่ |
 | `.env` | API key และการตั้งค่าตอนรัน | ไม่ |

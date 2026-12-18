@@ -5,7 +5,7 @@ import pytest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-HOOK = PROJECT_ROOT / "scripts" / "pre_commit_secrets.sh"
+HOOK = PROJECT_ROOT / "scripts" / "hooks" / "pre_commit_secrets.sh"
 # ``git commit`` runs hooks with these exported, and GIT_INDEX_FILE is then the
 # outer repository's index lock. A temporary repository must use its own, or it
 # stages and diffs files in the repository this test is running from.

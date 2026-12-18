@@ -260,6 +260,8 @@ The app can terminate HTTPS itself; `openssl` is the only requirement.
 | `core/memory/` | Background memory consolidation (Light/REM/Deep) | yes |
 | `templates/index/` | Chat page HTML, CSS, JS (chat, settings, schedule, logs, about) | yes |
 | `templates/pair/` | Pairing page HTML, CSS, JS | yes |
+| `scripts/checks/` | Automated CSS, accessibility and bilingual UI checks | yes |
+| `scripts/hooks/` | Git hooks for repository safety checks | yes |
 | `skills/` | Skills, one folder per skill: `SKILL.md` plus optional `scripts/`, `references/` and `assets/` | yes (unless you add your own) |
 | `install.sh`, `start_web.sh`, `update.sh` | Installer, process control, updater | yes |
 | `.env` | Provider keys and runtime configuration | no |
