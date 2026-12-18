@@ -23,6 +23,8 @@ import {
 } from "./modules/history-seen.js?v=1";
 import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./modules/agent-steps.js?v=1";
 import { installAttachmentHandlers } from "./modules/attachments.js?v=1";
+import { installLogs } from "./modules/logs.js?v=1";
+import { installSchedules } from "./modules/schedules-page.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.
@@ -329,23 +331,6 @@ let connectionState = {
   known: false,
 };
 let currentHistoryItems = [];
-let currentSchedules = [];
-let scheduleListSignature = "";
-let currentScheduleTimezone = "";
-// The job list carries a retry time that changes without user input, so it is
-// refreshed while the view is open. Only a changed payload repaints it, which
-// keeps the list from flashing and leaves the edit form untouched.
-
-let scheduleLoadInFlight = false;
-
-let currentLogs = [];
-let logsFilter = "system";
-const AGENT_LOG_PREFIXES = ["chat.", "tool.", "provider.", "schedule.", "discord."];
-let logsLoaded = false;
-// The number of the newest log line this page has; null loads the whole list.
-let logsLastSeq = null;
-const LOG_WINDOW = 1000;
-let logsError = "";
 let emptyConversationMode = "ready";
 let modelStatus = { key: "settings.modelNotFetched", vars: {}, title: "" };
 let currentChatModels = [];
@@ -2377,17 +2362,17 @@ document.querySelectorAll("nav button").forEach((button) =>
       connectorRefresh.stop();
     }
     if (button.dataset.view === "schedule") {
-      loadSchedules();
-      startScheduleRefresh();
+      schedules.load();
+      schedules.start();
     } else {
-      stopScheduleRefresh();
+      schedules.stop();
     }
     if (button.dataset.view === "memory") loadMemory();
     // The dashboard reads the ledger on every visit so the totals are current
     // after a chat turn or a scheduled job.
     if (button.dataset.view === "usage") loadUsage();
     if (button.dataset.view === "logs") {
-      loadLogs();
+      logs.load();
       logsRefresh.start();
     } else {
       logsRefresh.stop();
@@ -2460,200 +2445,7 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
 // The two tabs are exclusive: anything an agent did (chat turn, tool call,
 // provider request, scheduled run, Discord reply) belongs to the agent log and
 // never appears in the system log.
-function isAgentLog(item) {
-  const event = String((item && item.event) || "");
-  return AGENT_LOG_PREFIXES.some((prefix) => event.startsWith(prefix));
-}
-function systemLogs() {
-  return currentLogs.filter((item) => !isAgentLog(item));
-}
-function agentLogs() {
-  return currentLogs.filter(isAgentLog);
-}
-function renderLogFilterState() {
-  $("logs-system-count").textContent = String(systemLogs().length);
-  $("logs-agent-count").textContent = String(agentLogs().length);
-  document.querySelectorAll("[data-logs-filter]").forEach((button) => {
-    const active = button.dataset.logsFilter === logsFilter;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", active ? "true" : "false");
-  });
-  $("logs-filter-hint").textContent = t(
-    logsFilter === "agent" ? "logs.agentHint" : "logs.systemHint",
-  );
-}
-// The log list scrolls inside the card on desktop, while on a phone the whole
-// page container scrolls, so the jump-up button resets every scroller it can
-// be inside of and shows itself only once the reader has scrolled down a bit.
-const LOGS_SCROLL_TOP_THRESHOLD = 240;
-function logsScrollContainers() {
-  return [$("logs-list"), $("logs-view"), document.querySelector(".content")].filter(Boolean);
-}
-function updateLogsScrollTopVisibility() {
-  const button = $("logs-scroll-top");
-  if (!button) return;
-  // The button lives outside the log card (a card that has a backdrop-filter
-  // and a transform would become its containing block and push it off-screen),
-  // so it has to hide itself when another view is open.
-  const logsOpen = $("logs-view").classList.contains("active");
-  const scrolled = logsScrollContainers().some(
-    (element) => element.scrollTop > LOGS_SCROLL_TOP_THRESHOLD,
-  );
-  button.hidden = !(logsOpen && scrolled);
-}
-function scrollLogsToTop() {
-  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  logsScrollContainers().forEach((element) => {
-    element.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
-  });
-}
-function renderLogs() {
-  renderLogsContent();
-  updateLogsScrollTopVisibility();
-}
-function renderLogsContent() {
-  const list = $("logs-list");
-  renderLogFilterState();
-  if (logsError) {
-    list.innerHTML = `<p class="hint">${escapeHtml(t("logs.loadError", { message: logsError }))}</p>`;
-    return;
-  }
-  if (!logsLoaded) {
-    list.innerHTML = `<p class="hint">${escapeHtml(t("logs.loading"))}</p>`;
-    return;
-  }
-  const visibleLogs = logsFilter === "agent" ? agentLogs() : systemLogs();
-  if (!visibleLogs.length) {
-    list.innerHTML = `<p class="hint">${escapeHtml(t(logsFilter === "agent" ? "logs.agentEmpty" : "logs.systemEmpty"))}</p>`;
-    return;
-  }
-  list.innerHTML = visibleLogs
-    .slice()
-    .reverse()
-    .map((item) => {
-      const details = Object.entries(item.details || {})
-        .map(([key, value]) => `${key}: ${value}`)
-        .join(" · ");
-      const lineNumber = visibleLogs.length - visibleLogs.indexOf(item);
-      return `<div class="log-row ${escapeHtml(item.event || "")}">
-        <span class="log-number">${lineNumber}</span>
-        <span class="log-command"><span class="log-prompt">$</span> <strong>${escapeHtml(item.event || "event")}</strong> <span class="log-time">${escapeHtml(item.time || "")}</span></span>
-        <span class="log-message">${escapeHtml(item.message || "")}</span>
-        ${details ? `<span class="log-details">${escapeHtml(details)}</span>` : ""}
-      </div>`;
-    })
-    .join("");
-}
-document.querySelectorAll("[data-logs-filter]").forEach((button) => {
-  button.addEventListener("click", () => {
-    logsFilter = button.dataset.logsFilter;
-    renderLogs();
-  });
-});
-logsScrollContainers().forEach((element) => {
-  element.addEventListener("scroll", updateLogsScrollTopVisibility, { passive: true });
-});
-$("logs-scroll-top").addEventListener("click", scrollLogsToTop);
-let logsLoadInFlight = false;
-let logsLoadGeneration = 0;
-async function loadLogs() {
-  if (logsLoadInFlight) return;
-  logsLoadInFlight = true;
-  const generation = logsLoadGeneration;
-  logsError = "";
-  if (!logsLoaded) renderLogs();
-  try {
-    let after = logsLastSeq;
-    let response = await fetch(
-      after === null ? "/api/logs" : `/api/logs?after=${after}`,
-    );
-    let data = await response.json();
-    let newest = typeof data.last_seq === "number" ? data.last_seq : null;
-    if (after !== null && (newest === null || newest < after)) {
-      // The server restarted and its counter began again, so a tail would miss
-      // the lines it wrote since. Read the whole list instead.
-      after = null;
-      response = await fetch("/api/logs");
-      data = await response.json();
-      newest = typeof data.last_seq === "number" ? data.last_seq : null;
-    }
-    if (generation !== logsLoadGeneration) return;
-    const incoming = Array.isArray(data.items) ? data.items : [];
-    if (after === null) {
-      // First load, an older server, or a restarted server: replace the list.
-      currentLogs = incoming;
-    } else if (incoming.length) {
-      // Append only the lines that arrived since the last load.
-      currentLogs = currentLogs.concat(incoming);
-    }
-    if (newest !== null) logsLastSeq = newest;
-    if (currentLogs.length > LOG_WINDOW) {
-      currentLogs = currentLogs.slice(-LOG_WINDOW);
-    }
-    logsLoaded = true;
-  } catch (error) {
-    if (generation !== logsLoadGeneration) return;
-    logsError = error.message;
-  } finally {
-    if (generation === logsLoadGeneration) logsLoadInFlight = false;
-  }
-  if (generation === logsLoadGeneration) renderLogs();
-}
-$("refresh-logs").addEventListener("click", loadLogs);
-$("save-logs").addEventListener("click", async () => {
-  try {
-    const response = await fetch("/api/logs");
-    const data = await response.json();
-    const items = Array.isArray(data.items) ? data.items : currentLogs;
-    const blob = new Blob([JSON.stringify(items, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `ai-web-log-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  } catch (error) {
-    const button = $("save-logs");
-    button.textContent = t("logs.saveFailed");
-    setTimeout(() => {
-      button.textContent = t("logs.saveFile");
-    }, 2500);
-  }
-});
-$("delete-logs").addEventListener("click", async () => {
-  if (
-    !(await confirmDialog({
-      title: t("common.confirmTitle"),
-      text: t("logs.deleteConfirm"),
-      confirmLabel: t("common.confirm"),
-    }))
-  )
-    return;
-  const button = $("delete-logs");
-  button.disabled = true;
-  try {
-    logsLoadGeneration += 1;
-    logsLoadInFlight = false;
-    const response = await fetch("/api/logs", { method: "DELETE" });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "delete failed");
-    currentLogs = [];
-    logsLastSeq = 0;
-    logsLoaded = true;
-    renderLogs();
-  } catch (error) {
-    button.textContent = t("logs.deleteFailed");
-    setTimeout(() => {
-      button.textContent = t("logs.delete");
-    }, 2500);
-  } finally {
-    button.disabled = false;
-  }
-});
+const logs = installLogs({ $, t, escapeHtml, confirmDialog, activeView });
 $("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const content = $("input").value.trim();
@@ -4932,77 +4724,17 @@ async function resumeActiveTurn() {
     }
   }
 }
-function scheduleStatusText(value) {
-  const status = String(value || "").trim();
-  if (!status) return t("schedule.neverRun");
-  // Jobs saved before the upgrade kept the Thai status values on disk.
-  if (status === "success" || status === "สำเร็จ")
-    return t("schedule.success");
-  if (status === "failed" || status === "ล้มเหลว")
-    return t("schedule.failed");
-  return status;
-}
-function renderSchedules(items) {
-  const list = $("schedule-list");
-  if (!items.length) {
-    list.innerHTML = `<p class="hint">${escapeHtml(t("schedule.empty"))}</p>`;
-    return;
-  }
-  list.innerHTML = items
-    .map(
-      (job) => `
-    <div class="schedule-item" data-schedule-id="${escapeHtml(job.id)}">
-      <strong>${escapeHtml(job.name)}</strong>${job.running ? ` <span class="schedule-running">${escapeHtml(t("schedule.running"))}</span>` : ""}
-      <small>${escapeHtml(job.schedule)} · ${job.provider ? `${escapeHtml(PROVIDER_LABELS_WEB[job.provider] || job.provider)} · ` : ""}${job.model ? `${escapeHtml(t("schedule.modelLabel", { model: job.model }))} · ` : ""}${job.enabled ? t("schedule.enabled") : t("schedule.disabled")} · ${escapeHtml(scheduleStatusText(job.last_status))}${scheduleRetryText(job, t) ? ` · ${escapeHtml(scheduleRetryText(job, t))}` : ""}</small>
-      <small>${escapeHtml(job.prompt)}</small>
-      ${job.discord_channel_id ? `<small>${escapeHtml(t("schedule.discordChannel", { id: job.discord_channel_id }))}</small>` : ""}
-      <div class="schedule-item-actions">
-        <button type="button" data-schedule-action="run">${t("schedule.runNow")}</button>
-        <button type="button" data-schedule-action="edit">${t("schedule.edit")}</button>
-        <button type="button" data-schedule-action="toggle" data-enabled="${job.enabled ? "true" : "false"}">${job.enabled ? t("schedule.toggleDisable") : t("schedule.toggleEnable")}</button>
-        <button type="button" class="danger" data-schedule-action="delete">${t("common.delete")}</button>
-      </div>
-    </div>`,
-    )
-    .join("");
-}
-async function loadSchedules(options = {}) {
-  // A background refresh must not stack requests or scold the user with a
-  // notice every time the server is busy; the button and page loads still do.
-  const quiet = Boolean(options.quiet);
-  if (scheduleLoadInFlight) return;
-  scheduleLoadInFlight = true;
-  try {
-    const response = await fetch("/api/schedules");
-    // A 401 answers with HTML, so the failure must be reported instead of
-    // leaving the old list on screen as if it were current.
-    if (!response.ok) throw new Error(`${response.status}`);
-    const data = await response.json();
-    currentSchedules = data.items || [];
-    currentScheduleTimezone =
-      data.timezone || t("schedule.timezoneFallback");
-    $("schedule-timezone").textContent = currentScheduleTimezone;
-    const signature = schedulesSignature(currentSchedules);
-    if (signature !== scheduleListSignature) {
-      scheduleListSignature = signature;
-      renderSchedules(currentSchedules);
-    }
-  } catch (error) {
-    if (!quiet)
-      showNotice(t("schedule.loadFailed", { error: error.message }), true);
-  } finally {
-    scheduleLoadInFlight = false;
-  }
-}
-const scheduleRefresh = createViewRefresh({
-  view: "schedule",
-  refresh: () => loadSchedules({ quiet: true }),
+const schedules = installSchedules({
+  $,
+  t,
+  escapeHtml,
+  showNotice,
   activeView,
-  isHidden: () => document.hidden,
+  createViewRefresh,
+  PROVIDER_LABELS_WEB,
+  scheduleRetryText,
+  schedulesSignature,
 });
-function stopScheduleRefresh() { scheduleRefresh.stop(); }
-function startScheduleRefresh() { scheduleRefresh.start(); }
-document.addEventListener("visibilitychange", scheduleRefresh.onVisibilityChange);
 // The connector cards show what a running turn did, so they read the state
 // again while their view is open.
 const connectorRefresh = createViewRefresh({
@@ -5021,7 +4753,7 @@ document.addEventListener(
 // refreshes above stay as a fallback for a network that cannot keep a stream.
 const LIVE_VIEW_LOADERS = {
   usage: () => loadUsage(),
-  schedule: () => loadSchedules({ quiet: true }),
+  schedule: () => schedules.load({ quiet: true }),
   connectors: () => refreshConnectorStates(),
   memory: () => loadMemory(),
 };
@@ -5139,9 +4871,9 @@ function applyLiveChange(change) {
   if (
     (everything || topics.includes("logs")) &&
     activeView() === "logs" &&
-    logsLoaded
+    logs.isLoaded()
   ) {
-    loadLogs();
+    logs.load();
   }
   // The settings page itself saves and reloads; a banner there would be noise.
   if (!everything && topics.includes("settings") && activeView() !== "settings") {
@@ -5163,7 +4895,7 @@ function applyLiveChange(change) {
 // a whole list for each line. A slow refresh while the view is open is enough.
 const logsRefresh = createViewRefresh({
   view: "logs",
-  refresh: loadLogs,
+  refresh: logs.load,
   activeView,
   isHidden: () => document.hidden,
   intervalMs: 15000,
@@ -5700,7 +5432,7 @@ $("schedule-form").addEventListener("submit", async (event) => {
   if (!response.ok)
     return showNotice(data.error || t("schedule.addFailed"), true);
   resetScheduleForm();
-  await loadSchedules();
+  await schedules.load();
   showNotice(t(editing ? "schedule.updated" : "schedule.added"));
   } catch (error) {
     showNotice(t("schedule.addFailed"), true);
@@ -5713,7 +5445,7 @@ $("schedule-list").addEventListener("click", async (event) => {
   if (!button) return;
   const id = button.closest("[data-schedule-id]").dataset.scheduleId;
   if (button.dataset.scheduleAction === "edit") {
-    const job = currentSchedules.find((item) => item.id === id);
+    const job = schedules.items().find((item) => item.id === id);
     if (!job) return;
     currentScheduleEditingId = id;
     $("schedule-name").value = job.name || "";
@@ -5738,7 +5470,7 @@ $("schedule-list").addEventListener("click", async (event) => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || t("schedule.addFailed"));
     showNotice(data.error || t("schedule.started"), !response.ok);
-    await loadSchedules();
+    await schedules.load();
     } catch (error) {
       showNotice(error.message || t("schedule.addFailed"), true);
     } finally {
@@ -5762,7 +5494,7 @@ $("schedule-list").addEventListener("click", async (event) => {
     });
     if (!response.ok) throw new Error(t("schedule.addFailed"));
   }
-  await loadSchedules();
+  await schedules.load();
   } catch (error) {
     showNotice(error.message || t("schedule.addFailed"), true);
   } finally {
@@ -10276,19 +10008,19 @@ function applyTranslations() {
   renderMessages(true);
   renderContextMeter();
   renderHistoryList(currentHistoryItems);
-  renderSchedules(currentSchedules);
+  schedules.render(schedules.items());
   updateScheduleFormMode();
   renderAuthSessions();
   renderUpdatePanel();
   renderServerStatus();
   renderNetworkState();
-  renderLogs();
+  logs.render();
   // Status cells and entry labels are built from API data, so they have to be
   // rebuilt on a language switch as well.
   if (memoryLoaded) renderMemory();
   if (usageLoaded) renderUsage();
   $("schedule-timezone").textContent =
-    currentScheduleTimezone || t("schedule.loading");
+    schedules.timezone() || t("schedule.loading");
   if (
     $("history-modal").classList.contains("open") &&
     historyModalAction &&
@@ -10325,5 +10057,5 @@ restoreOpenConversation()
       showNotice(error.message || t("chat.error"), true),
     );
   });
-loadSchedules();
+schedules.load();
 loadAuthSessions();
