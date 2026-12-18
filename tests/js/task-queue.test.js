@@ -10,7 +10,7 @@ import {
   loadSavedTaskQueue,
   loadSavedTaskQueueState,
   saveSavedTaskQueue,
-} from "../../templates/index/task-queue.js";
+} from "../../templates/index/modules/task-queue.js";
 
 function memoryStorage() {
   const map = new Map();
@@ -279,7 +279,7 @@ test("the page mirrors the server queue and stops only the running task", async 
   const html = await readFile(new URL("../../templates/index/index.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="task-queue-warning"'));
   assert.ok(html.includes('id="task-queue-pause"'));
-  const i18n = await readFile(new URL("../../templates/index/i18n.js", import.meta.url), "utf8");
+      const i18n = await readFile(new URL("../../templates/index/modules/i18n.js", import.meta.url), "utf8");
   for (const key of [
     "queue.saveFailed",
     "queue.clearFailed",

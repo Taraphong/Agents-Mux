@@ -258,7 +258,7 @@ The app can terminate HTTPS itself; `openssl` is the only requirement.
 | `services/` | Cron scheduler and the optional Discord bot | yes |
 | `routes/` | HTTP blueprints for the chat page and the pairing page | yes |
 | `core/memory/` | Background memory consolidation (Light/REM/Deep) | yes |
-| `templates/index/` | Chat page HTML, CSS, JS (chat, settings, schedule, logs, about) | yes |
+| `templates/index/` | Chat page entrypoints; `modules/` contains JavaScript features and `styles/` contains component CSS | yes |
 | `templates/pair/` | Pairing page HTML, CSS, JS | yes |
 | `scripts/checks/` | Automated CSS, accessibility and bilingual UI checks | yes |
 | `scripts/hooks/` | Git hooks for repository safety checks | yes |

@@ -2,22 +2,22 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { ACTIVE_TURN_FUTURE_TOLERANCE_MS, ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
-import { installLanguageAwareFetch } from "../../templates/index/api.js";
-import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
-import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
-import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
-import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
-import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
-import { createViewRefresh } from "../../templates/index/view-refresh.js";
-import { createLiveUpdates } from "../../templates/index/live.js";
-import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "../../templates/index/live-state.js";
+import { ACTIVE_TURN_FUTURE_TOLERANCE_MS, ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/modules/active-turn.js";
+import { installLanguageAwareFetch } from "../../templates/index/modules/api.js";
+import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/modules/chat.js";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/modules/history.js";
+import { I18N, setCurrentLanguage, t } from "../../templates/index/modules/i18n.js";
+import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/modules/settings.js";
+import { scheduleRetryText, schedulesSignature } from "../../templates/index/modules/schedules.js";
+import { createViewRefresh } from "../../templates/index/modules/view-refresh.js";
+import { createLiveUpdates } from "../../templates/index/modules/live.js";
+import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "../../templates/index/modules/live-state.js";
 import {
   markSeen,
   parseSeen,
   seedSeen,
   unreadIds,
-} from "../../templates/index/history-seen.js";
+} from "../../templates/index/modules/history-seen.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;

@@ -9,7 +9,7 @@ import {
   forgetOfferAnswered,
   rememberOfferAnswered,
   wasOfferAnswered,
-} from "../../templates/index/work-offer.js";
+} from "../../templates/index/modules/work-offer.js";
 
 function memoryStorage() {
   let value = "";

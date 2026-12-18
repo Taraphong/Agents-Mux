@@ -56,10 +56,11 @@ function checkPage(page, dictionaryFile, dictionaryName, scriptFiles) {
   console.log(`${page}: ${th.size} Thai / ${en.size} English keys, ${used.size} static keys checked`);
 }
 
-checkPage("index", "templates/index/i18n.js", "I18N", [
-  ...fs.readdirSync(path.join(root, "templates/index"))
+checkPage("index", "templates/index/modules/i18n.js", "I18N", [
+  ...fs.readdirSync(path.join(root, "templates/index/modules"))
     .filter((file) => file.endsWith(".js"))
-    .map((file) => `templates/index/${file}`),
+    .map((file) => `templates/index/modules/${file}`),
+  "templates/index/index.js",
 ]);
 checkPage("pair", "templates/pair/pair.js", "STRINGS", ["templates/pair/pair.js"]);
 

@@ -1,27 +1,27 @@
 // The version query only makes the URL distinct from the copies browsers
 // cached before nested assets revalidated; the server keeps these no-cache
 // because the value is not the file's mtime.
-import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
-import { installLanguageAwareFetch } from "./api.js?v=1";
-import { attachmentExtension, attachmentKind, attachmentSize } from "./chat.js?v=1";
-import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./active-turn.js?v=1";
-import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=1";
-import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
-import { connectorCardState } from "./connector-card.js?v=1";
-import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=1";
-import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
-import { createViewRefresh } from "./view-refresh.js?v=1";
-import { createLiveUpdates } from "./live.js?v=1";
-import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
-import { TASK_QUEUE_LIMIT, createTaskQueue } from "./task-queue.js?v=2";
+import { I18N, currentLanguage, setCurrentLanguage, t } from "./modules/i18n.js?v=1";
+import { installLanguageAwareFetch } from "./modules/api.js?v=1";
+import { attachmentExtension, attachmentKind, attachmentSize } from "./modules/chat.js?v=1";
+import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "./modules/active-turn.js?v=1";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "./modules/history.js?v=1";
+import { WORK_OFFER_SECONDS, createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./modules/work-offer.js?v=1";
+import { connectorCardState } from "./modules/connector-card.js?v=1";
+import { isConversationalLiveModel, liveModelChoices, resolveSettingsProvider, resolveSettingsBaseUrl } from "./modules/settings.js?v=1";
+import { scheduleRetryText, schedulesSignature } from "./modules/schedules.js?v=1";
+import { createViewRefresh } from "./modules/view-refresh.js?v=1";
+import { createLiveUpdates } from "./modules/live.js?v=1";
+import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "./modules/live-state.js?v=1";
+import { TASK_QUEUE_LIMIT, createTaskQueue } from "./modules/task-queue.js?v=2";
 import {
   HISTORY_SEEN_KEY,
   markSeen,
   parseSeen,
   seedSeen,
   unreadIds,
-} from "./history-seen.js?v=1";
-import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./agent-steps.js?v=1";
+} from "./modules/history-seen.js?v=1";
+import { agentStepKey, agentStepRow, formatAgentStepSeconds, renderMessageSteps, stepOutputText, stepsCopyText, stepsFromPayload, stepsFromProgress, toolLabel } from "./modules/agent-steps.js?v=1";
 
 // The chat surface runs in one of two modes: chat only talks and attaches
 // files, while work runs the full agent loop with tool progress and approvals.

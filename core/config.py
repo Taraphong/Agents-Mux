@@ -30,7 +30,8 @@ ADHOC_KEY_FILE = CERT_DIR / "adhoc-key.pem"
 # page use exactly the same start/stop/restart rules.
 SERVER_SCRIPT = PROJECT_ROOT / "start_web.sh"
 SERVER_CONTROL_LOG = PROJECT_ROOT / "logs" / "server-control.log"
-# Each page keeps its template and its CSS/JS together in templates/<page>/.
+# Each page keeps its template and entry assets together; larger pages group
+# feature modules and component styles under templates/<page>/modules and styles.
 TEMPLATES_ROOT = PROJECT_ROOT / "templates"
 PAGE_ASSETS = {"index", "pair"}
 # Page assets change rarely and their URLs carry the file mtime (?v=...), so the

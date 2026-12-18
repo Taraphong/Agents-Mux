@@ -10,7 +10,7 @@ import {
   stepsFromPayload,
   stepsFromProgress,
   toolLabel,
-} from "../../templates/index/agent-steps.js";
+} from "../../templates/index/modules/agent-steps.js";
 
 const translations = {
   "tool.name.run_command": "Run command",
