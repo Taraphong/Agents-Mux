@@ -1,0 +1,479 @@
+import { renderMessageSteps, stepsCopyText } from "./agent-steps.js?v=1";
+import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=2";
+
+export { installChatSend } from "./chat-send.js";
+
+// Chat surface: message rendering, inline prompt editing and typing state.
+export function installChatCore(dependencies) {
+  const {
+    $,
+    t,
+    I18N,
+    ICONS,
+    showNotice,
+    renderMessageAttachment,
+    renderQuestionCard,
+    renderWorkOfferCard,
+    isApprovalExpired,
+    scheduleApprovalExpiry,
+    approveToolRequest,
+    formatUsage,
+    userStopDivider,
+    addModelDivider,
+    getMessages,
+    isTemporaryChat,
+    getEmptyConversationMode,
+    isChatBusy,
+    getConversationId,
+    getConversationTitle,
+    getContext,
+    getPendingHistoryAppends,
+    setPersistedMessageCount,
+    clearFailedSend,
+    updateHistory,
+    refreshTitleAfterPromptEdit,
+    sendChatMessage,
+  } = dependencies;
+  // Model of the last reply shown in the open chat. It resets on every full
+  // re-render so the divider is rebuilt from the saved messages in order.
+  let lastRenderedModel = null;
+  let typingIndicator = null;
+  let typingTicker = null;
+function messageDisplayText(role, content) {
+  // The approval marker is stored exactly as the server wrote it, because the
+  // server compares that text to tell which turns must never be replayed to the
+  // model. The page shows it in the reader's language instead of the raw
+  // English marker, so a Thai chat does not switch language mid-bubble.
+  const marker = String(
+    (document.body && document.body.dataset.approvalPlaceholder) || "",
+  ).trim();
+  const value = String(content ?? "");
+  if (role !== "assistant" || !marker || value.trim() !== marker) return value;
+  return t("tool.approvalPlaceholder");
+}
+function addMessage(role, content, meta = null, messageIndex = null) {
+  // An automatic turn (such as the continuation after the work offer) is
+  // context for the model, not something the user typed: it is sent and
+  // stored but never drawn in the transcript.
+  if (
+    role === "user" &&
+    (meta?.hidden || isAutomaticUserPrompt(content, I18N))
+  ) {
+    return;
+  }
+  // A tool result is context for the model, not a prompt the user typed. The
+  // live status line already reports the work, so it never enters the
+  // transcript.
+  if (role === "user" && meta?.tool_result) {
+    return;
+  }
+  // A stored stop marker draws the same divider the live cancel path shows.
+  if (role === "divider") {
+    $("messages").appendChild(userStopDivider());
+    return;
+  }
+  // A reply from another model is a boundary in the conversation: mark it once
+  // so a new model is never mistaken for the previous one. An approval prompt
+  // is page text, not a reply, so it does not open a section of its own.
+  const approvalPrompt = Boolean(meta?.approval_id && meta?.tool_request);
+  if (role === "assistant" && meta?.model && !approvalPrompt) {
+    const model = String(meta.model);
+    if (lastRenderedModel && model !== lastRenderedModel) addModelDivider(model);
+    lastRenderedModel = model;
+  }
+  const el = document.createElement("div");
+  el.className = `message ${role}`;
+  // A reply drawn here is the answer itself, so it gets no bubble. The helper
+  // cards (command result, typing indicator, live status) are built elsewhere.
+  if (role === "assistant") el.classList.add("answer");
+  // Tool rows a saved answer kept sit above its text, where the live card was.
+  if (role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length) {
+    el.appendChild(renderMessageSteps(meta.steps, t));
+  }
+  const text = document.createElement("div");
+  text.className = "message-text";
+  text.textContent = messageDisplayText(role, content);
+  el.appendChild(text);
+  if (role === "assistant" && String(meta?.reasoning || "").trim()) {
+    // A thinking model can return its reasoning. Keep it above the answer in a
+    // collapsed block, so the reply is still the first thing the eye finds.
+    const thinking = document.createElement("details");
+    thinking.className = "message-reasoning";
+    const summary = document.createElement("summary");
+    summary.textContent = t("chat.reasoningTitle");
+    const reasoning = document.createElement("div");
+    reasoning.className = "message-reasoning-text";
+    reasoning.textContent = String(meta.reasoning).trim();
+    thinking.append(summary, reasoning);
+    el.insertBefore(thinking, text);
+  }
+  // A sent file is its own block above the bubble, so the text bubble holds
+  // only the words and the file (picture, player or card) keeps its own size.
+  let attachmentCard = null;
+  if (role === "user" && meta?.attachment?.name) {
+    attachmentCard = renderMessageAttachment(meta.attachment);
+    attachmentCard.classList.add("message-attachment-standalone");
+  }
+  if (role === "user" && meta?.skill) {
+    const skill = document.createElement("small");
+    skill.className = "message-attachment";
+    skill.textContent = `🧩 ${meta.skill}`;
+    el.appendChild(skill);
+  }
+  if (role === "assistant" && meta?.question_request) {
+    el.appendChild(renderQuestionCard(meta));
+  }
+  if (role === "assistant" && meta?.work_offer) {
+    const offer = renderWorkOfferCard(meta);
+    if (offer) el.appendChild(offer);
+  }
+  const approvalRunning = Boolean(meta?.approval_running);
+  if (
+    role === "assistant" &&
+    meta?.tool_request &&
+    meta?.approval_id &&
+    !isApprovalExpired(meta)
+  ) {
+    const approval = document.createElement("button");
+    approval.type = "button";
+    approval.className = "tool-approval";
+    approval.textContent = approvalRunning
+      ? t("tool.working")
+      : t("tool.approve", {
+          name: meta.tool_request.name,
+        });
+    approval.disabled = approvalRunning;
+    approval.toolRequest = meta.tool_request;
+    approval.approvalId = meta.approval_id;
+    approval.messageMeta = meta;
+    if (meta.message_id) approval.dataset.messageId = meta.message_id;
+    approval.addEventListener("click", approveToolRequest);
+    if (!approvalRunning) scheduleApprovalExpiry(meta, approval);
+    el.appendChild(approval);
+    // The card shows the redacted copy; the raw request is what the approve
+    // button sends back, so it must stay untouched.
+    const args = (meta.tool_request_display || meta.tool_request).arguments || {};
+    const summary = args.command || args.path || "";
+    // A settings change carries neither a command nor a path, so the approval
+    // card lists the keys and their new values instead of an empty detail.
+    const settingsArg =
+      args.settings && typeof args.settings === "object" ? args.settings : null;
+    const settingsPreview = settingsArg
+      ? `${t("tool.settingsChangeLabel")}\n${Object.entries(settingsArg)
+          .map(([key, value]) =>
+            `${key}: ${
+              typeof value === "string" ? value : JSON.stringify(value)
+            }`.slice(0, 300),
+          )
+          .join("\n")}`
+      : "";
+    if (summary || args.content || settingsPreview) {
+      const detail = document.createElement("small");
+      detail.className = "tool-approval-detail";
+      const content = String(args.content || "");
+      const preview = content
+        ? `${t("tool.contentLabel")}\n${content.slice(0, 500)}${content.length > 500 ? "…" : ""}`
+        : "";
+      detail.textContent = [summary, settingsPreview, preview]
+        .filter(Boolean)
+        .join("\n");
+      el.appendChild(detail);
+    }
+  }
+  if (role === "assistant" && meta) {
+    const details = document.createElement("small");
+    details.className = "message-meta";
+    details.textContent = `${formatUsage(meta.duration_ms, meta.usage, meta.model, meta.steps)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
+    el.appendChild(details);
+  }
+  if (role === "user" || role === "assistant") {
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "message-action";
+    const copyLabel = t(
+      role === "user" ? "message.copyPrompt" : "message.copyAnswer",
+    );
+    copyButton.setAttribute("aria-label", copyLabel);
+    copyButton.title = copyLabel;
+    copyButton.innerHTML = ICONS.copy;
+    copyButton.addEventListener("click", () =>
+      copyMessageText(
+        role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length
+          ? `${stepsCopyText(meta.steps, t)}\n\n${content}`
+          : content,
+      ),
+    );
+    actions.appendChild(copyButton);
+    if (role === "user" && Number.isInteger(messageIndex)) {
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "message-action";
+      const editLabel = t("message.editPrompt");
+      editButton.setAttribute("aria-label", editLabel);
+      editButton.title = editLabel;
+      editButton.innerHTML = ICONS.edit;
+      editButton.addEventListener("click", () =>
+        openMessageEditor(messageIndex),
+      );
+      actions.appendChild(editButton);
+    }
+    el.appendChild(actions);
+  }
+  const list = $("messages");
+  if (attachmentCard) list.appendChild(attachmentCard);
+  list.appendChild(el);
+  list.scrollTop = list.scrollHeight;
+}
+async function copyMessageText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      // Plain HTTP on the LAN is not a secure context, so use the legacy path.
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      if (!copied) throw new Error("copy failed");
+    }
+    showNotice(t("message.copied"));
+  } catch (error) {
+    showNotice(t("message.copyFailed"), true);
+  }
+}
+let editingMessageIndex = null;
+function openMessageEditor(index) {
+  const message = getMessages()[index];
+  if (!message || message.role !== "user") return;
+  editingMessageIndex = index;
+  $("message-modal-input").value = message.content || "";
+  $("message-modal").classList.add("open");
+  $("message-modal-input").focus();
+  $("message-modal-input").select();
+}
+function closeMessageEditor() {
+  $("message-modal").classList.remove("open");
+  editingMessageIndex = null;
+}
+async function saveMessageEdit() {
+  const confirmButton = $("message-modal-confirm");
+  if (editingMessageIndex === null || confirmButton.disabled) return;
+  const nextText = $("message-modal-input").value.trim();
+  if (!nextText) {
+    showNotice(t("message.editEmpty"), true);
+    return;
+  }
+  if (isChatBusy()) {
+    showNotice(t("message.editBusy"), true);
+    return;
+  }
+  confirmButton.disabled = true;
+  try {
+  const index = editingMessageIndex;
+  const ctx = getContext();
+  const prefix = getMessages().slice(0, index);
+  const targetConversationId = getConversationId();
+  // Editing a prompt that is already covered by the briefing makes the summary
+  // wrong, so the compressed context starts over from the edit.
+  if (ctx.compaction && index < Number(ctx.compaction.through)) {
+    ctx.compaction = null;
+  }
+  // The chat is named after its first question, so editing that question must
+  // rename the conversation too.
+  const editsFirstQuestion = !prefix.some(
+    (message) => message.role === "user",
+  );
+  const previousTitle = getConversationTitle();
+  if (targetConversationId) {
+    // Drop queued retries first so loadHistoryList() inside updateHistory()
+    // cannot write the removed answers back.
+    getPendingHistoryAppends().delete(targetConversationId);
+    try {
+      await updateHistory(targetConversationId, {
+        messages: prefix.map(historyMessagePayload),
+        compaction: ctx.compaction,
+        compaction_count: ctx.compactionCount,
+      });
+    } catch (error) {
+      showNotice(t("message.editFailed"), true);
+      return;
+    }
+  }
+  getMessages().splice(0, getMessages().length, ...prefix);
+  setPersistedMessageCount(prefix.length);
+  clearFailedSend();
+  closeMessageEditor();
+  renderMessages();
+  ctx.refresh();
+  if (targetConversationId && editsFirstQuestion) {
+    // Runs beside the new answer, so the summary does not delay the reply.
+    const renamed = refreshTitleAfterPromptEdit(
+      targetConversationId,
+      nextText,
+      previousTitle,
+    );
+    if (renamed) renamed.catch(() => {});
+  }
+  // The old answer went away with the edited prompt, so ask the AI again
+  // right away instead of only putting the text back in the composer.
+  await sendChatMessage(nextText, null, nextText);
+  } finally {
+    confirmButton.disabled = false;
+  }
+}
+$("message-modal-cancel").addEventListener("click", closeMessageEditor);
+$("message-modal-confirm").addEventListener("click", saveMessageEdit);
+$("message-modal").addEventListener("click", (event) => {
+  if (event.target === $("message-modal")) closeMessageEditor();
+});
+function addTypingIndicator(startedAt = null) {
+  removeTypingIndicator();
+  const el = document.createElement("div");
+  el.className = "message assistant typing-indicator";
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
+  el.setAttribute("aria-label", t("chat.typingThinking"));
+
+  const avatar = document.createElement("span");
+  avatar.className = "typing-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = "✦";
+
+  const dots = document.createElement("span");
+  dots.className = "typing-dots";
+  dots.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 3; i += 1) {
+    dots.appendChild(document.createElement("span"));
+  }
+
+  const label = document.createElement("span");
+  label.className = "typing-label";
+  label.textContent = t("chat.typingThinking");
+
+  const elapsed = document.createElement("span");
+  elapsed.className = "typing-elapsed";
+  elapsed.setAttribute("aria-hidden", "true");
+
+  el.append(avatar, dots, label, elapsed);
+  $("messages").appendChild(el);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  $("messages").setAttribute("aria-busy", "true");
+  $("send").classList.add("is-loading");
+
+  // Wall-clock time, not performance.now(): a reload restores the same turn
+  // and its elapsed time from the stored start.
+  const started = Number(startedAt) || Date.now();
+  el.dataset.startedAt = String(started);
+  const update = () => {
+    const seconds = Math.max(0, Math.round((Date.now() - started) / 1000));
+    const key =
+      seconds >= 25
+        ? "chat.typingStillWorking"
+        : seconds >= 7
+          ? "chat.typingWorking"
+          : "chat.typingThinking";
+    if (label.dataset.key !== key) {
+      label.dataset.key = key;
+      label.textContent = t(key);
+      el.setAttribute("aria-label", t(key));
+    }
+    elapsed.textContent =
+      seconds >= 2 ? t("chat.typingElapsed", { seconds }) : "";
+  };
+  update();
+  typingTicker = setInterval(update, 1000);
+  typingIndicator = el;
+  return el;
+}
+function removeTypingIndicator() {
+  if (typingTicker) {
+    clearInterval(typingTicker);
+    typingTicker = null;
+  }
+  if (typingIndicator) {
+    typingIndicator.remove();
+    typingIndicator = null;
+  }
+  $("messages").removeAttribute("aria-busy");
+  $("send").classList.remove("is-loading");
+}
+function renderMessages(keepTyping = false) {
+  // A live "AI is thinking" indicator must survive re-renders such as a
+  // language switch, so keep the same node and its running elapsed timer
+  // instead of tearing it down and rebuilding it.
+  const indicator = keepTyping ? typingIndicator : null;
+  if (indicator) {
+    indicator.remove();
+  } else {
+    removeTypingIndicator();
+  }
+  const container = $("messages");
+  container.innerHTML = "";
+  lastRenderedModel = null;
+  const ctx = getContext();
+  const restoreIndicator = () => {
+    if (!indicator) return;
+    const label = indicator.querySelector(".typing-label");
+    const key = label?.dataset.key || "chat.typingThinking";
+    if (label) label.textContent = t(key);
+    indicator.setAttribute("aria-label", t(key));
+    const elapsed = indicator.querySelector(".typing-elapsed");
+    const startedAt = Number(indicator.dataset.startedAt || 0);
+    if (elapsed && startedAt) {
+      const seconds = Math.max(
+        0,
+        Math.round((Date.now() - startedAt) / 1000),
+      );
+      elapsed.textContent =
+        seconds >= 2 ? t("chat.typingElapsed", { seconds }) : "";
+    }
+    container.appendChild(indicator);
+    container.scrollTop = container.scrollHeight;
+  };
+  if (!getMessages().length) {
+    if (getEmptyConversationMode() === "deleted") {
+      const el = document.createElement("div");
+      el.className = "message assistant";
+      const text = document.createElement("div");
+      text.textContent = t("history.emptyHint");
+      el.appendChild(text);
+      container.appendChild(el);
+    } else {
+      const divider = document.createElement("div");
+      divider.className = "session-divider";
+      const span = document.createElement("span");
+      span.textContent = t(
+        isTemporaryChat() ? "chat.temporaryStarted" : "history.startedNew",
+      );
+      divider.appendChild(span);
+      container.appendChild(divider);
+    }
+    restoreIndicator();
+    return;
+  }
+  getMessages().forEach((message, index) => {
+    if (
+      ctx.compaction &&
+      Number(ctx.compaction.through) === index
+    ) {
+      $("messages").appendChild(ctx.compactionCard(ctx.compaction));
+    }
+    addMessage(message.role, message.content, message, index);
+  });
+  if (
+    ctx.compaction &&
+    Number(ctx.compaction.through) >= getMessages().length
+  ) {
+    $("messages").appendChild(ctx.compactionCard(ctx.compaction));
+  }
+  restoreIndicator();
+}
+  return { renderMessages, addMessage, addTypingIndicator, removeTypingIndicator };
+}

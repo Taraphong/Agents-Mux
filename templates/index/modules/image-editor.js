@@ -108,7 +108,7 @@ function imageEditPaint(context, shape) {
     context.textBaseline = "top";
     context.fillText(shape.text, shape.x0, shape.y0);
   } else if (shape.tool === "blur") {
-    imageEditBlur(context, shape, x, y, width, height);
+    imageEditBlur(context, x, y, width, height);
   } else if (shape.tool === "number") {
     imageEditNumber(context, shape);
   }
@@ -149,7 +149,7 @@ function imageEditLoad(dataUrl) {
     image.src = dataUrl;
   });
 }
-function imageEditBlur(context, shape, x, y, width, height) {
+function imageEditBlur(context, x, y, width, height) {
   // A blurred block hides a name, a phone number or a key before the picture
   // leaves the device.
   const base = imageEdit.image;
@@ -811,5 +811,5 @@ function imageThumbnail(dataUrl, maxSide = 320) {
     image.src = dataUrl;
   });
 }
-  return { imageThumbnail };
+  return { imageThumbnail, openImageEditor };
 }

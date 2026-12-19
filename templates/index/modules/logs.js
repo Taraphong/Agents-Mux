@@ -1,4 +1,4 @@
-export function installLogs({ $, t, escapeHtml, confirmDialog, activeView }) {
+export function installLogs({ $, t, escapeHtml, confirmDialog }) {
   const state = {
     currentLogs: [],
     logsFilter: "system",
@@ -22,7 +22,7 @@ function renderLogFilterState() {
   $("logs-system-count").textContent = String(systemLogs().length);
   $("logs-agent-count").textContent = String(agentLogs().length);
   document.querySelectorAll("[data-logs-filter]").forEach((button) => {
-    const active = button.dataset.state.logsFilter === state.logsFilter;
+    const active = button.dataset.logsFilter === state.logsFilter;
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", active ? "true" : "false");
   });
@@ -94,7 +94,7 @@ function renderLogsContent() {
 }
 document.querySelectorAll("[data-logs-filter]").forEach((button) => {
   button.addEventListener("click", () => {
-    state.logsFilter = button.dataset.state.logsFilter;
+    state.logsFilter = button.dataset.logsFilter;
     renderLogs();
   });
 });
@@ -206,5 +206,6 @@ $("delete-logs").addEventListener("click", async () => {
     render: renderLogs,
     load: loadLogs,
     isLoaded: () => state.logsLoaded,
+    updateScrollTopVisibility: updateLogsScrollTopVisibility,
   };
 }

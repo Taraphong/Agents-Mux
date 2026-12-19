@@ -68,3 +68,4 @@ export function createSelectedModels({ getCurrentModel, storage = null } = {}) {
 
   return { selectedModels, rememberSelectedModel };
 }
+export { installSettings } from "./settings-page.js";

@@ -299,3 +299,4 @@ export function saveSavedTaskQueue(
     return false;
   }
 }
+export { installTaskQueue } from "./task-queue-page.js";

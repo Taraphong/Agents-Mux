@@ -152,3 +152,5 @@ export function createLiveUpdates({
     },
   };
 }
+
+export { installLiveUpdates } from "./live-updates-page.js";

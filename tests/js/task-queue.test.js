@@ -208,14 +208,22 @@ test("saved queues keep the failed mark and paused flag", () => {
 
 test("a failed history rollback tells the user", async () => {
   const source = await readFile(
-    new URL("../../templates/index/index.js", import.meta.url),
+    new URL("../../templates/index/modules/bootstrap-page.js", import.meta.url),
     "utf8",
   );
-  const rollback = functionBody(source, "async function rollbackQueuedAttempt(");
+  const queueSource = await readFile(
+    new URL("../../templates/index/modules/task-queue-page.js", import.meta.url),
+    "utf8",
+  );
+  const chatSendSource = await readFile(
+    new URL("../../templates/index/modules/chat-send.js", import.meta.url),
+    "utf8",
+  );
+  const rollback = functionBody(queueSource, "async function rollbackQueuedAttempt(");
   assert.ok(rollback.includes("if (!attempt?.conversationId) return true;"));
   assert.ok(rollback.includes("return true;"));
   assert.ok(rollback.includes("return false;"));
-  const settle = functionBody(source, "async function sendChatMessage(");
+  const settle = functionBody(chatSendSource, "async function sendChatMessage(");
   assert.equal(
     settle.split("const rolledBack = await rollbackQueuedAttempt(queuedAttempt);").length - 1,
     2,
@@ -225,24 +233,34 @@ test("a failed history rollback tells the user", async () => {
 
 test("the page mirrors the server queue and stops only the running task", async () => {
   const source = await readFile(
-    new URL("../../templates/index/index.js", import.meta.url),
+    new URL("../../templates/index/modules/bootstrap-page.js", import.meta.url),
     "utf8",
   );
-  const settle = functionBody(source, "async function sendChatMessage(");
+  const queueSource = await readFile(
+    new URL("../../templates/index/modules/task-queue-page.js", import.meta.url),
+    "utf8",
+  );
+  const chatSendSource = await readFile(
+    new URL("../../templates/index/modules/chat-send.js", import.meta.url),
+    "utf8",
+  );
+  const settle = functionBody(chatSendSource, "async function sendChatMessage(");
   const finallyBlock = settle.slice(settle.indexOf("} finally {"));
-  assert.ok(finallyBlock.includes("resumeQueueAfterTurn(conversationId);"));
+  assert.ok(finallyBlock.includes("resumeQueueAfterTurn(getConversationId());"));
   assert.ok(finallyBlock.includes("restoreFailedQueuedTask(queuedTask);"));
   // Saved conversations read and change the server queue, not browser storage.
-  assert.equal(source.includes("loadSavedTaskQueueState"), false);
-  assert.equal(source.includes("saveSavedTaskQueue"), false);
-  assert.ok(source.includes("function queueApiRequest("));
-  assert.ok(source.includes("taskQueue.replace(items, { keepIds: true });"));
-  assert.ok(source.includes("function applyTaskQueueState("));
-  assert.ok(source.includes("async function loadTaskQueueForConversation("));
-  assert.ok(source.includes("function stopRunningQueuedTask("));
-  assert.ok(source.includes("message?.queued === true"));
-  assert.ok(source.includes("function toggleTaskQueuePause()"));
-  assert.ok(source.includes("function renderTaskQueue()"));
+  for (const pageSource of [source, queueSource]) {
+    assert.equal(pageSource.includes("loadSavedTaskQueueState"), false);
+    assert.equal(pageSource.includes("saveSavedTaskQueue"), false);
+  }
+  assert.ok(queueSource.includes("function queueApiRequest("));
+  assert.ok(queueSource.includes("taskQueue.replace(items, { keepIds: true });"));
+  assert.ok(queueSource.includes("function applyTaskQueueState("));
+  assert.ok(queueSource.includes("async function loadTaskQueueForConversation("));
+  assert.ok(queueSource.includes("function stopRunningQueuedTask("));
+  assert.ok(chatSendSource.includes("message?.queued === true"));
+  assert.ok(queueSource.includes("function toggleTaskQueuePause()"));
+  assert.ok(queueSource.includes("function renderTaskQueue()"));
   const stopListener = source.slice(
     source.indexOf('$("stop").addEventListener("click"'),
     source.indexOf('$("task-queue-pause")?.addEventListener'),
@@ -250,12 +268,24 @@ test("the page mirrors the server queue and stops only the running task", async 
   assert.ok(stopListener.includes("cancelActiveTurn();"));
   assert.ok(stopListener.includes('stopRunningQueuedTask("stop")'));
   assert.equal(stopListener.includes("clearTaskQueue"), false);
-  const liveBody = functionBody(source, "async function refreshLiveState(");
+  const liveSource = await readFile(
+    new URL("../../templates/index/modules/live-updates-page.js", import.meta.url),
+    "utf8",
+  );
+  const liveBody = functionBody(liveSource, "async function refreshLiveState(");
   assert.ok(liveBody.includes("runNextQueuedTask();"));
-  assert.ok(source.includes("async function clearTaskQueue()"));
-  assert.ok(source.includes("discardTaskQueue();"));
-  assert.ok(source.includes('stopRunningQueuedTask("skip")'));
-  const openBody = functionBody(source, "async function openConversation(");
+  assert.ok(queueSource.includes("async function clearTaskQueue()"));
+  const navigationSource = await readFile(
+    new URL("../../templates/index/modules/navigation-page.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(navigationSource.includes("discardTaskQueue();"));
+  assert.ok(queueSource.includes('stopRunningQueuedTask("skip")'));
+  const historySource = await readFile(
+    new URL("../../templates/index/modules/history.js", import.meta.url),
+    "utf8",
+  );
+  const openBody = functionBody(historySource, "async function openConversation(");
   // A late open must stop before loading its queue over a newer conversation,
   // using the token that invalidateChatSession() leaves for this open.
   const invalidated = openBody.indexOf("invalidateChatSession();");
@@ -269,13 +299,16 @@ test("the page mirrors the server queue and stops only the running task", async 
   assert.ok(listAwait > tokenReset);
   assert.ok(staleCheck > listAwait);
   assert.ok(openBody.indexOf("loadTaskQueueForConversation(id);") > staleCheck);
-  const drainBody = functionBody(source, "function runNextQueuedTask()");
-  assert.ok(drainBody.includes("if (conversationId) return;"));
-  assert.ok(drainBody.includes("if (pageUnloading) return;"));
+  const drainBody = functionBody(queueSource, "function runNextQueuedTask()");
+  assert.ok(drainBody.includes("if (getConversationId()) return;"));
+  assert.ok(drainBody.includes("if (isPageUnloading()) return;"));
   assert.ok(drainBody.includes("if (taskQueuePaused) return;"));
   assert.ok(drainBody.includes("if (!head || head.failed) return;"));
-  assert.equal(source.split("resumeQueueAfterTurn(conversationId);").length - 1, 2);
-  assert.ok(source.includes("renderTaskQueueWarning();"));
+  assert.equal(
+    chatSendSource.split("resumeQueueAfterTurn(getConversationId());").length - 1,
+    2,
+  );
+  assert.ok(queueSource.includes("renderTaskQueueWarning();"));
   const html = await readFile(new URL("../../templates/index/partials/chat.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="task-queue-warning"'));
   assert.ok(html.includes('id="task-queue-pause"'));

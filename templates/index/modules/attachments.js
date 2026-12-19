@@ -1,4 +1,4 @@
-import { installImageEditor } from "./image-editor.js?v=1";
+import { installImageEditor } from "./image-editor.js?v=2";
 
 export function installAttachmentHandlers({
   $,
@@ -303,6 +303,7 @@ document.addEventListener("paste", (event) => {
     clearAttachment,
     attachmentNotice,
     attachFile,
+    openImageEditor: (...args) => imageEditor.openImageEditor(...args),
     isPreparing: () => preparing,
   };
 }

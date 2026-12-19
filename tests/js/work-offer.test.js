@@ -169,7 +169,7 @@ test("the page clears the answer when the move fails", async () => {
   // performChatHandoff() owns the DOM, so this guards the step that releases a
   // chat whose move failed; without it the chat stayed closed for good.
   const source = await readFile(
-    new URL("../../templates/index/index.js", import.meta.url),
+    new URL("../../templates/index/modules/work-offer-page.js", import.meta.url),
     "utf8",
   );
   const start = source.indexOf("async function performChatHandoff(");

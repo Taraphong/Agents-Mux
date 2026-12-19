@@ -60,7 +60,7 @@ test("opening a conversation reattaches its running turn", async () => {
   // openConversation() owns the DOM, so this guards the call that made the
   // waiting animation come back; the rest of the page code is not testable here.
   const source = await readFile(
-    new URL("../../templates/index/index.js", import.meta.url),
+    new URL("../../templates/index/modules/history.js", import.meta.url),
     "utf8",
   );
   const start = source.indexOf("async function openConversation(");
