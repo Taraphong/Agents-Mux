@@ -390,9 +390,10 @@ async function runSlashCommand(raw) {
         const data = await response.json();
         const models = Array.isArray(data.models) ? data.models : [];
         const ids = models.map((item) => String(item.id || item));
+        const currentConnection = getConnectionState();
         const current =
-          provider === (connectionState.provider || "")
-            ? String(connectionState.model || "")
+          provider === (currentConnection.provider || "")
+            ? String(currentConnection.model || "")
             : "";
         // The chat model picker only offers the Settings shortlist, so the
         // command lists the same models (Discord's "ticked" rule).

@@ -2,7 +2,7 @@
    and the canvas scales down to fit a phone screen. Every control here is an
    icon with no surface of its own: hover changes the icon colour only, and the
    chosen tool keeps the accent colour with a heavier stroke. */
-.image-edit-modal {
+.modal.image-edit-modal {
   width: min(780px, 100%);
   --ie-ink: #a1a1aa;
   --ie-ink-hover: #ffffff;
