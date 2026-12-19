@@ -131,7 +131,6 @@ export function installHistory(dependencies) {
     escapeHtml,
     ICONS,
     showNotice,
-    state,
     messages,
     pendingHistoryAppends,
     context,
@@ -267,10 +266,11 @@ function renderHistoryList(items) {
 let historyListRequest = 0;
 async function loadHistoryList() {
   // A mode switch and a new conversation can ask concurrently; only the newest
-  // answer may replace the sidebar.
+  // answer may replace the sidebar. The sidebar lists every conversation
+  // together; each record keeps the mode it was created in.
   const request = ++historyListRequest;
   try {
-    const response = await fetch(`/api/history?kind=${state.historyViewKind}`);
+    const response = await fetch("/api/history");
     if (!response.ok) throw new Error(`${response.status}`);
     const items = (await response.json()).items || [];
     if (request !== historyListRequest) return;

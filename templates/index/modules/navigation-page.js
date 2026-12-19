@@ -61,22 +61,6 @@ function updatePageTitle() {
       ? getConversationTitle() || chatTitle
       : t(`page.${view}`);
 }
-function applyHistoryHeading() {
-  const historyTitle = document.querySelector(".history-title");
-  if (historyTitle) {
-    historyTitle.textContent = t(
-      state.historyViewKind === "agent" ? "sidebar.agentHistory" : "sidebar.history",
-    );
-  }
-}
-function updateHistoryFilter() {
-  document.querySelectorAll("[data-history-kind]").forEach((button) => {
-    button.setAttribute(
-      "aria-pressed",
-      String(button.dataset.historyKind === state.historyViewKind),
-    );
-  });
-}
 function updateModeSwitch() {
   const switcher = $("chat-mode-switch");
   if (!switcher) return;
@@ -100,15 +84,10 @@ function applyPageMode(mode, { reloadHistory } = {}) {
   const next = mode === "agent" ? "agent" : "chat";
   const changed = next !== state.pageMode;
   state.pageMode = next;
-  // The sidebar follows the mode unless the user browses the other list on
-  // purpose; a new or opened conversation starts from its own mode's list.
-  state.historyViewKind = state.pageMode;
   updateModeSwitch();
   updatePageTitle();
-  updateHistoryFilter();
-  applyHistoryHeading();
-  // The sidebar lists one mode's conversations, so a mode change reloads it;
-  // callers that re-render the list themselves pass false.
+  // A mode change can change which record is active; callers that re-render
+  // the list themselves pass false.
   if (reloadHistory ?? changed) loadHistoryList();
 }
 function updateTemporaryIndicator() {
@@ -412,18 +391,6 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
   });
 });
 $("new-chat").addEventListener("click", () => startNewChat("new"));
-// The history filter only changes which conversations the sidebar lists; the
-// open conversation and its locked mode stay untouched.
-document.querySelectorAll("[data-history-kind]").forEach((button) =>
-  button.addEventListener("click", () => {
-    const kind = button.dataset.historyKind === "agent" ? "agent" : "chat";
-    if (kind === state.historyViewKind) return;
-    state.historyViewKind = kind;
-    updateHistoryFilter();
-    applyHistoryHeading();
-    loadHistoryList();
-  }),
-);
 document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
     // The switch only exists on a fresh chat; a started conversation keeps the
@@ -440,8 +407,6 @@ $("temporary-chat").addEventListener("click", () =>
   return {
     activeView,
     updatePageTitle,
-    applyHistoryHeading,
-    updateHistoryFilter,
     updateModeSwitch,
     applyPageMode,
     updateTemporaryIndicator,
