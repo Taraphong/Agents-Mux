@@ -234,6 +234,24 @@ server_answers() {
   (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null
 }
 
+# A port answer alone does not prove the page can start: the Index entry script
+# imports modules, so load the entry and every relative import through the
+# running server. This catches a process whose routes predate the files on disk
+# during an update or rollback.
+index_assets_ready() {
+  local scheme="${1:-$(tls_scheme)}"
+  local max_time="${2:-5}"
+  if [ -z "$PYTHON" ]; then
+    echo "❌ python3 or .venv/bin/python not found"
+    return 1
+  fi
+  if [ ! -f "$APP_DIR/core/index_readiness.py" ]; then
+    echo "❌ Index readiness checker not found: $APP_DIR/core/index_readiness.py"
+    return 1
+  fi
+  (cd "$APP_DIR" && "$PYTHON" -m core.index_readiness --scheme "$scheme" --port "$PORT" --timeout "$max_time" --quiet)
+}
+
 # True when something already listens on the port. app.py would then die on
 # the bind, and the other program's answer could make a health check pass.
 port_is_busy() {
@@ -338,6 +356,10 @@ start_server() {
   if [ "$serving" -eq 1 ]; then
     sleep 0.5
     if is_running; then
+      if ! index_assets_ready "$scheme" 5; then
+        echo "❌ Server started but the Index page modules did not load — see log: $LOG_FILE"
+        return 1
+      fi
       status_line
       echo "   log: $LOG_FILE"
       return 0
@@ -440,6 +462,10 @@ check_server() {
     status_line
     if ! server_answers; then
       echo "⚠️  The process is alive but nothing answers on port $PORT — see log: $LOG_FILE"
+      return 1
+    fi
+    if ! index_assets_ready "$(tls_scheme)" 5; then
+      echo "❌ Index page modules are not ready — see log: $LOG_FILE"
       return 1
     fi
     warn_if_stale

@@ -90,6 +90,22 @@ def test_index_page_loads_javascript_as_an_es_module():
     assert '<script type="module"' in html
 
 
+def test_index_module_graph_loads_through_the_asset_route(app_module):
+    from core.index_readiness import IndexReadinessError, check_index_modules
+
+    client = app_module.app.test_client()
+
+    def fetch(path):
+        response = client.get(path)
+        if response.status_code != 200:
+            raise IndexReadinessError(f"{path}: HTTP {response.status_code}")
+        return response.get_data(as_text=True)
+
+    checked = check_index_modules(fetch)
+    assert "/templates/index/modules/bootstrap-page.js" in checked
+    assert len(checked) > 10
+
+
 def test_error_notices_use_an_accessible_in_page_alert_dialog():
     from core.config import TEMPLATES_ROOT
 

@@ -38,6 +38,11 @@ for _ in 1 2 3 4 5 6 7 8; do
   esac
 done
 APP_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+if [ -x "$APP_DIR/.venv/bin/python" ]; then
+  PYTHON="$APP_DIR/.venv/bin/python"
+else
+  PYTHON="$(command -v python3 || command -v python || true)"
+fi
 
 REPO="${AI_WEB_UPDATE_REPO:-Taraphong/Agents-mux}"
 BRANCH="${AI_WEB_UPDATE_BRANCH:-}"
@@ -233,6 +238,23 @@ count_dir_changes() {
 }
 
 CHANGED_COUNT=0
+SERVER_STOPPED=0
+
+# Replacing app files while the old process serves requests can hand a browser
+# the new entry script before the matching routes are loaded. Stop the server
+# right before the first write, so a real update swaps files while the port is
+# closed and starts the new release afterwards.
+prepare_for_update_write() {
+  [ "$DRY_RUN" -eq 1 ] && return 0
+  [ "$RESTART" -eq 1 ] || return 0
+  [ "$SERVER_STOPPED" -eq 1 ] && return 0
+  [ -x "$APP_DIR/start_web.sh" ] || die "No runnable start_web.sh found"
+  say "⏹️  Stopping the server before replacing app files"
+  if ! "$APP_DIR/start_web.sh" --stop >/dev/null 2>&1; then
+    die "Could not stop the server before replacing app files"
+  fi
+  SERVER_STOPPED=1
+}
 
 # Keep the old dependency list so the updater can tell whether pip must run.
 OLD_REQUIREMENTS=""
@@ -250,6 +272,7 @@ for file in $APP_FILES; do
   say "   → $file"
   CHANGED_COUNT=$((CHANGED_COUNT + 1))
   if [ "$DRY_RUN" -eq 0 ]; then
+    prepare_for_update_write
     cp -f "$SOURCE_DIR/$file" "$APP_DIR/$file.new" && mv -f "$APP_DIR/$file.new" "$APP_DIR/$file" || die "Could not copy $file"
   fi
 done
@@ -266,6 +289,7 @@ for dir in $APP_DIRS; do
   say "   → $dir/ ($dir_changed file(s) changed)"
   CHANGED_COUNT=$((CHANGED_COUNT + dir_changed))
   if [ "$DRY_RUN" -eq 0 ]; then
+    prepare_for_update_write
     mkdir -p "$APP_DIR/$dir"
     # Merge instead of replacing the folder so user-created skills survive.
     cp -R "$SOURCE_DIR/$dir/." "$APP_DIR/$dir/" || die "Could not copy $dir"
@@ -304,11 +328,6 @@ if [ "${AI_WEB_UPDATE_FORCE_DEPS:-0}" = "1" ]; then
 fi
 
 if [ "$DEPS_CHANGED" -eq 1 ]; then
-  if [ -x "$APP_DIR/.venv/bin/python" ]; then
-    PYTHON="$APP_DIR/.venv/bin/python"
-  else
-    PYTHON="$(command -v python3 || command -v python || true)"
-  fi
   if [ -n "$PYTHON" ]; then
     say "🐍 requirements.txt changed — installing dependencies"
     # Record the pending install before running pip and clear it only on
@@ -323,9 +342,23 @@ fi
 
 if [ "$RESTART" -eq 1 ]; then
   [ -x "$APP_DIR/start_web.sh" ] || die "No runnable start_web.sh found"
-  say "🔁 Restarting the server"
-  "$APP_DIR/start_web.sh" --restart || die "restart failed — see logs/ai-web.log"
-  "$APP_DIR/start_web.sh" --check || die "The server did not answer after the restart"
+  if [ "$SERVER_STOPPED" -eq 1 ]; then
+    say "🔁 Starting the server"
+    "$APP_DIR/start_web.sh" --start || die "start failed — see logs/ai-web.log"
+  else
+    say "🔁 Restarting the server"
+    "$APP_DIR/start_web.sh" --restart || die "restart failed — see logs/ai-web.log"
+  fi
+  CHECK_OUTPUT="$("$APP_DIR/start_web.sh" --check 2>&1)" || {
+    [ -n "$CHECK_OUTPUT" ] && say "$CHECK_OUTPUT"
+    die "The server or its Index page modules are not ready after the restart"
+  }
+  say "$CHECK_OUTPUT"
+  CHECK_URL="$(printf '%s\n' "$CHECK_OUTPUT" | grep -oE 'https?://127\.0\.0\.1:[0-9]+' | head -n 1 || true)"
+  [ -n "$CHECK_URL" ] || die "Could not find the server URL for the Index readiness check"
+  [ -n "$PYTHON" ] || die "python not found — could not run the Index readiness check"
+  [ -f "$APP_DIR/core/index_readiness.py" ] || die "Index readiness checker missing: core/index_readiness.py"
+  (cd "$APP_DIR" && "$PYTHON" -m core.index_readiness --url "$CHECK_URL" --timeout 5) || die "The Index page modules did not load after the restart"
 else
   say "ℹ️  Skipped the restart (run ./start_web.sh --restart when ready)"
 fi
