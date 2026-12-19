@@ -207,7 +207,7 @@ function historyRows(items, unread = new Set()) {
         item.locked ? t("history.unlock") : t("history.lock"),
       );
       const deleteLabel = escapeHtml(t("history.delete"));
-      return `<div class="${classes}" data-history-row="${escapeHtml(item.id)}"><button class="history-item" data-history-id="${escapeHtml(item.id)}" title="${title}" aria-label="${ariaLabel}"><span class="history-icon">${HISTORY_ITEM_ICON}</span><span class="history-label">${unreadDot}${pin}${lockedBadge}${title}</span></button><div class="history-actions"><button class="history-action" data-history-action="rename" data-history-id="${escapeHtml(item.id)}" title="${renameLabel}" aria-label="${renameLabel}">${ICONS.edit}</button><button class="history-action" data-history-action="${item.pinned ? "unpin" : "pin"}" data-history-id="${escapeHtml(item.id)}" title="${pinLabel}" aria-label="${pinLabel}">${item.pinned ? ICONS.pinFilled : ICONS.pin}</button><button class="history-action" data-history-action="${item.locked ? "unlock" : "lock"}" data-history-id="${escapeHtml(item.id)}" title="${lockLabel}" aria-label="${lockLabel}">${item.locked ? ICONS.unlock : ICONS.lock}</button><button class="history-action" data-history-action="delete" data-history-id="${escapeHtml(item.id)}" title="${deleteLabel}" aria-label="${deleteLabel}">${ICONS.trash}</button></div></div>`;
+      return `<div class="${classes}" data-history-row="${escapeHtml(item.id)}"><button class="history-item" data-history-id="${escapeHtml(item.id)}" title="${title}" aria-label="${ariaLabel}"><span class="history-icon">${HISTORY_ITEM_ICON}</span><span class="history-label">${unreadDot}${pin}${lockedBadge}${title}</span></button><div class="history-actions"><button class="history-action" data-history-action="rename" data-history-id="${escapeHtml(item.id)}" title="${renameLabel}" aria-label="${renameLabel}">${ICONS.edit}</button><button class="history-action" data-history-action="${item.pinned ? "unpin" : "pin"}" data-history-id="${escapeHtml(item.id)}" title="${pinLabel}" aria-label="${pinLabel}">${item.pinned ? ICONS.pinFilled : ICONS.pin}</button><button class="history-action" data-history-action="${item.locked ? "unlock" : "lock"}" data-history-id="${escapeHtml(item.id)}" title="${lockLabel}" aria-label="${lockLabel}">${item.locked ? ICONS.unlock : ICONS.lock}</button><button class="history-action" data-history-action="delete" data-history-id="${escapeHtml(item.id)}" title="${deleteLabel}" aria-label="${deleteLabel}" aria-keyshortcuts="Shift+Delete">${ICONS.trash}</button></div></div>`;
     })
     .join("");
 }
@@ -456,6 +456,18 @@ async function deleteHistory(id) {
   await loadHistoryList();
   await refreshLiveState();
 }
+/** @param {string} id */
+async function deleteHistoryImmediately(id) {
+  try {
+    await deleteHistory(id);
+  } catch (error) {
+    openHistoryModal("error", id);
+    $("history-modal-title").textContent = t("history.actionFailed");
+    $("history-modal-text").textContent = error.message;
+    $("history-modal-input").style.display = "none";
+    $("history-modal-confirm").style.display = "none";
+  }
+}
 /** @type {string|null} */
 let historyModalAction = null;
 /** @type {any} */
@@ -554,9 +566,14 @@ async function handleHistoryListClick(event) {
           .querySelector(".history-item")
           .textContent.replace(/^🔒\s*/, ""),
       );
-    } else if (action.dataset.historyAction === "delete")
-      openHistoryModal("delete", id);
-    else {
+    } else if (action.dataset.historyAction === "delete") {
+      if (event.shiftKey) {
+        event.preventDefault();
+        void deleteHistoryImmediately(id);
+      } else {
+        openHistoryModal("delete", id);
+      }
+    } else {
       try {
         await updateHistory(
           id,
@@ -579,6 +596,21 @@ async function handleHistoryListClick(event) {
   if (item) openConversation(item.dataset.historyId);
 }
 $("history-list").addEventListener("click", handleHistoryListClick);
+/** @param {any} event */
+function handleHistoryListKeydown(event) {
+  // Shift+Delete on a focused history row removes it without the dialog.
+  if (
+    !event.shiftKey ||
+    (event.key !== "Delete" && event.key !== "Backspace")
+  ) {
+    return;
+  }
+  const row = event.target.closest?.("[data-history-row]");
+  if (!row) return;
+  event.preventDefault();
+  void deleteHistoryImmediately(row.dataset.historyRow);
+}
+$("history-list").addEventListener("keydown", handleHistoryListKeydown);
   return {
     loadList: loadHistoryList,
     openConversation,

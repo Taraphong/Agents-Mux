@@ -68,6 +68,16 @@ test("opening a conversation reattaches its running turn", async () => {
   assert.ok(body.includes("resumeActiveTurn()"), "openConversation must call resumeActiveTurn()");
 });
 
+test("shift-delete removes a history row without the confirmation dialog", async () => {
+  const source = await readFile(
+    new URL("../../templates/index/modules/history.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.includes('aria-keyshortcuts="Shift+Delete"'));
+  assert.ok(source.includes("void deleteHistoryImmediately(id)"));
+  assert.ok(source.includes("void deleteHistoryImmediately(row.dataset.historyRow)"));
+});
+
 test("translations switch language and interpolate values", () => {
   const storage = { value: "", getItem() { return this.value; }, setItem(_key, value) { this.value = value; } };
   assert.equal(setCurrentLanguage("th", storage), "th");
