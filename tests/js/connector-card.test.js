@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { connectorCardState } from "../../templates/index/connector-card.js";
+import { connectorCardState } from "../../templates/index/modules/connector-card.js";
 
 const GREEN = "#22c55e";
 const ORANGE = "#f59e0b";

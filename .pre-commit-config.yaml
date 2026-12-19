@@ -3,7 +3,7 @@ repos:
     hooks:
       - id: block-secret-files
         name: Block secret and runtime files
-        entry: bash scripts/pre_commit_secrets.sh
+        entry: bash scripts/hooks/pre_commit_secrets.sh
         language: system
         pass_filenames: false
         always_run: true

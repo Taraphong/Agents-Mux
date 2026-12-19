@@ -1,0 +1,66 @@
+<section id="logs-view" class="view">
+            <div class="card">
+              <div class="logs-toolbar">
+                <div>
+                  <h2 data-i18n="logs.title">Log</h2>
+                  <p class="hint" data-i18n="logs.hint">
+                    แยกเป็น Log ระบบ และ Log Agent อย่างชัดเจน โดยไม่แสดง API
+                    key หรือเนื้อหาไฟล์
+                  </p>
+                </div>
+                <div class="logs-actions">
+                  <button
+                    id="save-logs"
+                    type="button"
+                    data-i18n="logs.saveFile"
+                  >
+                    ดาวน์โหลด
+                  </button>
+                  <button
+                    id="delete-logs"
+                    class="danger"
+                    type="button"
+                    data-i18n="logs.delete"
+                  >
+                    ลบ Log
+                  </button>
+                  <button
+                    id="refresh-logs"
+                    type="button"
+                    data-i18n="logs.refresh"
+                  >
+                    รีเฟรช
+                  </button>
+                </div>
+              </div>
+              <div class="logs-filter" role="tablist" aria-label="Log type" data-i18n-aria-label="logs.filterAria">
+                <button
+                  id="logs-system-filter"
+                  class="active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-logs-filter="system"
+                  data-i18n-aria-label="logs.systemTabAria"
+                >
+                  <span data-i18n="logs.system">Log ระบบ</span>
+                  <span class="logs-count" id="logs-system-count">0</span>
+                </button>
+                <button
+                  id="logs-agent-filter"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-logs-filter="agent"
+                  data-i18n-aria-label="logs.agentTabAria"
+                >
+                  <span data-i18n="logs.agent">Log Agent</span>
+                  <span class="logs-count" id="logs-agent-count">0</span>
+                </button>
+              </div>
+              <p class="hint logs-filter-hint" id="logs-filter-hint"></p>
+              <div id="logs-list" class="logs-list">
+                <p class="hint" data-i18n="logs.loading">กำลังโหลด...</p>
+              </div>
+            </div>
+          </section>

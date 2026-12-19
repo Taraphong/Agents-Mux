@@ -801,14 +801,20 @@ def memory_reindex_post():
         )
 
 
-@index_bp.get("/templates/<page>/<filename>")
+@index_bp.get("/templates/<page>/<path:filename>")
 def page_asset(page: str, filename: str):
     """Serve the CSS/JS stored beside a page template.
 
     Only known page folders and the .css/.js extensions are exposed, so the
     Jinja templates themselves can never be downloaded.
     """
-    if page not in PAGE_ASSETS or Path(filename).suffix.lower() not in {".css", ".js"}:
+    relative_path = Path(filename)
+    if (
+        page not in PAGE_ASSETS
+        or relative_path.is_absolute()
+        or ".." in relative_path.parts
+        or relative_path.suffix.lower() not in {".css", ".js"}
+    ):
         abort(404)
     # Conditional evaluation is deferred to compress_response: the file's identity
     # validators must not decide the response before the encoding is chosen.
@@ -819,9 +825,10 @@ def page_asset(page: str, filename: str):
     cache_key = None
     immutable = False
     try:
-        stat = (TEMPLATES_ROOT / page / filename).stat()
+        asset_path = TEMPLATES_ROOT / page / relative_path
+        stat = asset_path.stat()
         cache_key = (
-            str(TEMPLATES_ROOT / page / filename),
+            str(asset_path),
             stat.st_mtime_ns,
             stat.st_size,
         )

@@ -12,16 +12,18 @@
     "skipLibCheck": true
   },
   "files": [
-    "templates/index/chat.js",
-    "templates/index/connector-card.js",
-    "templates/index/history.js",
-    "templates/index/live.js",
-    "templates/index/live-state.js",
-    "templates/index/history-seen.js",
-    "templates/index/schedules.js",
-    "templates/index/settings.js",
-    "templates/index/task-queue.js",
-    "templates/index/view-refresh.js",
-    "templates/index/work-offer.js"
+    "templates/index/modules/i18n.js",
+    "templates/index/modules/i18n-dictionary.js",
+    "templates/index/modules/chat.js",
+    "templates/index/modules/connector-card.js",
+    "templates/index/modules/history.js",
+    "templates/index/modules/live.js",
+    "templates/index/modules/live-state.js",
+    "templates/index/modules/history-seen.js",
+    "templates/index/modules/schedules.js",
+    "templates/index/modules/settings.js",
+    "templates/index/modules/task-queue.js",
+    "templates/index/modules/view-refresh.js",
+    "templates/index/modules/work-offer.js"
   ]
 }
