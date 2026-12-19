@@ -23,7 +23,6 @@ JOB = {
     "schedule": "0 6 * * *",
     "prompt": "รายงานสภาพอากาศ",
     "enabled": True,
-    "conversation_id": "a869e191-c52d-43ed-b1dc-366e972e0c3d",
 }
 MINUTE_KEY = "2026-11-26 06:00"
 
@@ -35,7 +34,7 @@ def at(hour: int, minute: int) -> datetime:
 @pytest.fixture()
 def run(monkeypatch):
     """Run one job against a scripted provider that always fails."""
-    state = {"saved": [], "discord": [], "updates": [], "events": []}
+    state = {"discord": [], "updates": [], "events": []}
 
     def failing_provider(messages, settings, tools=None):
         raise RuntimeError("503 Server Error: Service Unavailable")
@@ -44,12 +43,6 @@ def run(monkeypatch):
         scheduler, "load_settings", lambda: {"provider": "gemini", "model": "test"}
     )
     monkeypatch.setattr(scheduler, "call_provider_reply", failing_provider)
-    monkeypatch.setattr(
-        scheduler, "load_history_record", lambda conversation_id: {"messages": []}
-    )
-    monkeypatch.setattr(
-        scheduler, "save_history", lambda record: state["saved"].append(record)
-    )
     monkeypatch.setattr(
         scheduler,
         "send_discord_schedule_result",
@@ -132,11 +125,6 @@ def test_a_success_clears_the_retry(run, monkeypatch):
         scheduler,
         "call_provider_reply",
         lambda messages, settings, tools=None: ProviderReply(text="รายงาน", usage={}),
-    )
-    monkeypatch.setattr(
-        scheduler,
-        "load_history_record",
-        lambda conversation_id: {"title": "⏰ Weather_MSU", "messages": []},
     )
 
     scheduler.execute_schedule(
@@ -232,7 +220,7 @@ def test_a_broken_retry_time_is_ignored(loop_env):
     assert loop_env["started"] == []
 
 
-def test_the_retry_keeps_the_job_and_its_conversation(loop_env):
+def test_the_retry_keeps_the_job_and_its_attempt(loop_env):
     loop_env["jobs"] = [
         {**JOB, "retry_at": at(6, 5).isoformat(timespec="seconds"), "retry_attempt": 2}
     ]
@@ -240,5 +228,5 @@ def test_the_retry_keeps_the_job_and_its_conversation(loop_env):
     scheduler.run_due_jobs(at(6, 5))
 
     started = copy.deepcopy(loop_env["started"][0])
-    assert started["conversation_id"] == JOB["conversation_id"]
+    assert started["id"] == JOB["id"]
     assert started["retry_attempt"] == 2

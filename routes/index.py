@@ -560,7 +560,6 @@ def schedules_create():
     key_names = normalize_key_names(body.get("key_names"))
     job = {
         "id": str(uuid.uuid4()),
-        "conversation_id": str(uuid.uuid4()),
         "name": name[:100],
         "schedule": schedule,
         "prompt": prompt[:10_000],

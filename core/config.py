@@ -92,7 +92,6 @@ MACHINE_TOOL_NAMES = {
 }
 SCHEDULE_LOCK_FILE = Path(f"{SCHEDULE_FILE}.lock")
 TASK_QUEUE_FILE = Path(os.getenv("AI_WEB_TASK_QUEUE_FILE", ".app-task-queues.json"))
-SCHEDULE_CONTEXT_MESSAGES = 40
 PROTECTED_NAMES = {
     ".env",
     ".app-settings.json",

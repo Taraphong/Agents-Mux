@@ -30,12 +30,10 @@ def run(monkeypatch):
     state = {
         "answers": [],
         "provider_messages": [],
-        "saved": [],
         "discord": [],
         "updates": [],
         "tools": [],
         "tool_schemas": [],
-        "history": [],
         "settings": [],
     }
 
@@ -64,17 +62,6 @@ def run(monkeypatch):
     monkeypatch.setattr(scheduler, "call_provider_reply", fake_call_provider)
     monkeypatch.setattr(
         scheduler,
-        "load_history_record",
-        lambda conversation_id: {
-            "title": "⏰ Weather_MSU",
-            "messages": state["history"],
-        },
-    )
-    monkeypatch.setattr(
-        scheduler, "save_history", lambda record: state["saved"].append(record)
-    )
-    monkeypatch.setattr(
-        scheduler,
         "send_discord_schedule_result",
         lambda job, answer: state["discord"].append(answer),
     )
@@ -87,49 +74,14 @@ def run(monkeypatch):
     return state
 
 
-def test_only_the_jobs_own_previous_answers_are_replayed(run):
-    job_id = JOB["id"]
-    run["history"] = [
-        {"role": "user", "content": "แชตเก่าที่ผู้ใช้คุยในบทสนทนานี้"},
-        {"role": "assistant", "content": "ผมได้อัปเดตงานให้แล้ว"},
-        {"role": "user", "content": "รายงานรอบก่อน", "schedule_id": job_id},
-        {"role": "assistant", "content": "รายงานเก่า", "schedule_id": job_id},
-        {
-            "role": "assistant",
-            "content": "รายงานและได้ส่งไปยัง Discord channel แล้ว",
-            "schedule_id": job_id,
-        },
-        {
-            "role": "assistant",
-            "content": "Please provide the Discord webhook URL (or the exact command).",
-            "schedule_id": job_id,
-        },
-        {"role": "assistant", "content": APPROVAL_PLACEHOLDER, "schedule_id": job_id},
-        {
-            "role": "user",
-            "content": "Tool result: ...",
-            "tool_result": True,
-            "tool_name": "run_command",
-            "schedule_id": job_id,
-        },
-    ]
+def test_each_run_sends_only_the_current_job_prompt(run):
     run["answers"] = ["รายงานใหม่"]
 
     scheduler.execute_schedule(dict(JOB))
 
     sent = run["provider_messages"][0]
-    contents = [message.get("content") for message in sent]
-    assert "แชตเก่าที่ผู้ใช้คุยในบทสนทนานี้" not in contents
-    assert "ผมได้อัปเดตงานให้แล้ว" not in contents
-    assert APPROVAL_PLACEHOLDER not in contents
-    assert "Tool result: ..." not in contents
-    # An earlier prompt can be stale (it may name an old Discord channel or
-    # task): only the current job prompt is the request sent to the model.
-    assert "รายงานรอบก่อน" not in contents
-    assert "รายงานเก่า" in contents
-    assert "รายงานและได้ส่งไปยัง Discord channel แล้ว" not in contents
-    assert "Please provide the Discord webhook URL" not in contents
-    assert JOB["prompt"] in contents
+    assert [message["role"] for message in sent] == ["system", "user"]
+    assert sent[1]["content"] == JOB["prompt"]
     assert "automated scheduled run" in sent[0]["content"]
 
 
@@ -164,7 +116,7 @@ def test_ask_user_is_rejected_in_a_scheduled_run(run):
     assert run["tools"] == []
     followup = run["provider_messages"][1][-1]["content"]
     assert "ask_user is not available in a scheduled run" in followup
-    assert run["saved"][0]["messages"][-1]["content"] == "รายงานจริง"
+    assert run["discord"] == ["รายงานจริง"]
 
 
 def test_tools_run_without_an_approval_and_the_answer_is_reported(run):
@@ -185,7 +137,6 @@ def test_tools_run_without_an_approval_and_the_answer_is_reported(run):
     assert any(spec["name"] == "run_command" for spec in run["tool_schemas"][0])
     system_prompt = run["provider_messages"][0][0]["content"]
     assert "<tool_call>" in system_prompt
-    assert run["saved"][0]["messages"][-1]["content"] == "🌤️ รายงานสภาพอากาศ: 30.52°C"
     assert run["discord"] == ["🌤️ รายงานสภาพอากาศ: 30.52°C"]
     assert run["updates"][-1]["last_status"] == "success"
 
@@ -236,7 +187,7 @@ def test_native_function_calls_are_executed_and_replayed(run, monkeypatch):
     assert tool["tool_call_id"] == "call_1"
     assert tool["tool_call_name"] == "run_command"
     assert '"stdout": "ok"' in tool["content"]
-    assert run["saved"][0]["messages"][-1]["content"] == "รายงานจาก native"
+    assert run["discord"] == ["รายงานจาก native"]
 
 
 def test_the_scheduled_prompt_tells_a_model_to_use_its_tools(run):
@@ -258,7 +209,6 @@ def test_a_placeholder_answer_marks_the_job_failed_and_is_not_sent(run):
 
     scheduler.execute_schedule(dict(JOB))
 
-    assert run["saved"] == []
     assert run["discord"] == []
     assert run["updates"][-1]["last_status"] == "failed"
     assert run["updates"][-1]["last_error"] == "approval_placeholder"
@@ -280,7 +230,6 @@ def test_a_request_for_user_input_marks_the_job_failed(run, answer):
 
     scheduler.execute_schedule(dict(JOB))
 
-    assert run["saved"] == []
     assert run["discord"] == []
     assert run["updates"][-1]["last_status"] == "failed"
     assert run["updates"][-1]["last_error"] == "asks_user"
@@ -291,7 +240,6 @@ def test_an_empty_answer_marks_the_job_failed(run):
 
     scheduler.execute_schedule(dict(JOB))
 
-    assert run["saved"] == []
     assert run["discord"] == []
     assert run["updates"][-1]["last_error"] == "empty_answer"
 
@@ -336,7 +284,7 @@ def test_a_provider_without_a_default_model_needs_an_explicit_model(run):
 
     # The main Gemini model must never be sent to another provider.
     assert run["settings"] == []
-    assert run["saved"] == []
+    assert run["provider_messages"] == []
     assert run["updates"][-1]["last_status"] == "failed"
     assert run["updates"][-1]["last_error"] == "provider_model_required"
 

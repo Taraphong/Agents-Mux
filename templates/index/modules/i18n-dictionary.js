@@ -569,7 +569,7 @@ export const I18N = {
     "schedule.cronWeekdays": "จันทร์-ศุกร์ 09:00",
     "schedule.cronMidnight": "ทุกวันเที่ยงคืน",
     "schedule.cronNote":
-      "งานจะใช้โมเดลตามที่เลือก และบันทึกผลลัพธ์เป็นประวัติการสนทนา งานที่มีการรันคำสั่งระบบจะไม่ทำงานอัตโนมัติ",
+      "งานจะใช้โมเดลตามที่เลือก รันแล้วจบโดยไม่สร้างบทสนทนาในแชท และส่งผลไปยัง Discord เมื่อระบุช่อง Discord ไว้",
     "schedule.namePlaceholder": "ชื่องาน เช่น สรุปข่าวประจำวัน",
     "schedule.presetTitle": "ตัวอย่างเวลา",
     "schedule.presetPlaceholder":
@@ -1600,7 +1600,7 @@ export const I18N = {
     "schedule.cronWeekdays": "Monday-Friday 09:00",
     "schedule.cronMidnight": "every day at midnight",
     "schedule.cronNote":
-      "Jobs use the selected model and save results to conversation history. Jobs that run system commands are not executed automatically.",
+      "Jobs use the selected model, finish without creating a chat conversation, and send results to Discord only when a Discord channel is set.",
     "schedule.namePlaceholder": "Job name, e.g. Daily news summary",
     "schedule.presetTitle": "Time presets",
     "schedule.presetPlaceholder":

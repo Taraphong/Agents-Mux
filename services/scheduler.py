@@ -1,8 +1,9 @@
 """The cron scheduler.
 
 One process at a time holds the scheduler lock, checks due jobs every 15
-seconds and runs each one in its own thread. Results go to the history store and,
-when configured, to Discord. This module never imports app.
+seconds and runs each one in its own thread. Each run is standalone: it finishes
+without writing a chat conversation, and sends its result to Discord when
+configured. This module never imports app.
 """
 
 import json
@@ -15,7 +16,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from core.config import (
-    SCHEDULE_CONTEXT_MESSAGES,
     SCHEDULE_LOCK_FILE,
     SCHEDULE_RETRY_DELAYS,
     SCHEDULE_TOOL_ROUNDS,
@@ -24,11 +24,6 @@ from core.config import (
     is_approval_placeholder,
 )
 from core.filelock import FileLock
-from core.history import (
-    find_schedule_conversation_id,
-    load_history_record,
-    save_history,
-)
 from core.live import publish as publish_live_change
 from core.log import log_event
 from core.prompts import agent_profile_prompt, service_keys_prompt
@@ -83,11 +78,6 @@ _USER_INPUT_REQUEST_RE = re.compile(
     r")"
 )
 
-# Earlier answers that say the report was sent to Discord teach the next run to
-# copy that sentence (or to ask for a webhook again) instead of following the
-# delivery note, so they are not replayed as examples.
-_DISCORD_DELIVERY_RE = re.compile(r"(?i)\bdiscord\b|webhook|เว็บฮุก")
-
 
 def schedule_time_note(now: datetime) -> str:
     """Tell the model the machine's real local time instead of letting it guess."""
@@ -129,38 +119,6 @@ class ScheduleConfigError(RuntimeError):
     def __init__(self, kind: str):
         super().__init__(kind)
         self.kind = kind
-
-
-def schedule_context_messages(
-    previous_messages: list[Any],
-    job_id: str = "",
-) -> list[dict[str, Any]]:
-    """Return the job's own previous answers to send to the provider.
-
-    Only assistant answers this scheduler wrote for the same job are kept.
-    Earlier prompts are stale instructions (a job prompt can change, and the
-    old one may still ask to send to a Discord channel), so the current job
-    instruction must be the only user request the model sees. Chat messages
-    share the job's conversation, and replaying them made a job answer "I
-    updated the scheduled job" instead of running its prompt. The approval
-    placeholder is page text and tool results are transient, so both are
-    dropped as well.
-    """
-    context: list[dict[str, Any]] = []
-    for message in previous_messages:
-        if not isinstance(message, dict):
-            continue
-        if message.get("role") != "assistant" or message.get("tool_result"):
-            continue
-        if job_id and str(message.get("schedule_id") or "") != job_id:
-            continue
-        content = str(message.get("content") or "")
-        if is_approval_placeholder(content) or schedule_answer_problem(content):
-            continue
-        if _DISCORD_DELIVERY_RE.search(content):
-            continue
-        context.append(message)
-    return context[-SCHEDULE_CONTEXT_MESSAGES:]
 
 
 def job_log_details(job: dict[str, Any] | None) -> dict[str, str]:
@@ -391,11 +349,12 @@ def schedule_answer_problem(answer: str) -> str:
 
 
 def execute_schedule(job: dict[str, Any]) -> None:
-    """Run one scheduled job, store its answer, and record the outcome.
+    """Run one scheduled job and record the outcome without a chat thread.
 
     The job may use tools, and only a real final answer counts as success: a
     placeholder, an unreadable tool call, or an empty reply is recorded as a
-    failure and never sent to Discord.
+    failure and never sent to Discord. Runs are independent and do not create
+    or update a conversation in chat history.
     """
     # The job list shows a running badge while the job works. The caller
     # normally registers the job before starting this thread; registering it
@@ -439,20 +398,9 @@ def execute_schedule(job: dict[str, Any]) -> None:
             )
             if part
         )
-        conversation_id = schedule_conversation_id(job)
-        record = load_history_record(conversation_id)
-        previous_messages = (
-            record.get("messages") if isinstance(record.get("messages"), list) else []
+        messages = clean_messages(
+            [{"role": "user", "content": job["prompt"]}], settings
         )
-        context_messages = schedule_context_messages(
-            previous_messages, str(job.get("id") or "")
-        )
-        prompt_message = {
-            "role": "user",
-            "content": job["prompt"],
-            "schedule_id": job["id"],
-        }
-        messages = clean_messages(context_messages + [prompt_message], settings)
         started_at = time.perf_counter()
         # The job's commands may read only the keys it declared: without this
         # gate a job could print any saved key or connector token.
@@ -464,7 +412,7 @@ def execute_schedule(job: dict[str, Any]) -> None:
         )
         allowlist_token = COMMAND_KEY_ALLOWLIST.set(allowed)
         try:
-            raw_answer, usage = run_schedule_turn(messages, settings, job)
+            raw_answer, _ = run_schedule_turn(messages, settings, job)
         finally:
             COMMAND_KEY_ALLOWLIST.reset(allowlist_token)
         answer = strip_tool_markers(str(raw_answer or "")).strip()
@@ -472,30 +420,11 @@ def execute_schedule(job: dict[str, Any]) -> None:
         problem = schedule_answer_problem(raw_answer)
         if problem:
             raise ScheduleAnswerError(problem)
-        save_history(
-            {
-                "id": conversation_id,
-                "title": record.get("title") or f"⏰ {job['name']}",
-                "created_at": record.get("created_at"),
-                "base_message_count": len(previous_messages),
-                "messages": [
-                    *previous_messages,
-                    prompt_message,
-                    {
-                        "role": "assistant",
-                        "content": answer,
-                        "duration_ms": duration_ms,
-                        "usage": usage,
-                        "schedule_id": job["id"],
-                    },
-                ],
-            }
-        )
         try:
             send_discord_schedule_result(job, answer)
         except Exception as exc:
-            # The answer is already saved in history, so a Discord delivery
-            # problem must not mark the AI run itself as failed.
+            # A Discord delivery problem must not mark the AI run itself as
+            # failed.
             log_event(
                 "schedule.discord_error",
                 f"Could not send scheduled job {job['name']} to Discord",
@@ -735,18 +664,3 @@ def start_scheduler() -> None:
     threading.Thread(
         target=schedule_loop, name="scheduled-ai-jobs", daemon=True
     ).start()
-
-
-def schedule_conversation_id(job: dict[str, Any]) -> str:
-    """Resolve one stable history conversation per scheduled job and persist it."""
-    conversation_id = str(job.get("conversation_id") or "").strip()
-    if re.fullmatch(r"[a-f0-9-]{36}", conversation_id):
-        return conversation_id
-    conversation_id = find_schedule_conversation_id(str(job.get("id") or "")) or str(
-        uuid.uuid4()
-    )
-    job["conversation_id"] = conversation_id
-    job_id = str(job.get("id") or "").strip()
-    if job_id:
-        update_schedule(job_id, conversation_id=conversation_id)
-    return conversation_id
