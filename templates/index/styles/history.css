@@ -1,11 +1,4 @@
 
-.history-title {
-  color: #64748b;
-  font-size: 0.75rem;
-  padding: 8px 10px 5px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
 #history-list {
   /* The sidebar scrolls as one bar: the list grows with its content and the
      <aside> does the scrolling, so the brand and navigation move with it
@@ -111,12 +104,6 @@ body.light-theme .history-action {
 #history-modal {
   z-index: 60;
 }
-.history-title {
-  margin-top: 14px;
-  color: var(--dim);
-  font-size: 0.68rem;
-  letter-spacing: 0.1em;
-}
 .history-row {
   border-radius: 4px;
   background: transparent;
@@ -128,7 +115,6 @@ body.light-theme .history-action {
   color: var(--muted);
   padding: 8px 6px 8px 10px;
 }
-body.light-theme .history-title,
 body.light-theme .history-day {
   color: #607089;
 }
@@ -155,7 +141,6 @@ body:not(.light-theme) .history-actions .history-action:hover {
   background: transparent;
   color: #ffffff;
 }
-body.light-theme .history-title,
 body.light-theme .history-day {
   color: var(--dim);
 }
@@ -167,7 +152,6 @@ body.light-theme .history-row:hover .history-item,
 body.light-theme .history-action:hover {
   color: var(--text);
 }
-.history-title,
 .history-day {
   color: var(--dim);
   letter-spacing: 0.12em;

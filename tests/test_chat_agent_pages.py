@@ -113,11 +113,13 @@ def test_history_lists_both_modes_together(page_client):
     assert listed_titles(page_client, "agent") == ["Agent turn"]
 
 
-def test_the_chat_page_has_no_history_mode_filter(page_client):
+def test_the_chat_page_has_no_history_mode_filter_or_heading(page_client):
     body = page_client.get("/").data.decode("utf-8")
 
     assert "history-filter" not in body
     assert "sidebar.historyFilterAria" not in body
+    assert "history-title" not in body
+    assert 'data-i18n="sidebar.history"' not in body
 
 
 def test_a_conversation_saved_without_a_kind_belongs_to_plain_chat(page_client):
