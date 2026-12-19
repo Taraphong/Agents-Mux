@@ -3,8 +3,23 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const failures = [];
+
+function pageMarkup(page) {
+  const pageRoot = path.join(root, "templates", page);
+  const files = [path.join(pageRoot, `${page}.html`)];
+  const partialRoot = path.join(pageRoot, "partials");
+  if (fs.existsSync(partialRoot)) {
+    files.push(
+      ...fs.readdirSync(partialRoot)
+        .filter((file) => file.endsWith(".html"))
+        .sort()
+        .map((file) => path.join(partialRoot, file)),
+    );
+  }
+  return files.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+}
 
 function dictionaryFrom(source, name) {
   const marker = `const ${name} = {`;
@@ -27,7 +42,7 @@ function checkPage(page, dictionaryFile, dictionaryName, scriptFiles) {
   for (const key of th) if (!en.has(key)) failures.push(`${page}: English is missing ${key}`);
   for (const key of en) if (!th.has(key)) failures.push(`${page}: Thai is missing ${key}`);
 
-  const html = fs.readFileSync(path.join(root, `templates/${page}/${page}.html`), "utf8");
+  const html = pageMarkup(page);
   const used = new Set();
   for (const match of html.matchAll(/data-i18n(?:-placeholder|-title|-aria-label)?="([^"]+)"/g)) {
     used.add(match[1]);
@@ -56,10 +71,11 @@ function checkPage(page, dictionaryFile, dictionaryName, scriptFiles) {
   console.log(`${page}: ${th.size} Thai / ${en.size} English keys, ${used.size} static keys checked`);
 }
 
-checkPage("index", "templates/index/i18n.js", "I18N", [
-  ...fs.readdirSync(path.join(root, "templates/index"))
+checkPage("index", "templates/index/modules/i18n-dictionary.js", "I18N", [
+  ...fs.readdirSync(path.join(root, "templates/index/modules"))
     .filter((file) => file.endsWith(".js"))
-    .map((file) => `templates/index/${file}`),
+    .map((file) => `templates/index/modules/${file}`),
+  "templates/index/index.js",
 ]);
 checkPage("pair", "templates/pair/pair.js", "STRINGS", ["templates/pair/pair.js"]);
 

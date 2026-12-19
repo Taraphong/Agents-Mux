@@ -1,4 +1,4 @@
-"""Tests for scripts/check_css_braces.py.
+"""Tests for scripts/checks/check_css_braces.py.
 
 The checker lives outside the package, so it is loaded by path. It exists to
 catch a missing brace that a browser accepts silently (CSS nesting turns every
@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = PROJECT_ROOT / "scripts" / "check_css_braces.py"
+SCRIPT = PROJECT_ROOT / "scripts" / "checks" / "check_css_braces.py"
 
 
 @pytest.fixture(scope="module")
 def checker():
-    """Load scripts/check_css_braces.py as a module."""
+    """Load scripts/checks/check_css_braces.py as a module."""
     spec = importlib.util.spec_from_file_location("check_css_braces", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

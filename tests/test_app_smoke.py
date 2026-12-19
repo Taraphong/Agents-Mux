@@ -49,16 +49,16 @@ def test_api_route_is_routed(app_module):
 def test_index_component_assets_are_served_from_disk(app_module):
     client = app_module.app.test_client()
     for filename in (
-        "api.js",
-        "chat.js",
-        "history.js",
-        "i18n.js",
-        "settings.js",
-        "schedules.js",
-        "work-offer.js",
-        "chat.css",
-        "settings.css",
-        "history.css",
+        "modules/api.js",
+        "modules/chat.js",
+        "modules/history.js",
+        "modules/i18n.js",
+        "modules/settings.js",
+        "modules/schedules.js",
+        "modules/work-offer.js",
+        "styles/chat.css",
+        "styles/settings.css",
+        "styles/history.css",
     ):
         response = client.get(f"/templates/index/{filename}")
         assert response.status_code == 200, filename
@@ -69,16 +69,16 @@ def test_asset_cache_is_immutable_only_for_the_current_mtime(app_module):
     from core.config import ASSET_CACHE_CONTROL, TEMPLATES_ROOT
 
     client = app_module.app.test_client()
-    mtime = (TEMPLATES_ROOT / "index" / "settings.css").stat().st_mtime_ns
+    mtime = (TEMPLATES_ROOT / "index" / "styles" / "settings.css").stat().st_mtime_ns
 
-    versioned = client.get(f"/templates/index/settings.css?v={mtime}")
+    versioned = client.get(f"/templates/index/styles/settings.css?v={mtime}")
     assert versioned.status_code == 200
     assert versioned.headers["Cache-Control"] == ASSET_CACHE_CONTROL
 
     # Nested imports (@import, ES modules) have no current mtime in their URL,
     # so a deploy must reach browsers that already cached the file.
     for query in ("", "?v=0", f"?v={mtime + 1}", "?v=not-a-number"):
-        response = client.get(f"/templates/index/settings.css{query}")
+        response = client.get(f"/templates/index/styles/settings.css{query}")
         assert response.status_code == 200, query
         assert response.headers["Cache-Control"] == "no-cache", query
 
@@ -93,7 +93,9 @@ def test_index_page_loads_javascript_as_an_es_module():
 def test_error_notices_use_an_accessible_in_page_alert_dialog():
     from core.config import TEMPLATES_ROOT
 
-    source = (TEMPLATES_ROOT / "index" / "index.js").read_text(encoding="utf-8")
+    source = (TEMPLATES_ROOT / "index" / "modules" / "ui-utils.js").read_text(
+        encoding="utf-8"
+    )
     assert 'setAttribute("role", "alertdialog")' in source
     assert 'setAttribute("aria-modal", "true")' in source
     assert 'setAttribute("aria-describedby", "app-error-dialog-message")' in source

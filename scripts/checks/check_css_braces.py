@@ -7,8 +7,8 @@ section of styles can stop matching with no console message and no red build.
 This check turns that silent failure into a non-zero exit.
 
 Usage:
-    python3 scripts/check_css_braces.py              # every templates/**/*.css
-    python3 scripts/check_css_braces.py file.css ...  # only these files
+    python3 scripts/checks/check_css_braces.py              # every templates/**/*.css
+    python3 scripts/checks/check_css_braces.py file.css ...  # only these files
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TARGET = ROOT / "templates"
 
 

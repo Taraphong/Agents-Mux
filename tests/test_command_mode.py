@@ -145,9 +145,16 @@ def test_the_page_offers_exactly_the_two_modes():
     """The select has Manual and Auto, and Fast+ is gone."""
     from pathlib import Path
 
-    html = (
-        Path(__file__).resolve().parents[1] / "templates" / "index" / "index.html"
-    ).read_text(encoding="utf-8")
+    page_root = Path(__file__).resolve().parents[1] / "templates" / "index"
+    html = "\n".join(
+        [
+            (page_root / "index.html").read_text(encoding="utf-8"),
+            *(
+                path.read_text(encoding="utf-8")
+                for path in sorted((page_root / "partials").glob("*.html"))
+            ),
+        ]
+    )
 
     start = html.index('id="chat-command-mode"')
     select = html[start : html.index("</select>", start)]

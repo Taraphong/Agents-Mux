@@ -2,22 +2,23 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { ACTIVE_TURN_FUTURE_TOLERANCE_MS, ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/active-turn.js";
-import { installLanguageAwareFetch } from "../../templates/index/api.js";
-import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/chat.js";
-import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/history.js";
-import { I18N, setCurrentLanguage, t } from "../../templates/index/i18n.js";
-import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/settings.js";
-import { scheduleRetryText, schedulesSignature } from "../../templates/index/schedules.js";
-import { createViewRefresh } from "../../templates/index/view-refresh.js";
-import { createLiveUpdates } from "../../templates/index/live.js";
-import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "../../templates/index/live-state.js";
+import { ACTIVE_TURN_FUTURE_TOLERANCE_MS, ACTIVE_TURN_TTL_MS, forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn, resumeCandidate } from "../../templates/index/modules/active-turn.js";
+import { installLanguageAwareFetch } from "../../templates/index/modules/api.js";
+import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/modules/chat.js";
+import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/modules/history.js";
+import { I18N, setCurrentLanguage, t } from "../../templates/index/modules/i18n.js";
+import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/modules/settings.js";
+import { scheduleRetryText, schedulesSignature } from "../../templates/index/modules/schedules.js";
+import { createViewRefresh } from "../../templates/index/modules/view-refresh.js";
+import { createLiveUpdates } from "../../templates/index/modules/live.js";
+import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "../../templates/index/modules/live-state.js";
+import { createPromptHistory } from "../../templates/index/modules/prompt-history.js";
 import {
   markSeen,
   parseSeen,
   seedSeen,
   unreadIds,
-} from "../../templates/index/history-seen.js";
+} from "../../templates/index/modules/history-seen.js";
 
 test("a running turn is stored so a reload can attach to it", () => {
   const now = 1_000_000;
@@ -59,7 +60,7 @@ test("opening a conversation reattaches its running turn", async () => {
   // openConversation() owns the DOM, so this guards the call that made the
   // waiting animation come back; the rest of the page code is not testable here.
   const source = await readFile(
-    new URL("../../templates/index/index.js", import.meta.url),
+    new URL("../../templates/index/modules/history.js", import.meta.url),
     "utf8",
   );
   const start = source.indexOf("async function openConversation(");
@@ -179,6 +180,48 @@ test("a view refresh polls only on its own visible view", () => {
   hidden = false; refresh.onVisibilityChange(); assert.equal(calls, 2);
   refresh.stop(); assert.equal(clears, 1);
   assert.equal(schedulesSignature([{ id: "a", last_run_at: "old" }]), schedulesSignature([{ id: "a", last_run_at: "new" }]));
+});
+
+test("prompt history recalls per conversation and restores the draft", () => {
+  let conversationId = null;
+  let sessionToken = 1;
+  const input = {
+    value: "draft",
+    selectionStart: 5,
+    selectionEnd: 5,
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    },
+  };
+  const history = createPromptHistory({
+    getInput: () => input,
+    getConversationId: () => conversationId,
+    getSessionToken: () => sessionToken,
+    resizeInput: () => {},
+    updateSendState: () => {},
+  });
+  history.remember("first");
+  history.remember("second");
+  assert.equal(history.recall(1), true);
+  assert.equal(input.value, "second");
+  assert.equal(history.recall(1), true);
+  assert.equal(input.value, "first");
+  assert.equal(history.recall(-1), true);
+  assert.equal(input.value, "second");
+  assert.equal(history.recall(-1), true);
+  assert.equal(input.value, "draft");
+  conversationId = "chat-1";
+  history.seed([{ role: "user", content: "saved" }, { role: "assistant", content: "answer" }]);
+  input.value = "new";
+  input.selectionStart = 3;
+  input.selectionEnd = 3;
+  assert.equal(history.recall(1), true);
+  assert.equal(input.value, "saved");
+  sessionToken += 1;
+  conversationId = null;
+  input.value = "fresh";
+  assert.equal(history.recall(1), false);
 });
 
 test("live changes merge into one refresh and a dropped stream reconnects", () => {

@@ -257,8 +257,10 @@ path แบบ relative ที่ส่งให้ `list_files`, `read_file`, `
 | `services/` | Scheduler แบบ cron และ Discord bot (ถ้าเปิดใช้) | ใช่ |
 | `routes/` | Blueprint ของหน้าแชตและหน้าจับคู่ | ใช่ |
 | `core/memory/` | ระบบคัดกรองความจำเบื้องหลัง (Light/REM/Deep) | ใช่ |
-| `templates/index/` | HTML, CSS, JS ของหน้าแชต (chat, settings, schedule, logs, about) | ใช่ |
+| `templates/index/` | entrypoint ของหน้าแชต โดย `modules/` เก็บฟีเจอร์ JavaScript และ `styles/` เก็บ CSS ของแต่ละส่วน | ใช่ |
 | `templates/pair/` | HTML, CSS, JS ของหน้าจับคู่ | ใช่ |
+| `scripts/checks/` | การตรวจสอบ CSS, accessibility และ UI สองภาษาแบบอัตโนมัติ | ใช่ |
+| `scripts/hooks/` | Git hooks สำหรับตรวจความปลอดภัยของ repository | ใช่ |
 | `skills/` | Skill หนึ่งโฟลเดอร์ต่อหนึ่ง Skill: `SKILL.md` และ `scripts/`, `references/`, `assets/` ตามที่จำเป็น | ใช่ (ยกเว้น Skill ที่คุณเพิ่มเอง) |
 | `install.sh`, `start_web.sh`, `update.sh` | ตัวติดตั้ง ตัวควบคุมโปรเซส และตัวอัปเดต | ใช่ |
 | `.env` | API key และการตั้งค่าตอนรัน | ไม่ |
