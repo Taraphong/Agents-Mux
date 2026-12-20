@@ -417,6 +417,18 @@ export const I18N = {
     "settings.agentInstructionsTitle": "คำสั่งประจำ Agent",
     "settings.agentInstructionsHint":
       "System prompt ที่กำหนดบุคลิกและข้อกำหนดของ Agent",
+    "settings.agentsMdTitle": "AGENTS.md (คำสั่งของ host)",
+    "settings.agentsMdHint":
+      "ไฟล์ AGENTS.md ในโฟลเดอร์แอปบน host ใช้กำหนดคำสั่งให้ Agent อ่านและทำตามทุกบทสนทนา — Agent แก้ไขไฟล์นี้ได้ผ่านเครื่องมือ update_agents_md",
+    "settings.agentsMdEnable": "อ่าน AGENTS.md และทำตาม",
+    "settings.agentsMdContentLabel": "เนื้อหา AGENTS.md",
+    "settings.agentsMdPlaceholder":
+      "เขียนคำสั่งที่ต้องการให้ Agent ทำตามทุกครั้ง...",
+    "settings.agentsMdContentHint":
+      "บันทึกได้สูงสุด 20,000 ไบต์ เนื้อหาจะถูกส่งใน prompt เมื่อเปิดใช้งานด้านบน",
+    "settings.saveAgentsMd": "บันทึก AGENTS.md",
+    "settings.agentsMdSaved": "บันทึก AGENTS.md แล้ว",
+    "settings.agentsMdSaveFailed": "บันทึก AGENTS.md ไม่สำเร็จ",
     "settings.skillsCardTitle": "Skills",
     "settings.skillsCardHint":
       "เลือก Skill ที่จะใช้กับ Agent หรือสร้าง Skill ใหม่จากที่นี่",
@@ -691,6 +703,7 @@ export const I18N = {
     "tool.name.run_command": "รันคำสั่ง",
     "tool.name.list_files": "ดูรายการไฟล์",
     "tool.name.create_skill": "สร้าง skill",
+    "tool.name.update_agents_md": "แก้ไข AGENTS.md",
     "tool.name.create_schedule": "สร้างงานตามเวลา",
     "tool.name.list_schedules": "ดูงานตามเวลา",
     "tool.name.update_schedule": "แก้ไขงานตามเวลา",
@@ -1471,6 +1484,18 @@ export const I18N = {
     "settings.agentInstructionsTitle": "Agent instructions",
     "settings.agentInstructionsHint":
       "The system prompt that defines the agent's persona and rules",
+    "settings.agentsMdTitle": "AGENTS.md (host instructions)",
+    "settings.agentsMdHint":
+      "The AGENTS.md file in the app folder on this host gives the agent instructions to read and follow in every conversation. The agent can edit it through the update_agents_md tool.",
+    "settings.agentsMdEnable": "Read AGENTS.md and follow it",
+    "settings.agentsMdContentLabel": "AGENTS.md content",
+    "settings.agentsMdPlaceholder":
+      "Write instructions the agent should follow every time...",
+    "settings.agentsMdContentHint":
+      "Up to 20,000 bytes. The content is sent in the prompt while the toggle above is on.",
+    "settings.saveAgentsMd": "Save AGENTS.md",
+    "settings.agentsMdSaved": "AGENTS.md saved",
+    "settings.agentsMdSaveFailed": "Could not save AGENTS.md",
     "settings.skillsCardTitle": "Skills",
     "settings.skillsCardHint":
       "Pick the skills that guide the agent, or add a new one here",
@@ -1744,6 +1769,7 @@ export const I18N = {
     "tool.name.run_command": "Run command",
     "tool.name.list_files": "List files",
     "tool.name.create_skill": "Create skill",
+    "tool.name.update_agents_md": "Update AGENTS.md",
     "tool.name.create_schedule": "Create schedule",
     "tool.name.list_schedules": "List schedules",
     "tool.name.update_schedule": "Update schedule",

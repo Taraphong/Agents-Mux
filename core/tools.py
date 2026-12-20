@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from core.agents_md import save_agents_md
 from core.boolean import parse_bool
 from core.config import (
     APPROVAL_TTL_SECONDS,
@@ -527,6 +528,27 @@ def _handle_create_skill(arguments: dict[str, Any], approved: bool) -> dict[str,
         f"Created skill {created['name']}",
         tool="create_skill",
         path=result["path"],
+    )
+    return result
+
+
+def _handle_update_agents_md(
+    arguments: dict[str, Any], approved: bool
+) -> dict[str, Any]:
+    if not approved:
+        raise PermissionError("Updating AGENTS.md needs approval first")
+    saved = save_agents_md(arguments.get("content"))
+    result = tool_ok(
+        "update_agents_md",
+        path=saved["path"],
+        bytes=saved["bytes"],
+    )
+    log_event(
+        "tool.success",
+        "Updated host AGENTS.md",
+        tool="update_agents_md",
+        path=result["path"],
+        bytes=result["bytes"],
     )
     return result
 
@@ -1105,6 +1127,29 @@ TOOL_REGISTRY.register(
             "additionalProperties": False,
         },
         handler=_handle_create_skill,
+        approval_required=True,
+    )
+)
+TOOL_REGISTRY.register(
+    ToolSpec(
+        name="update_agents_md",
+        description=(
+            "สร้างหรือเขียนทับไฟล์ AGENTS.md บน host ด้วยเนื้อหาใหม่ทั้งหมด "
+            "ใช้เมื่อผู้ใช้ขอให้เพิ่ม แก้ไข หรือลบคำสั่งประจำ host "
+            "ต้องได้รับการอนุมัติจากผู้ใช้ก่อนทุกครั้ง"
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "description": "เนื้อหาใหม่ทั้งหมดของ AGENTS.md",
+                },
+            },
+            "required": ["content"],
+            "additionalProperties": False,
+        },
+        handler=_handle_update_agents_md,
         approval_required=True,
     )
 )

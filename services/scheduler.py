@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
+from core.agents_md import agents_md_prompt
 from core.config import (
     SCHEDULE_LOCK_FILE,
     SCHEDULE_RETRY_DELAYS,
@@ -389,6 +390,7 @@ def execute_schedule(job: dict[str, Any]) -> None:
             for part in (
                 settings.get("system_prompt", ""),
                 agent_profile_prompt(settings),
+                agents_md_prompt(settings),
                 skills_prompt(settings),
                 service_keys_prompt(settings, job.get("key_names")),
                 JOB_RUN_GUIDANCE,

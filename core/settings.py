@@ -14,6 +14,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from core.boolean import parse_bool
 from core.config import (
     AGENT_TOOL_TIMEOUT_MAX,
     AGENT_TOOL_TIMEOUT_MIN,
@@ -49,6 +50,7 @@ DEFAULT_SETTINGS = {
     "visible_providers": [],
     "base_url": os.getenv("AI_BASE_URL", ""),
     "system_prompt": "You are a polite, clear AI assistant who helps the user achieve their goals.",
+    "agents_md_enabled": True,
     "temperature": 0.7,
     "max_tokens": 2048,
     "top_p": 1,
@@ -481,6 +483,9 @@ def load_settings() -> dict[str, Any]:
         )
         settings["agent_tool_timeouts"] = normalize_tool_timeouts(
             settings.get("agent_tool_timeouts")
+        )
+        settings["agents_md_enabled"] = parse_bool(
+            settings.get("agents_md_enabled", True), True
         )
         settings["custom_api_keys"] = stored_custom_api_keys(settings)
         settings["connectors"] = normalize_connectors(settings.get("connectors"))

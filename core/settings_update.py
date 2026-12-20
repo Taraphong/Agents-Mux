@@ -58,6 +58,7 @@ ALLOWED_SETTING_KEYS = {
     "visible_providers",
     "base_url",
     "system_prompt",
+    "agents_md_enabled",
     "skills",
     "temperature",
     "max_tokens",
@@ -290,6 +291,9 @@ def apply_settings_payload(
     )
     current["agent_tool_timeouts"] = normalize_tool_timeouts(
         current.get("agent_tool_timeouts")
+    )
+    current["agents_md_enabled"] = parse_bool(
+        current.get("agents_md_enabled", True), True
     )
     current["update"] = normalize_update_settings(current.get("update"))
     current["temperature"] = _bounded_number(

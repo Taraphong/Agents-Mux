@@ -6,6 +6,11 @@ which registers this blueprint.
 """
 
 from core import live
+from core.agents_md import (
+    AGENTS_MD_MAX_BYTES,
+    read_agents_md,
+    save_agents_md,
+)
 from core.boolean import parse_bool
 from flask import (
     Blueprint,
@@ -35,6 +40,7 @@ from core.config import (
     AGENT_CONTINUE_MAX_CHARS,
     AGENT_CONTINUE_MAX_MESSAGES,
     AGENT_MAX_ROUNDS,
+    AGENTS_MD_FILE,
     APPROVAL_PLACEHOLDER,
     APPROVAL_TTL_SECONDS,
     is_approval_placeholder,
@@ -269,6 +275,10 @@ def tools_get():
                 {
                     "name": "create_skill",
                     "approval_required": "create_skill" in required,
+                },
+                {
+                    "name": "update_agents_md",
+                    "approval_required": "update_agents_md" in required,
                 },
                 {
                     "name": "create_schedule",
@@ -1138,6 +1148,51 @@ def skills_delete(name: str):
         return jsonify(
             {"error": status_message(request_language(), "skill_delete_failed")}
         ), 400
+
+
+@index_bp.get("/api/agents-md")
+def agents_md_get():
+    """Return the host AGENTS.md content for the Settings editor."""
+    try:
+        content = read_agents_md()
+    except (OSError, ValueError, PermissionError):
+        return jsonify(
+            {"error": status_message(request_language(), "agents_md_read_failed")}
+        ), 400
+    return jsonify(
+        {
+            "content": content,
+            "path": str(AGENTS_MD_FILE),
+            "max_bytes": AGENTS_MD_MAX_BYTES,
+        }
+    )
+
+
+@index_bp.put("/api/agents-md")
+def agents_md_put():
+    """Save the host AGENTS.md content from the Settings editor."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("content"), str):
+        return jsonify(
+            {"error": status_message(request_language(), "agents_md_content_invalid")}
+        ), 400
+    try:
+        saved = save_agents_md(body["content"])
+    except ValueError:
+        return jsonify(
+            {"error": status_message(request_language(), "agents_md_content_invalid")}
+        ), 400
+    except (OSError, PermissionError):
+        return jsonify(
+            {"error": status_message(request_language(), "agents_md_save_failed")}
+        ), 400
+    log_event(
+        "agents_md.saved",
+        "Saved host AGENTS.md from the settings page",
+        path=saved["path"],
+        bytes=saved["bytes"],
+    )
+    return jsonify({"ok": True, "path": saved["path"], "bytes": saved["bytes"]})
 
 
 @index_bp.get("/api/status")
