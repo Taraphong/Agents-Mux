@@ -312,6 +312,12 @@ test("the page mirrors the server queue and stops only the running task", async 
   const html = await readFile(new URL("../../templates/index/partials/chat.html", import.meta.url), "utf8");
   assert.ok(html.includes('id="task-queue-warning"'));
   assert.ok(html.includes('id="task-queue-pause"'));
+  // The queue waits outside the composer card, directly above the input box.
+  const queueIndex = html.indexOf('id="task-queue"');
+  const warningIndex = html.indexOf('id="task-queue-warning"');
+  const formIndex = html.indexOf('id="chat-form"');
+  assert.ok(queueIndex > 0 && queueIndex < formIndex);
+  assert.ok(warningIndex > queueIndex && warningIndex < formIndex);
       const i18n = await readFile(new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url), "utf8");
   for (const key of [
     "queue.saveFailed",

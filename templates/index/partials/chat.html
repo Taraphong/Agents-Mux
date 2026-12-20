@@ -43,6 +43,36 @@
                   <span data-i18n="history.startedNew">เริ่มบทสนทนาใหม่</span>
                 </div>
               </div>
+              <div id="task-queue" class="task-queue" hidden>
+                <div class="task-queue-head">
+                  <span class="task-queue-title" data-i18n="queue.title"
+                    >คิวงาน</span
+                  >
+                  <span class="task-queue-head-actions">
+                    <span id="task-queue-count" class="task-queue-count"></span>
+                    <button
+                      id="task-queue-pause"
+                      class="task-queue-pause"
+                      type="button"
+                      aria-pressed="false"
+                    >
+                      พักคิว
+                    </button>
+                  </span>
+                </div>
+                <ol
+                  id="task-queue-list"
+                  class="task-queue-list"
+                  aria-label="คิวงาน"
+                  data-i18n-aria-label="queue.title"
+                ></ol>
+              </div>
+              <p
+                id="task-queue-warning"
+                class="task-queue-warning"
+                role="alert"
+                hidden
+              ></p>
               <form class="chat-form" id="chat-form">
                 <div
                   id="slash-menu"
@@ -90,36 +120,6 @@
                   data-i18n-placeholder="chat.placeholder"
                   data-i18n-aria-label="chat.placeholder"
                 ></textarea>
-                <div id="task-queue" class="task-queue" hidden>
-                  <div class="task-queue-head">
-                    <span class="task-queue-title" data-i18n="queue.title"
-                      >คิวงาน</span
-                    >
-                    <span class="task-queue-head-actions">
-                      <span id="task-queue-count" class="task-queue-count"></span>
-                      <button
-                        id="task-queue-pause"
-                        class="task-queue-pause"
-                        type="button"
-                        aria-pressed="false"
-                      >
-                        พักคิว
-                      </button>
-                    </span>
-                  </div>
-                  <ol
-                    id="task-queue-list"
-                    class="task-queue-list"
-                    aria-label="คิวงาน"
-                    data-i18n-aria-label="queue.title"
-                  ></ol>
-                </div>
-                <p
-                  id="task-queue-warning"
-                  class="task-queue-warning"
-                  role="alert"
-                  hidden
-                ></p>
                 <div class="chat-tools">
                   <div class="chat-tools-left">
                     <button
