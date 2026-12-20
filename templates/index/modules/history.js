@@ -133,6 +133,7 @@ export function installHistory(dependencies) {
     showNotice,
     messages,
     pendingHistoryAppends,
+    pendingHistoryDeletions,
     context,
     promptHistory,
     renderMessages,
@@ -458,6 +459,10 @@ async function deleteHistory(id) {
 }
 /** @param {string} id */
 async function deleteHistoryImmediately(id) {
+  // A deletion already in progress for this ID must not start another request,
+  // whether it came from Shift-click or Shift+Delete on the keyboard.
+  if (pendingHistoryDeletions.has(id)) return;
+  pendingHistoryDeletions.add(id);
   try {
     await deleteHistory(id);
   } catch (error) {
@@ -466,6 +471,9 @@ async function deleteHistoryImmediately(id) {
     $("history-modal-text").textContent = error.message;
     $("history-modal-input").style.display = "none";
     $("history-modal-confirm").style.display = "none";
+  } finally {
+    // Release the ID so a failed deletion stays retryable.
+    pendingHistoryDeletions.delete(id);
   }
 }
 /** @type {string|null} */

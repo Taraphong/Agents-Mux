@@ -176,6 +176,7 @@ const conversationStore = installConversationStore({
 });
 const {
   pendingHistoryAppends,
+  pendingHistoryDeletions,
   newMessageId,
   queuePendingAppend,
   flushPendingAppends,
@@ -692,6 +693,7 @@ const historyPanel = installHistory({
   showNotice,
   messages: runtime.messages,
   pendingHistoryAppends,
+  pendingHistoryDeletions,
   context,
   promptHistory,
   renderMessages,

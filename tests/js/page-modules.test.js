@@ -78,6 +78,27 @@ test("shift-delete removes a history row without the confirmation dialog", async
   assert.ok(source.includes("void deleteHistoryImmediately(row.dataset.historyRow)"));
 });
 
+test("shift-delete refuses a second request while one deletion is in flight", async () => {
+  const source = await readFile(
+    new URL("../../templates/index/modules/history.js", import.meta.url),
+    "utf8",
+  );
+  // Both the Shift-click and the keyboard handler call deleteHistoryImmediately,
+  // so one guard covers both callers. The ID is held while the request runs and
+  // released in a finally so a failed deletion stays retryable.
+  const start = source.indexOf("async function deleteHistoryImmediately(");
+  assert.ok(start >= 0, "deleteHistoryImmediately must exist");
+  const body = source.slice(
+    start,
+    source.indexOf("\nasync function ", start + 1),
+  );
+  assert.ok(body.includes("pendingHistoryDeletions.has(id)"), "must guard pending ID");
+  assert.ok(body.includes("pendingHistoryDeletions.add(id)"), "must track pending ID");
+  assert.ok(body.includes("finally"), "must release the ID in a finally block");
+  assert.ok(body.includes("pendingHistoryDeletions.delete(id)"), "must release the ID");
+  assert.ok(body.includes("await deleteHistory(id)"), "must still perform the delete");
+});
+
 test("translations switch language and interpolate values", () => {
   const storage = { value: "", getItem() { return this.value; }, setItem(_key, value) { this.value = value; } };
   assert.equal(setCurrentLanguage("th", storage), "th");
