@@ -539,7 +539,7 @@ def redeliver_discord(job_id: str) -> tuple[bool, str | None]:
             discord_delivered=False,
             discord_error=error,
         )
-        return False, error
+        return False, "schedule_discord_redeliver_failed"
     moment = datetime.now().astimezone()
     update_schedule(
         job_id,
