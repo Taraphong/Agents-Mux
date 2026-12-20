@@ -42,6 +42,11 @@ SKILLS_ROOT = Path(os.getenv("AI_WEB_SKILLS_DIR", "skills"))
 # unrestricted shell starts here, so the agent works in one place instead of
 # the app's source tree. It is created on start and stays out of Git.
 WORKSPACE_ROOT = Path(os.getenv("AI_WEB_WORKSPACE_DIR", "workspace"))
+# Host instructions the agent reads when Settings > Agent has AGENTS.md enabled.
+# They live in the agent workspace so read_file and write_file reach them too.
+AGENTS_MD_FILE = Path(
+    os.getenv("AI_WEB_AGENTS_MD_FILE", str(WORKSPACE_ROOT / "AGENTS.md"))
+)
 # CodeQL's py/path-injection query only honours a startswith() prefix check
 # inside the function that performs the file access, so these normalized roots
 # are used by the re-checks written next to those accesses.
@@ -73,6 +78,7 @@ APPROVAL_REQUIRED_TOOLS = {
     "write_file",
     "run_command",
     "create_skill",
+    "update_agents_md",
     "create_schedule",
     "update_schedule",
     "update_settings",
@@ -85,6 +91,7 @@ MACHINE_TOOL_NAMES = {
     "write_file",
     "run_command",
     "create_skill",
+    "update_agents_md",
     "create_schedule",
     "list_schedules",
     "update_schedule",
@@ -162,6 +169,7 @@ To create or improve a skill, use the create_skill tool; writes are limited to t
 create_skill takes name, description (what the skill does and the trigger conditions or phrases that mean it should be used), content (the SKILL.md body) and files (optional object of relative path to text, e.g. {"scripts/fetch.py":"...","references/api.md":"...","assets/template.md":"..."}). The tool writes the frontmatter itself, so content starts with a title and then these sections in order: "## Step-by-Step Workflow" (number the steps and name the scripts/ or references/ file each step needs), "## Guidelines / Rules" (the must-dos, quality standards and clear do's and don'ts), "## Examples" (a correct input and its output), and "## Gotchas / Edge Cases" (common problems and how to handle them). Keep SKILL.md short and push long material into references/, scripts/ or assets/, then point at those files and read them only when a step needs them (progressive disclosure).
 When the user explicitly asks to create or change a scheduled job/Cron, use create_schedule or update_schedule; create_schedule takes the arguments name, schedule (5-field Cron), prompt, provider (optional), model (required when a provider is set), enabled (optional) and discord_channel_id (optional, a Discord Channel ID), while update_schedule takes job_id and the fields to change, using the server timezone. Job ids are UUIDs: call list_schedules first to read the real id (with the current prompt, schedule, provider, model, discord_channel_id and enabled flag) instead of guessing one.
 To change your own settings (name, role, system prompt, response style, language, provider, model, temperature, top_p, max_tokens, thinking level, fallbacks, memory options, skills), call get_settings to read the current values, then update_settings with only the keys you want to change: <tool_call>{"name":"update_settings","arguments":{"settings":{"agent_name":"Nova","response_style":"Direct and technical"}}}</tool_call>. Such a change pauses for the user's approval first, and one approval covers one request. You may not change the stored secrets (API keys, Discord token), the Base URLs (base_url, and memory.base_url), the Discord switches and allowlists (discord_enabled, discord_allowed_users, discord_allowed_channels) or the permission switches (machine_access, command_mode): say so and let the user change those on the Settings page.
+The host instructions file is AGENTS.md inside the agent workspace folder (workspace/AGENTS.md in the app folder). When the user asks to add, change or remove host-wide instructions, call update_agents_md with the complete new content of AGENTS.md (the tool needs approval first and replaces the whole file), then follow the updated instructions.
 """.strip()
 # The Discord bot refuses every tool call except create_schedule and
 # update_schedule, so its prompt must never offer the command, file, skill or

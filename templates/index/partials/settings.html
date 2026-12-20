@@ -678,6 +678,52 @@
                     </div>
                   </div>
                   <div class="card">
+                    <h2 data-i18n="settings.agentsMdTitle">
+                      AGENTS.md (คำสั่งของ host)
+                    </h2>
+                    <p class="hint" data-i18n="settings.agentsMdHint">
+                      ไฟล์ AGENTS.md ในโฟลเดอร์ workspace/ บน host
+                      ใช้กำหนดคำสั่งให้ Agent อ่านและทำตามทุกบทสนทนา —
+                      Agent แก้ไขไฟล์นี้ได้ผ่านเครื่องมือ update_agents_md
+                    </p>
+                    <label class="toggle"
+                      ><input id="agents_md_enabled" type="checkbox" /><span
+                        data-i18n="settings.agentsMdEnable"
+                        >อ่าน AGENTS.md และทำตาม</span
+                      ></label
+                    >
+                    <div class="grid">
+                      <label class="full"
+                        ><span data-i18n="settings.agentsMdContentLabel"
+                          >เนื้อหา AGENTS.md</span
+                        ><textarea
+                          id="agents_md_content"
+                          rows="6"
+                          maxlength="20000"
+                          placeholder="เขียนคำสั่งที่ต้องการให้ Agent ทำตามทุกครั้ง..."
+                          data-i18n-placeholder="settings.agentsMdPlaceholder"
+                        ></textarea>
+                        <small
+                          class="hint"
+                          data-i18n="settings.agentsMdContentHint"
+                          >บันทึกได้สูงสุด 20,000 ไบต์
+                          เนื้อหาจะถูกส่งใน prompt
+                          เมื่อเปิดใช้งานด้านบน</small
+                        >
+                      </label>
+                      <div class="actions full">
+                        <button
+                          id="save-agents-md"
+                          type="button"
+                          class="secondary"
+                          data-i18n="settings.saveAgentsMd"
+                        >
+                          บันทึก AGENTS.md
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card">
                     <h2 data-i18n="settings.skillsCardTitle">Skills</h2>
                     <p class="hint" data-i18n="settings.skillsCardHint">
                       เลือก Skill ที่จะใช้กับ Agent หรือสร้าง Skill ใหม่จากที่นี่

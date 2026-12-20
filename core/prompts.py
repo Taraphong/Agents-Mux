@@ -8,6 +8,7 @@ the engine for relevant memories.
 from typing import Any
 
 from core import memory
+from core.agents_md import agents_md_prompt
 from core.config import (
     CHAT_MODE_INSTRUCTIONS,
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
@@ -153,6 +154,9 @@ def build_system_prompt(
     parts = (
         settings.get("system_prompt", ""),
         agent_profile_prompt(settings),
+        agents_md_prompt(
+            settings, include_edit_hint=tools_enabled and commands_enabled
+        ),
         memory_context_block(messages, settings),
         skills_prompt(settings),
         service_keys_prompt(settings) if tools_enabled and commands_enabled else "",

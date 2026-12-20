@@ -760,6 +760,22 @@ function updateDiscordTokenHint() {
     : t("settings.discordTokenHintMissing");
 }
 let settingsLoadGeneration = 0;
+let agentsMdLoadGeneration = 0;
+async function loadAgentsMd() {
+  const content = $("agents_md_content");
+  if (!content) return;
+  const generation = ++agentsMdLoadGeneration;
+  try {
+    const response = await fetch("/api/agents-md");
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json();
+    if (generation !== agentsMdLoadGeneration) return;
+    content.value = typeof data.content === "string" ? data.content : "";
+  } catch (error) {
+    if (generation !== agentsMdLoadGeneration) return;
+    content.value = "";
+  }
+}
 async function loadSettings() {
   const generation = ++settingsLoadGeneration;
   // Invalidate option fetches started by an older settings load before they
@@ -796,6 +812,8 @@ async function loadSettings() {
   $("response_style").value = s.response_style ?? "Friendly, concise, and clear";
   $("use_markdown").checked = s.use_markdown !== false;
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
+  $("agents_md_enabled").checked = s.agents_md_enabled !== false;
+  void loadAgentsMd();
   if ($("agent_tool_timeout"))
     $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
   // The rows come from the registry-backed endpoint, so a newly registered tool
@@ -1015,6 +1033,7 @@ function collectSettingsBody() {
     response_style: $("response_style").value,
     use_markdown: $("use_markdown").checked,
     ask_clarifying_questions: $("ask_clarifying_questions").checked,
+    agents_md_enabled: $("agents_md_enabled").checked,
     provider: $("provider").value,
     model: currentModel(),
     visible_models: visibleModels,
@@ -1185,6 +1204,35 @@ $("reset").addEventListener("click", async () => {
   await fetch("/api/settings/reset", { method: "POST" });
   await loadSettings();
   showNotice(t("notice.resetDone"));
+});
+// Host AGENTS.md editor: content is saved on its own so a main settings
+// save never writes back a stale copy over an edit the agent made.
+$("save-agents-md").addEventListener("click", async () => {
+  const button = $("save-agents-md");
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/agents-md", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: $("agents_md_content").value }),
+    });
+    let data = {};
+    try {
+      data = await response.json();
+    } catch (_error) {
+      data = {};
+    }
+    if (!response.ok) {
+      showNotice(data.error || t("settings.agentsMdSaveFailed"), true);
+      return;
+    }
+    showNotice(t("settings.agentsMdSaved"));
+  } catch (error) {
+    showNotice(t("settings.agentsMdSaveFailed"), true);
+  } finally {
+    button.disabled = false;
+  }
 });
   // Skills CRUD: create, edit/load, update and delete custom skills.
   $("create-skill").addEventListener("click", async () => {

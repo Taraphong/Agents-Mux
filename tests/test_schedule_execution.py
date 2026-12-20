@@ -8,6 +8,7 @@ prompt asked for, while still recording the run as a success.
 import copy
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -458,6 +459,23 @@ def test_invalid_key_names_do_not_appear_in_system_prompt(run, monkeypatch):
     assert "$VALID_KEY" not in system_prompt
     assert "weather-secret" not in system_prompt
     assert "valid-secret" not in system_prompt
+
+
+def test_a_job_prompt_includes_host_agents_md(run, monkeypatch, tmp_path):
+    from core import agents_md
+
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "AGENTS.md").write_text(
+        "Always mention the host rules.", encoding="utf-8"
+    )
+    monkeypatch.setattr(agents_md, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(agents_md, "AGENTS_MD_FILE", Path("workspace/AGENTS.md"))
+    run["answers"] = ["รายงาน"]
+
+    scheduler.execute_schedule(dict(JOB))
+
+    system_prompt = run["provider_messages"][0][0]["content"]
+    assert "Always mention the host rules." in system_prompt
 
 
 def test_the_system_prompt_tells_the_model_the_machine_time(run):
