@@ -419,7 +419,7 @@ export const I18N = {
       "System prompt ที่กำหนดบุคลิกและข้อกำหนดของ Agent",
     "settings.agentsMdTitle": "AGENTS.md (คำสั่งของ host)",
     "settings.agentsMdHint":
-      "ไฟล์ AGENTS.md ในโฟลเดอร์แอปบน host ใช้กำหนดคำสั่งให้ Agent อ่านและทำตามทุกบทสนทนา — Agent แก้ไขไฟล์นี้ได้ผ่านเครื่องมือ update_agents_md",
+      "ไฟล์ AGENTS.md ในโฟลเดอร์ workspace/ บน host ใช้กำหนดคำสั่งให้ Agent อ่านและทำตามทุกบทสนทนา — Agent แก้ไขไฟล์นี้ได้ผ่านเครื่องมือ update_agents_md",
     "settings.agentsMdEnable": "อ่าน AGENTS.md และทำตาม",
     "settings.agentsMdContentLabel": "เนื้อหา AGENTS.md",
     "settings.agentsMdPlaceholder":
@@ -1486,7 +1486,7 @@ export const I18N = {
       "The system prompt that defines the agent's persona and rules",
     "settings.agentsMdTitle": "AGENTS.md (host instructions)",
     "settings.agentsMdHint":
-      "The AGENTS.md file in the app folder on this host gives the agent instructions to read and follow in every conversation. The agent can edit it through the update_agents_md tool.",
+      "The AGENTS.md file in the workspace/ folder on this host gives the agent instructions to read and follow in every conversation. The agent can edit it through the update_agents_md tool.",
     "settings.agentsMdEnable": "Read AGENTS.md and follow it",
     "settings.agentsMdContentLabel": "AGENTS.md content",
     "settings.agentsMdPlaceholder":

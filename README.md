@@ -12,7 +12,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 - **Per-message model and thinking level** (`off`, `low`, `medium`, `high`), plus an optional fallback provider/model that is retried once.
 - **Attachments**: any file up to 10 MB — text is read in the browser and only the first 20,000 characters are sent, images/audio/video/PDF travel inline, and other binaries send their name, type and size.
 - **Skills**: folders under `skills/` with a `SKILL.md` (YAML frontmatter plus guidelines, workflow and examples) and optional `scripts/`, `references/` and `assets/`, applied in Settings or for a single message with `/`.
-- **Host instructions**: `AGENTS.md` in the app folder is read into every prompt while enabled in Settings → Agent; the agent can edit it with `update_agents_md` after approval.
+- **Host instructions**: `workspace/AGENTS.md` is read into every prompt while enabled in Settings → Agent; the agent can also read and edit it with its workspace file tools or `update_agents_md` after approval.
 - **Pairing**: the page is protected by single-use Pairing Keys and revocable device sessions.
 - **Conversation history** organized by date, with rename, pin, lock/unlock, and delete.
 - **Local tools**: the model can list, read, and write files and run shell commands on the server, with one approval per call.
@@ -146,7 +146,7 @@ The Settings view is grouped into cards:
 
 - **Connection** — provider, API key, Base URL, model list, a connection test, custom API keys that the agent can use by name in `run_command` (the prompt lists only their names, and known values are redacted from tool output), and the Gemini card.
 - **Gemini** — capability report for the stored key (multimodal, Live, Decisions, agents), Decisions runner, managed-agent runner, and a Live API start button that mints a short-lived token in the browser.
-- **Agent** — agent name, role, system prompt, host `AGENTS.md` instructions with an on/off toggle and editor, the skills selected for every conversation, the command deadline, and the per-tool approval policy. Work mode is picked with the switch on a fresh conversation and keeps its own conversation list, separate from chat mode.
+- **Agent** — agent name, role, system prompt, host `workspace/AGENTS.md` instructions with an on/off toggle and editor, the skills selected for every conversation, the command deadline, and the per-tool approval policy. Work mode is picked with the switch on a fresh conversation and keeps its own conversation list, separate from chat mode.
 - **Response** — response language (`auto`, Thai, English), response style, markdown, clarifying questions, temperature, top-p, max tokens, streaming, thinking level, and the fallback model.
 - **Integrations** — machine access and the Discord bot (token, prefix, allowlists).
 - **Security** — Pairing Keys and connected devices, with per-device revoke and sign-out.
@@ -168,7 +168,7 @@ With **Machine access** on (the default) the model can use these tools anywhere 
 | `run_command` | Run a shell command (deadline from `agent_tool_timeout`, default 120 seconds; 100 KB output cap) |
 | `use_skill` | Load one skill's `SKILL.md` on demand so the model can follow it and then load the next one |
 | `create_skill` | Create a skill folder under `skills/`: `SKILL.md` with a name/description frontmatter and optional `scripts/`, `references/` and `assets/` files |
-| `update_agents_md` | Replace the host `AGENTS.md` instructions file (requires approval) |
+| `update_agents_md` | Replace the host `workspace/AGENTS.md` instructions file (requires approval) |
 | `list_schedules` | List the scheduled jobs with their ids, cron, prompt and Discord channel |
 | `create_schedule`, `update_schedule` | Create or change cron-style jobs (job ids come from `list_schedules`) |
 
@@ -268,7 +268,7 @@ The app can terminate HTTPS itself; `openssl` is the only requirement.
 | `install.sh`, `start_web.sh`, `update.sh` | Installer, process control, updater | yes |
 | `.env` | Provider keys and runtime configuration | no |
 | `.app-settings.json` | Settings saved from the page | no |
-| `AGENTS.md` | Host instructions read into prompts while enabled in Settings → Agent | no |
+| `workspace/AGENTS.md` | Host instructions read into prompts while enabled in Settings → Agent | no |
 | `.app-auth.json` | Pairing Key and session hashes | no |
 | `certs/` | TLS certificate, private key, ad-hoc files | no |
 | `history/` | Conversation history | no |

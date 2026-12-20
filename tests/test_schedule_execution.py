@@ -464,11 +464,12 @@ def test_invalid_key_names_do_not_appear_in_system_prompt(run, monkeypatch):
 def test_a_job_prompt_includes_host_agents_md(run, monkeypatch, tmp_path):
     from core import agents_md
 
-    (tmp_path / "AGENTS.md").write_text(
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "AGENTS.md").write_text(
         "Always mention the host rules.", encoding="utf-8"
     )
     monkeypatch.setattr(agents_md, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(agents_md, "AGENTS_MD_FILE", Path("AGENTS.md"))
+    monkeypatch.setattr(agents_md, "AGENTS_MD_FILE", Path("workspace/AGENTS.md"))
     run["answers"] = ["รายงาน"]
 
     scheduler.execute_schedule(dict(JOB))

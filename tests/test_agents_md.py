@@ -1,9 +1,10 @@
 """Host AGENTS.md instructions: storage guards, prompt wiring and tools.
 
-The file lives in the app folder on the host (``AGENTS.md`` by default) and is
-bounded so a huge or malformed file cannot fill every system prompt. These
-tests point the module at a temporary project folder, then verify the Settings
-API, the AI editing tool's approval gate, and the shared prompt seam.
+The file lives in the agent workspace folder on the host
+(``workspace/AGENTS.md`` by default) and is bounded so a huge or malformed file
+cannot fill every system prompt. These tests point the module at a temporary
+project folder, then verify the Settings API, the AI editing tool's approval
+gate, and the shared prompt seam.
 """
 
 import copy
@@ -29,10 +30,10 @@ from core.tools import (
 
 @pytest.fixture()
 def host_file(tmp_path, monkeypatch):
-    """Point ``core.agents_md`` at a temporary app folder."""
+    """Point ``core.agents_md`` at a temporary app workspace."""
     monkeypatch.setattr(agents_md, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(agents_md, "AGENTS_MD_FILE", Path("AGENTS.md"))
-    return tmp_path / "AGENTS.md"
+    monkeypatch.setattr(agents_md, "AGENTS_MD_FILE", Path("workspace/AGENTS.md"))
+    return tmp_path / "workspace" / "AGENTS.md"
 
 
 def test_missing_file_reads_as_empty_text(host_file):
@@ -45,13 +46,17 @@ def test_save_writes_atomically_and_round_trips_unicode(host_file):
 
     saved = agents_md.save_agents_md(text)
 
-    assert saved == {"path": "AGENTS.md", "bytes": len(text.encode("utf-8"))}
+    assert saved == {
+        "path": "workspace/AGENTS.md",
+        "bytes": len(text.encode("utf-8")),
+    }
     assert host_file.read_text(encoding="utf-8") == text
     assert agents_md.read_agents_md() == text
     assert list(host_file.parent.glob("*.tmp")) == []
 
 
 def test_read_truncates_an_oversized_file(host_file):
+    host_file.parent.mkdir(parents=True, exist_ok=True)
     host_file.write_bytes(b"a" * (agents_md.AGENTS_MD_MAX_BYTES + 500))
 
     content = agents_md.read_agents_md()
@@ -84,6 +89,7 @@ def test_save_rejects_invalid_or_oversized_content(host_file, content):
         Path(".env"),
         Path("history/AGENTS.md"),
         Path(".hidden/AGENTS.md"),
+        Path(".workspace/AGENTS.md"),
         Path("."),
     ],
 )
@@ -207,7 +213,7 @@ def test_update_agents_md_tool_needs_approval_and_edits_the_host_file(host_file)
 
     assert result["tool"] == "update_agents_md"
     assert result["ok"] is True
-    assert result["path"] == "AGENTS.md"
+    assert result["path"] == "workspace/AGENTS.md"
     assert host_file.read_text(encoding="utf-8") == "# Host rules\n- Be concise.\n"
 
 
@@ -240,13 +246,13 @@ def test_agents_md_endpoint_reads_and_saves(agents_client):
     assert response.status_code == 200
     body = response.get_json()
     assert body["ok"] is True
-    assert body["path"] == "AGENTS.md"
+    assert body["path"] == "workspace/AGENTS.md"
     assert body["bytes"] == len("# Rules\nBe helpful.\n".encode("utf-8"))
     assert host_file.read_text(encoding="utf-8") == "# Rules\nBe helpful.\n"
 
     loaded = client.get("/api/agents-md").get_json()
     assert loaded["content"] == "# Rules\nBe helpful.\n"
-    assert loaded["path"] == "AGENTS.md"
+    assert loaded["path"] == "workspace/AGENTS.md"
     assert loaded["max_bytes"] == agents_md.AGENTS_MD_MAX_BYTES
 
 

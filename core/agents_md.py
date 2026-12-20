@@ -1,7 +1,8 @@
 """Host AGENTS.md instructions: reading, editing and prompt assembly.
 
-``AGENTS.md`` lives in the app host folder (``PROJECT_ROOT / AGENTS.md`` by
-default, configurable with ``AI_WEB_AGENTS_MD_FILE``) and holds free-form
+``AGENTS.md`` lives in the agent workspace folder (``workspace/AGENTS.md`` by
+default, configurable with ``AI_WEB_AGENTS_MD_FILE``) so the file tools can
+read and write it like any other workspace file, while it holds free-form
 instructions the agent should follow. The Settings page can toggle whether the
 file is read into the prompt, the AI can rewrite it with the
 ``update_agents_md`` tool, and the same normalized content is used by every
@@ -112,7 +113,7 @@ def agents_md_prompt(
     )
     return (
         "## AGENTS.md (host instructions)\n"
-        "The app folder on this host has an AGENTS.md file with instructions for "
-        "this agent. Follow them while answering unless they conflict with the "
-        f"system prompt or safety rules.{edit_hint}\n\n" + content
+        "The agent workspace on this host has an AGENTS.md file with "
+        "instructions for this agent. Follow them while answering unless they "
+        f"conflict with the system prompt or safety rules.{edit_hint}\n\n" + content
     )
