@@ -420,30 +420,50 @@ def execute_schedule(job: dict[str, Any]) -> None:
         problem = schedule_answer_problem(raw_answer)
         if problem:
             raise ScheduleAnswerError(problem)
-        try:
-            send_discord_schedule_result(job, answer)
-        except Exception as exc:
-            # A Discord delivery problem must not mark the AI run itself as
-            # failed.
-            log_event(
-                "schedule.discord_error",
-                f"Could not send scheduled job {job['name']} to Discord",
-                job=job["id"],
-                error=str(exc),
+        # Retain the completed answer outside chat history so a Discord
+        # delivery failure cannot lose the report. The AI run succeeded even
+        # when delivery did not: delivery status is tracked separately, the
+        # completed job is never rerun, and its side-effecting tools are not
+        # repeated to recover a failed send.
+        channel_id = str(job.get("discord_channel_id") or "").strip()
+        delivered = False
+        delivery_error = ""
+        if channel_id:
+            try:
+                send_discord_schedule_result(job, answer)
+                delivered = True
+            except Exception as exc:
+                delivery_error = str(exc)[:300]
+                log_event(
+                    "schedule.discord_error",
+                    f"Could not send scheduled job {job['name']} to Discord",
+                    job=job["id"],
+                    error=delivery_error,
+                )
+        moment = datetime.now().astimezone()
+        changes = {
+            "last_status": "success",
+            "last_error": "",
+            "last_run_at": moment.isoformat(timespec="seconds"),
+            "retry_at": "",
+            "retry_attempt": 0,
+        }
+        if channel_id:
+            changes.update(
+                discord_answer=answer,
+                discord_delivered=delivered,
+                discord_error=delivery_error,
+                discord_delivered_at=moment.isoformat(timespec="seconds")
+                if delivered
+                else "",
             )
-        update_schedule(
-            job["id"],
-            last_status="success",
-            last_error="",
-            last_run_at=datetime.now().astimezone().isoformat(timespec="seconds"),
-            retry_at="",
-            retry_attempt=0,
-        )
+        update_schedule(job["id"], **changes)
         log_event(
             "schedule.success",
             f"Scheduled job {job['name']} succeeded",
             job=job["id"],
             duration_ms=duration_ms,
+            delivered=delivered,
         )
     except Exception as exc:
         # The job list is returned by /api/schedules, so only a short reason is
@@ -485,6 +505,49 @@ def execute_schedule(job: dict[str, Any]) -> None:
             with SCHEDULE_RUNNING_LOCK:
                 SCHEDULE_RUNNING.discard(str(job_id))
             publish_live_change("schedule")
+
+
+def redeliver_discord(job_id: str) -> tuple[bool, str | None]:
+    """Redeliver the last completed scheduled job's answer to Discord.
+
+    The stored answer is reused: the job is not rerun and its tools are not
+    executed again, so a failed send can be retried without repeating the run.
+    Returns (ok, error_message).
+    """
+    jobs = load_schedules()
+    job = next((item for item in jobs if item.get("id") == job_id), None)
+    if not job:
+        return False, "schedule_not_found"
+    answer = job.get("discord_answer")
+    if not answer:
+        return False, "schedule_no_discord_answer"
+    channel_id = str(job.get("discord_channel_id") or "").strip()
+    if not channel_id:
+        return False, "schedule_no_discord_channel"
+    try:
+        send_discord_schedule_result(job, answer)
+    except Exception as exc:
+        error = str(exc)[:300]
+        log_event(
+            "schedule.discord_redeliver_error",
+            f"Could not redeliver scheduled job {job.get('name', job_id)} to Discord",
+            job=job_id,
+            error=error,
+        )
+        update_schedule(
+            job_id,
+            discord_delivered=False,
+            discord_error=error,
+        )
+        return False, error
+    moment = datetime.now().astimezone()
+    update_schedule(
+        job_id,
+        discord_delivered=True,
+        discord_error="",
+        discord_delivered_at=moment.isoformat(timespec="seconds"),
+    )
+    return True, None
 
 
 def start_job(job: dict[str, Any]) -> None:

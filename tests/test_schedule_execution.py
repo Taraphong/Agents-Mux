@@ -141,6 +141,108 @@ def test_tools_run_without_an_approval_and_the_answer_is_reported(run):
     assert run["updates"][-1]["last_status"] == "success"
 
 
+def test_a_failed_discord_delivery_keeps_the_run_success_and_retains_the_answer(
+    run, monkeypatch
+):
+    run["answers"] = ["รายงานสภาพอากาศ: 30.52°C"]
+
+    def failing_send(job, answer):
+        raise RuntimeError("bot is not connected")
+
+    monkeypatch.setattr(scheduler, "send_discord_schedule_result", failing_send)
+
+    scheduler.execute_schedule(dict(JOB))
+
+    assert run["discord"] == []
+    last = run["updates"][-1]
+    assert last["last_status"] == "success"
+    assert last["last_error"] == ""
+    assert last["retry_attempt"] == 0
+    assert last["retry_at"] == ""
+    # The completed answer is retained outside chat history for recovery.
+    assert last["discord_answer"] == "รายงานสภาพอากาศ: 30.52°C"
+    assert last["discord_delivered"] is False
+    assert last["discord_error"] == "bot is not connected"
+
+
+def test_a_failed_discord_delivery_does_not_rerun_the_job(run, monkeypatch):
+    run["answers"] = ["รายงานสภาพอากาศ: 30.52°C"]
+    provider_calls = 0
+
+    def failing_send(job, answer):
+        raise RuntimeError("bot is not connected")
+
+    def counting_provider(messages, settings, tools=None):
+        nonlocal provider_calls
+        provider_calls += 1
+        return ProviderReply(text="รายงานสภาพอากาศ: 30.52°C", usage={"total_tokens": 1})
+
+    monkeypatch.setattr(scheduler, "send_discord_schedule_result", failing_send)
+    monkeypatch.setattr(scheduler, "call_provider_reply", counting_provider)
+
+    scheduler.execute_schedule(dict(JOB))
+
+    # The model ran once and was not rerun to recover the failed send.
+    assert provider_calls == 1
+    assert run["updates"][-1]["last_status"] == "success"
+
+
+def test_redeliver_discord_resends_the_stored_answer_without_rerunning(
+    monkeypatch,
+):
+    sent = []
+    provider_calls = 0
+
+    def fake_load_schedules():
+        return [
+            {
+                "id": JOB["id"],
+                "name": JOB["name"],
+                "discord_channel_id": JOB["discord_channel_id"],
+                "discord_answer": "รายงานที่ค้างส่ง",
+                "discord_delivered": False,
+            }
+        ]
+
+    def recording_send(job, answer):
+        sent.append(answer)
+
+    def counting_provider(messages, settings, tools=None):
+        nonlocal provider_calls
+        provider_calls += 1
+        return ProviderReply(text="", usage={"total_tokens": 0})
+
+    monkeypatch.setattr(scheduler, "load_schedules", fake_load_schedules)
+    monkeypatch.setattr(scheduler, "send_discord_schedule_result", recording_send)
+    monkeypatch.setattr(scheduler, "call_provider_reply", counting_provider)
+    monkeypatch.setattr(scheduler, "update_schedule", lambda job_id, **changes: None)
+
+    ok, error = scheduler.redeliver_discord(JOB["id"])
+
+    assert ok is True
+    assert error is None
+    assert sent == ["รายงานที่ค้างส่ง"]
+    assert provider_calls == 0
+
+
+def test_redeliver_discord_with_no_stored_answer_fails(monkeypatch):
+    def fake_load_schedules():
+        return [
+            {
+                "id": JOB["id"],
+                "name": JOB["name"],
+                "discord_channel_id": JOB["discord_channel_id"],
+            }
+        ]
+
+    monkeypatch.setattr(scheduler, "load_schedules", fake_load_schedules)
+
+    ok, error = scheduler.redeliver_discord(JOB["id"])
+
+    assert ok is False
+    assert error == "schedule_no_discord_answer"
+
+
 def test_native_function_calls_are_executed_and_replayed(run, monkeypatch):
     calls = []
     replies = iter(

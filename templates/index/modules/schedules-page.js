@@ -46,6 +46,9 @@ function renderSchedules(items) {
         <button type="button" data-schedule-action="edit">${t("schedule.edit")}</button>
         <button type="button" data-schedule-action="toggle" data-enabled="${job.enabled ? "true" : "false"}">${job.enabled ? t("schedule.toggleDisable") : t("schedule.toggleEnable")}</button>
         <button type="button" class="danger" data-schedule-action="delete">${t("common.delete")}</button>
+        ${job.discord_channel_id && job.last_status === "success" && !job.discord_delivered
+          ? `<button type="button" class="danger" data-schedule-action="redeliver">${t("schedule.redeliver")}</button>`
+          : ""}
       </div>
     </div>`,
     )
@@ -264,6 +267,24 @@ $("schedule-list").addEventListener("click", async (event) => {
     if (!response.ok) throw new Error(data.error || t("schedule.addFailed"));
     showNotice(data.error || t("schedule.started"), !response.ok);
     await loadSchedules();
+    } catch (error) {
+      showNotice(error.message || t("schedule.addFailed"), true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  if (button.dataset.scheduleAction === "redeliver") {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/schedules/${id}/discord/redeliver`, {
+        method: "POST",
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || t("schedule.addFailed"));
+      showNotice(t("schedule.redelivered"));
+      await loadSchedules();
     } catch (error) {
       showNotice(error.message || t("schedule.addFailed"), true);
     } finally {

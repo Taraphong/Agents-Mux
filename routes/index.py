@@ -200,7 +200,12 @@ from routes.shared import (
     models_response,
 )
 from services.discord_bot import discord_status
-from services.scheduler import SCHEDULE_RUNNING, SCHEDULE_RUNNING_LOCK, execute_schedule
+from services.scheduler import (
+    SCHEDULE_RUNNING,
+    SCHEDULE_RUNNING_LOCK,
+    execute_schedule,
+    redeliver_discord,
+)
 import shlex
 import shutil
 import subprocess
@@ -683,6 +688,21 @@ def schedules_delete(job_id: str):
                 {"error": status_message(request_language(), "schedule_not_found")}
             ), 404
         save_schedules(remaining)
+    return jsonify({"ok": True})
+
+
+@index_bp.post("/api/schedules/<job_id>/discord/redeliver")
+def schedules_redeliver_discord(job_id: str):
+    """Redeliver the last completed scheduled job's answer to Discord.
+
+    The stored answer is reused: the job is not rerun and its tools are not
+    executed again. Only a job whose last Discord delivery failed can be
+    redelivered this way.
+    """
+    ok, error = redeliver_discord(job_id)
+    if not ok:
+        status = 404 if error == "schedule_not_found" else 400
+        return jsonify({"error": status_message(request_language(), error)}), status
     return jsonify({"ok": True})
 
 
