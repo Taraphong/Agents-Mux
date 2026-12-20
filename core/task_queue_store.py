@@ -275,9 +275,13 @@ def move_task(conversation_id: str, item_id: str, offset: int) -> dict[str, Any]
         index = next(
             (i for i, item in enumerate(items) if item.get("id") == item_id), -1
         )
-        target = index + offset
-        if index < 0 or target < 0 or target >= len(items):
+        if index < 0:
             return None
+        target = index + offset
+        # Moving past either end keeps the order as it is instead of failing,
+        # so a keyboard user at the edge gets no error notice.
+        if target < 0 or target >= len(items):
+            return _state(entry)
         items[index], items[target] = items[target], items[index]
         _touch(entry)
         _write_unlocked(queues)

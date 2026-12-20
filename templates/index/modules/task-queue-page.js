@@ -327,6 +327,9 @@ function startTaskQueueDrag(event, row, id) {
   const rows = [...list.querySelectorAll(".task-queue-item[data-task-id]")];
   if (rows.length < 2 || !rows.includes(row)) return;
   event.preventDefault();
+  // preventDefault keeps the pointer from moving focus by itself; focus the
+  // handle so the arrow keys work right after a drag.
+  event.currentTarget.focus?.();
   const rect = row.getBoundingClientRect();
   const ghost = row.cloneNode(true);
   ghost.classList.remove("dragging");
@@ -420,6 +423,7 @@ function removeQueuedTask(id) {
 
 function moveQueuedTask(id, offset, handle = null) {
   if (getConversationId()) {
+    if (!taskQueue.move(id, offset)) return;
     const target = getConversationId();
     void queueApiRequest(target, `/items/${encodeURIComponent(id)}/move`, {
       method: "POST",
@@ -547,6 +551,14 @@ function restoreQueuedFailureAfterSwitch(targetId, task, messageId) {
 // pause, reorder, edit, retry, skip or drop them before their turn starts.
 function renderTaskQueue() {
   if (taskQueueDrag) finishTaskQueueDrag(false);
+  // A live refresh can rebuild the list while a keyboard user is on a drag
+  // handle; keep that handle focused across the rebuild.
+  const focusedDragId = document.activeElement?.closest?.(
+    ".task-queue-item",
+  )?.dataset?.taskId;
+  const keepDragFocus = Boolean(
+    focusedDragId && document.activeElement?.classList?.contains("task-queue-drag"),
+  );
   renderTaskQueueWarning();
   const panel = $("task-queue");
   const list = $("task-queue-list");
@@ -661,6 +673,7 @@ function renderTaskQueue() {
     row.append(taskQueueDragHandle(row, item.id), order, text, actions);
     list.appendChild(row);
   });
+  if (keepDragFocus) focusTaskQueueDragHandle(focusedDragId);
 }
 
 // Move the typed message into the queue and clear the composer for the next

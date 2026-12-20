@@ -436,6 +436,11 @@ test("drag and drop reorders waiting tasks by their target index", async () => {
   assert.ok(pageSource.includes("moveQueuedTask(id, -1, event.currentTarget);"));
   assert.ok(pageSource.includes("moveQueuedTask(id, 1, event.currentTarget);"));
   assert.ok(pageSource.includes("if (keepFocus) focusTaskQueueDragHandle(id);"));
+  // A live refresh keeps focus on the drag handle, and a move at the edge
+  // does not send a request that the server would reject.
+  assert.ok(pageSource.includes("if (keepDragFocus) focusTaskQueueDragHandle(focusedDragId);"));
+  assert.ok(pageSource.includes("event.currentTarget.focus?.();"));
+  assert.ok(pageSource.includes("if (!taskQueue.move(id, offset)) return;"));
   assert.equal(pageSource.includes('queueActionButton("↑"'), false);
   assert.equal(pageSource.includes('queueActionButton("↓"'), false);
   const i18n = await readFile(

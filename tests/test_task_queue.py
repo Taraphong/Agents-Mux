@@ -619,3 +619,24 @@ def test_queue_items_reorder_to_an_absolute_target_index(
         "one",
         "two",
     ]
+    # Moving past either end leaves the order unchanged and is not an error.
+    for item_id, offset in ((ids[2], -1), (ids[1], 1)):
+        response = client.post(
+            f"/api/history/{cid}/queue/items/{item_id}/move",
+            json={"offset": offset},
+        )
+        assert response.status_code == 200
+        assert [item["text"] for item in response.get_json()["items"]] == [
+            "three",
+            "one",
+            "two",
+        ]
+    response = client.post(
+        f"/api/history/{cid}/queue/items/{ids[0]}/move", json={"offset": 1}
+    )
+    assert response.status_code == 200
+    assert [item["text"] for item in response.get_json()["items"]] == [
+        "three",
+        "two",
+        "one",
+    ]
