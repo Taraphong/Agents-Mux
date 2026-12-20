@@ -135,6 +135,7 @@ from core.task_queue_store import (
     fail_running as fail_task_queue_running,
     list_queue_conversation_ids,
     move_task as move_task_queue_item,
+    move_task_to_index as move_task_queue_item_to_index,
     pop_next_task,
     recover_stale_running,
     remove_task as remove_task_queue_item,
@@ -1410,10 +1411,19 @@ def history_queue_item_move(conversation_id: str, item_id: str):
     if not _task_queue_conversation_exists(conversation_id):
         return _task_queue_error("queue_not_found", 404)
     body = request.get_json(silent=True) or {}
-    offset = body.get("offset")
-    if isinstance(offset, bool) or offset not in {-1, 1}:
-        return _task_queue_error("queue_invalid", 400)
-    state = move_task_queue_item(conversation_id, item_id, int(offset))
+    if "index" in body:
+        index = body.get("index")
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            return _task_queue_error("queue_invalid", 400)
+        try:
+            state = move_task_queue_item_to_index(conversation_id, item_id, index)
+        except ValueError:
+            return _task_queue_error("queue_invalid", 400)
+    else:
+        offset = body.get("offset")
+        if isinstance(offset, bool) or offset not in {-1, 1}:
+            return _task_queue_error("queue_invalid", 400)
+        state = move_task_queue_item(conversation_id, item_id, int(offset))
     if state is None:
         return _task_queue_error("queue_item_not_found", 404)
     return jsonify(state)

@@ -563,3 +563,59 @@ def test_worker_waits_for_an_active_turn_or_a_pending_approval(
             == {"items": [], "paused": False, "running": None}
         )
     )
+
+
+def test_queue_items_reorder_to_an_absolute_target_index(
+    tmp_path, monkeypatch, queue_file
+):
+    cid = "9" * 36
+    setup_history(tmp_path, monkeypatch, cid)
+    client = make_client()
+
+    ids = [
+        queue_store.enqueue_task(cid, {"text": text})["items"][-1]["id"]
+        for text in ("one", "two", "three")
+    ]
+    moved = queue_store.move_task_to_index(cid, ids[2], 0)
+    assert [item["text"] for item in moved["items"]] == ["three", "one", "two"]
+    with pytest.raises(ValueError):
+        queue_store.move_task_to_index(cid, ids[0], 3)
+    with pytest.raises(ValueError):
+        queue_store.move_task_to_index(cid, ids[0], -1)
+
+    response = client.post(
+        f"/api/history/{cid}/queue/items/{ids[0]}/move", json={"index": 2}
+    )
+    assert response.status_code == 200
+    assert [item["text"] for item in response.get_json()["items"]] == [
+        "three",
+        "two",
+        "one",
+    ]
+    assert (
+        client.post(
+            f"/api/history/{cid}/queue/items/{ids[0]}/move", json={"index": 3}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/history/{cid}/queue/items/{ids[0]}/move", json={"index": True}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/history/{cid}/queue/items/missing/move", json={"index": 0}
+        ).status_code
+        == 404
+    )
+    # The existing one-step buttons still swap by offset.
+    response = client.post(
+        f"/api/history/{cid}/queue/items/{ids[0]}/move", json={"offset": -1}
+    )
+    assert [item["text"] for item in response.get_json()["items"]] == [
+        "three",
+        "one",
+        "two",
+    ]

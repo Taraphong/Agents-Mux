@@ -325,8 +325,7 @@ test("the page mirrors the server queue and stops only the running task", async 
     "queue.rollbackFailed",
     "queue.pause",
     "queue.resume",
-    "queue.moveUp",
-    "queue.moveDown",
+    "queue.dragHandle",
     "queue.edit",
     "queue.saveEdit",
     "queue.retry",
@@ -354,4 +353,105 @@ test("mirrored server tasks keep their string ids", () => {
   assert.equal(queue.list()[1].failed, true);
   assert.equal(queue.remove("server-b"), true);
   assert.deepEqual(queue.list().map((item) => item.id), ["server-a"]);
+});
+
+test("a waiting task can be reordered to any position", () => {
+  const queue = createTaskQueue();
+  const first = queue.enqueue({ text: "first" });
+  const second = queue.enqueue({ text: "second" });
+  const third = queue.enqueue({ text: "third" });
+  assert.equal(queue.reorder(third.id, 0), true);
+  assert.deepEqual(
+    queue.list().map((item) => item.text),
+    ["third", "first", "second"],
+  );
+  assert.equal(queue.reorder(first.id, 2), true);
+  assert.deepEqual(
+    queue.list().map((item) => item.text),
+    ["third", "second", "first"],
+  );
+  assert.equal(queue.reorder(first.id, 2), false);
+  assert.equal(queue.reorder(first.id, 3), false);
+  assert.equal(queue.reorder(first.id, -1), false);
+  assert.equal(queue.reorder(999, 0), false);
+  assert.equal(queue.reorder("missing", 0), false);
+  assert.deepEqual(
+    queue.list().map((item) => item.id),
+    [third.id, second.id, first.id],
+  );
+});
+
+test("drag and drop reorders waiting tasks by their target index", async () => {
+  const pageSource = await readFile(
+    new URL("../../templates/index/modules/task-queue-page.js", import.meta.url),
+    "utf8",
+  );
+  const queueSource = await readFile(
+    new URL("../../templates/index/modules/task-queue.js", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/chat.css", import.meta.url),
+    "utf8",
+  );
+  const routes = await readFile(
+    new URL("../../routes/index.py", import.meta.url),
+    "utf8",
+  );
+  assert.ok(queueSource.includes("reorder(id, index)"));
+  assert.ok(pageSource.includes("function taskQueueDragHandle("));
+  assert.ok(pageSource.includes('handle.setAttribute("aria-label", label);'));
+  assert.ok(pageSource.includes('t("queue.dragHandle")'));
+  assert.ok(pageSource.includes("row.dataset.taskId = String(item.id);"));
+  assert.ok(pageSource.includes("function startTaskQueueDrag("));
+  assert.ok(pageSource.includes("function onTaskQueueDragMove("));
+  assert.ok(pageSource.includes("event.clientY < rect.top + rect.height / 2"));
+  assert.ok(pageSource.includes("function finishTaskQueueDrag("));
+  assert.ok(pageSource.includes("function reorderQueuedTask("));
+  assert.ok(pageSource.includes("body: { index }"));
+  assert.ok(
+    pageSource.includes("/items/${encodeURIComponent(String(id))}/move"),
+  );
+  assert.ok(
+    pageSource.includes(
+      'window.addEventListener("pointermove", onTaskQueueDragMove);',
+    ),
+  );
+  assert.ok(
+    pageSource.includes(
+      'window.addEventListener("pointerup", onTaskQueueDragEnd);',
+    ),
+  );
+  assert.ok(pageSource.includes("finishTaskQueueDrag(false)"));
+  // The dragged task floats above the list as a fixed-position ghost and the
+  // duplicate arrow buttons stay gone.
+  assert.ok(pageSource.includes("function positionTaskQueueGhost("));
+  assert.ok(pageSource.includes("row.cloneNode(true)"));
+  assert.ok(pageSource.includes('ghost.classList.add("task-queue-drag-ghost")'));
+  assert.ok(pageSource.includes('ghost.setAttribute("inert", "");'));
+  assert.ok(pageSource.includes("document.body.appendChild(ghost);"));
+  assert.ok(pageSource.includes("drag.ghost?.remove();"));
+  // Keyboard reordering keeps focus on the moved task's drag handle.
+  assert.ok(pageSource.includes("function focusTaskQueueDragHandle("));
+  assert.ok(pageSource.includes("moveQueuedTask(id, -1, event.currentTarget);"));
+  assert.ok(pageSource.includes("moveQueuedTask(id, 1, event.currentTarget);"));
+  assert.ok(pageSource.includes("if (keepFocus) focusTaskQueueDragHandle(id);"));
+  assert.equal(pageSource.includes('queueActionButton("↑"'), false);
+  assert.equal(pageSource.includes('queueActionButton("↓"'), false);
+  const i18n = await readFile(
+    new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url),
+    "utf8",
+  );
+  assert.equal(i18n.includes('"queue.moveUp"'), false);
+  assert.equal(i18n.includes('"queue.moveDown"'), false);
+  assert.ok(css.includes(".task-queue-drag {"));
+  assert.ok(css.includes("touch-action: none;"));
+  assert.ok(css.includes(".task-queue-item.dragging {"));
+  assert.ok(css.includes(".task-queue-item.drag-before {"));
+  assert.ok(css.includes(".task-queue-item.drag-after {"));
+  assert.ok(css.includes(".task-queue-drag-ghost {"));
+  assert.ok(css.includes("position: fixed;"));
+  assert.ok(css.includes("z-index: 1200;"));
+  assert.ok(routes.includes("if \"index\" in body:"));
+  assert.ok(routes.includes("move_task_queue_item_to_index"));
 });

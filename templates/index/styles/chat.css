@@ -1839,6 +1839,70 @@ body.light-theme .chat-form .context-meter:hover {
   color: var(--text, #f8fafc);
   font-size: 0.82rem;
 }
+.task-queue-drag {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  margin: -4px -2px -4px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim, #94a3b8);
+  cursor: grab;
+  touch-action: none;
+}
+.task-queue-drag svg {
+  width: 12px;
+  height: 16px;
+  fill: currentColor;
+  pointer-events: none;
+}
+.task-queue .task-queue-drag:hover:not(:disabled) {
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
+  color: var(--text, #f8fafc);
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+.task-queue-drag:active {
+  cursor: grabbing;
+}
+.task-queue-item.dragging {
+  opacity: 0.35;
+}
+.task-queue-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 10px;
+  background: #1b2544;
+  color: var(--text, #f8fafc);
+  box-shadow:
+    0 14px 32px rgba(2, 6, 23, 0.42),
+    0 3px 10px rgba(2, 6, 23, 0.3);
+  font-size: 0.82rem;
+  opacity: 0.97;
+  pointer-events: none;
+  will-change: transform;
+}
+.task-queue-item.drag-before {
+  box-shadow: 0 -2px 0 0 #818cf8;
+  border-radius: 4px;
+}
+.task-queue-item.drag-after {
+  box-shadow: 0 2px 0 0 #818cf8;
+  border-radius: 4px;
+}
 .task-queue-order {
   flex: 0 0 auto;
   min-width: 18px;
@@ -1935,16 +1999,32 @@ body.light-theme .task-queue-order {
   color: #172033;
 }
 body.light-theme .task-queue-pause,
-body.light-theme .task-queue-action {
+body.light-theme .task-queue-action,
+body.light-theme .task-queue-drag {
   color: #51617a;
 }
 body.light-theme .task-queue-pause {
   border-color: #cbd5e1;
 }
 body.light-theme .task-queue-pause:hover:not(:disabled),
-body.light-theme .task-queue-action:hover:not(:disabled) {
+body.light-theme .task-queue-action:hover:not(:disabled),
+body.light-theme .task-queue .task-queue-drag:hover:not(:disabled) {
   background: var(--hover-bg);
   color: var(--text);
+}
+body.light-theme .task-queue-item.drag-before {
+  box-shadow: 0 -2px 0 0 #4f46e5;
+}
+body.light-theme .task-queue-item.drag-after {
+  box-shadow: 0 2px 0 0 #4f46e5;
+}
+body.light-theme .task-queue-drag-ghost {
+  border-color: #a5b4fc;
+  background: #eef2ff;
+  color: #172033;
+  box-shadow:
+    0 14px 30px rgba(30, 41, 59, 0.22),
+    0 3px 10px rgba(30, 41, 59, 0.12);
 }
 body.light-theme .task-queue-pause.paused {
   border-color: #d9a441;

@@ -144,6 +144,26 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
       return true;
     },
     /**
+     * Move one waiting task to a zero-based position in the queue.
+     * @param {number|string} id
+     * @param {number} index
+     */
+    reorder(id, index) {
+      const from = items.findIndex((item) => item.id === id);
+      if (
+        from < 0 ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= items.length
+      ) {
+        return false;
+      }
+      if (from === index) return false;
+      const [item] = items.splice(from, 1);
+      items.splice(index, 0, item);
+      return true;
+    },
+    /**
      * Move a failed task to the front and clear its failed mark so it runs
      * again. Only failed tasks can be retried this way.
      * @param {number|string} id
