@@ -27,9 +27,6 @@ export const I18N = {
     "nav.schedule": "งานตามเวลา",
     "nav.logs": "Log",
     "nav.about": "เกี่ยวกับ",
-    "sidebar.history": "ประวัติการพูดคุย",
-    "sidebar.agentHistory": "ประวัติของ Agent",
-    "sidebar.historyFilterAria": "โหมดของประวัติ",
     "sidebar.resize": "ปรับความกว้างแถบด้านข้าง",
     "sidebar.resizeHint": "ลากเพื่อปรับความกว้าง • ดับเบิลคลิกเพื่อรีเซ็ต",
     "sidebar.collapse": "ย่อแถบด้านข้าง",
@@ -290,6 +287,27 @@ export const I18N = {
     "connectors.desc.linear": "อ่านและอัปเดต issue ใน Linear",
     "connectors.desc.jira": "อ่านและอัปเดต issue ใน Jira",
     "connectors.desc.airtable": "อ่านและเขียนระเบียนใน Airtable",
+    "connectors.desc.gitlab":
+      "เข้าถึง repository, issue และ merge request ใน GitLab",
+    "connectors.desc.microsoft":
+      "ใช้ Microsoft 365 ผ่าน Microsoft Graph API ด้วย OAuth access token",
+    "connectors.desc.dropbox": "อ่านและเขียนไฟล์ใน Dropbox",
+    "connectors.desc.figma": "อ่านไฟล์และคอมโพเนนต์ใน Figma",
+    "connectors.desc.asana": "อ่านและอัปเดตงานและโปรเจกต์ใน Asana",
+    "connectors.desc.clickup": "อ่านและอัปเดตงานใน ClickUp",
+    "connectors.desc.todoist": "อ่านและเพิ่มงานใน Todoist",
+    "connectors.desc.stripe": "อ่านและจัดการข้อมูลการชำระเงินใน Stripe",
+    "connectors.desc.supabase":
+      "จัดการโปรเจกต์ ฐานข้อมูล และ edge functions ของ Supabase",
+    "connectors.desc.vercel": "จัดการโปรเจกต์และ deployment ใน Vercel",
+    "connectors.desc.netlify": "จัดการไซต์และ deployment ใน Netlify",
+    "connectors.desc.cloudflare":
+      "จัดการ DNS, Workers และทรัพยากรอื่นใน Cloudflare",
+    "connectors.desc.sentry": "อ่านและจัดการ issue และ release ใน Sentry",
+    "connectors.desc.huggingface": "เข้าถึงโมเดลและ dataset บน Hugging Face",
+    "connectors.desc.hubspot": "อ่านและอัปเดตข้อมูล CRM ใน HubSpot",
+    "connectors.desc.mailchimp": "จัดการรายชื่อผู้รับและแคมเปญใน Mailchimp",
+    "connectors.desc.pypi": "เผยแพร่แพ็กเกจ Python ขึ้น PyPI",
     "settings.group.security": "ความปลอดภัย",
     "settings.group.securityDesc": "Pairing Key และอุปกรณ์ที่เชื่อมต่อ",
     "settings.group.update": "อัปเดต",
@@ -569,7 +587,7 @@ export const I18N = {
     "schedule.cronWeekdays": "จันทร์-ศุกร์ 09:00",
     "schedule.cronMidnight": "ทุกวันเที่ยงคืน",
     "schedule.cronNote":
-      "งานจะใช้โมเดลตามที่เลือก และบันทึกผลลัพธ์เป็นประวัติการสนทนา งานที่มีการรันคำสั่งระบบจะไม่ทำงานอัตโนมัติ",
+      "งานจะใช้โมเดลตามที่เลือก รันแล้วจบโดยไม่สร้างบทสนทนาในแชท และส่งผลไปยัง Discord เมื่อระบุช่อง Discord ไว้",
     "schedule.namePlaceholder": "ชื่องาน เช่น สรุปข่าวประจำวัน",
     "schedule.presetTitle": "ตัวอย่างเวลา",
     "schedule.presetPlaceholder":
@@ -617,6 +635,8 @@ export const I18N = {
     "schedule.editing": "กำลังแก้ไขงานตามเวลา",
     "schedule.updated": "บันทึกการแก้ไขแล้ว",
     "schedule.editCancelled": "ยกเลิกการแก้ไขแล้ว",
+    "schedule.redeliver": "ส่งผลไป Discord อีกครั้ง",
+    "schedule.redelivered": "ส่งผลไปช่อง Discord แล้ว",
     "logs.title": "Log",
     "logs.system": "Log ระบบ",
     "logs.agent": "Log Agent",
@@ -1056,9 +1076,6 @@ export const I18N = {
     "nav.schedule": "Scheduled jobs",
     "nav.logs": "Logs",
     "nav.about": "About",
-    "sidebar.history": "Conversation history",
-    "sidebar.agentHistory": "Agent history",
-    "sidebar.historyFilterAria": "History mode",
     "sidebar.resize": "Resize the sidebar",
     "sidebar.resizeHint": "Drag to resize • double-click to reset",
     "sidebar.collapse": "Collapse the sidebar",
@@ -1322,6 +1339,29 @@ export const I18N = {
     "connectors.desc.linear": "Read and update Linear issues",
     "connectors.desc.jira": "Read and update Jira issues",
     "connectors.desc.airtable": "Read and write Airtable records",
+    "connectors.desc.gitlab":
+      "Access repositories, issues and merge requests in GitLab",
+    "connectors.desc.microsoft":
+      "Use Microsoft 365 through the Microsoft Graph API with an OAuth access token",
+    "connectors.desc.dropbox": "Read and write files in Dropbox",
+    "connectors.desc.figma": "Read files and components in Figma",
+    "connectors.desc.asana": "Read and update tasks and projects in Asana",
+    "connectors.desc.clickup": "Read and update tasks in ClickUp",
+    "connectors.desc.todoist": "Read and add tasks in Todoist",
+    "connectors.desc.stripe":
+      "Read and manage payments and billing data in Stripe",
+    "connectors.desc.supabase":
+      "Manage Supabase projects, databases and edge functions",
+    "connectors.desc.vercel": "Manage projects and deployments in Vercel",
+    "connectors.desc.netlify": "Manage sites and deployments in Netlify",
+    "connectors.desc.cloudflare":
+      "Manage DNS, Workers and other Cloudflare resources",
+    "connectors.desc.sentry": "Read and manage issues and releases in Sentry",
+    "connectors.desc.huggingface": "Access models and datasets on Hugging Face",
+    "connectors.desc.hubspot":
+      "Read and update CRM contacts and deals in HubSpot",
+    "connectors.desc.mailchimp": "Manage audiences and campaigns in Mailchimp",
+    "connectors.desc.pypi": "Publish Python packages to PyPI",
     "settings.group.security": "Security",
     "settings.group.securityDesc": "Pairing key and paired devices",
     "settings.group.update": "Update",
@@ -1600,7 +1640,7 @@ export const I18N = {
     "schedule.cronWeekdays": "Monday-Friday 09:00",
     "schedule.cronMidnight": "every day at midnight",
     "schedule.cronNote":
-      "Jobs use the selected model and save results to conversation history. Jobs that run system commands are not executed automatically.",
+      "Jobs use the selected model, finish without creating a chat conversation, and send results to Discord only when a Discord channel is set.",
     "schedule.namePlaceholder": "Job name, e.g. Daily news summary",
     "schedule.presetTitle": "Time presets",
     "schedule.presetPlaceholder":
@@ -1648,6 +1688,8 @@ export const I18N = {
     "schedule.editing": "Editing scheduled job",
     "schedule.updated": "Scheduled job updated",
     "schedule.editCancelled": "Edit cancelled",
+    "schedule.redeliver": "Redeliver to Discord",
+    "schedule.redelivered": "Redelivered to Discord channel",
     "logs.title": "Logs",
     "logs.system": "System log",
     "logs.agent": "Agent log",

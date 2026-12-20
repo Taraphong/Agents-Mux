@@ -176,6 +176,7 @@ const conversationStore = installConversationStore({
 });
 const {
   pendingHistoryAppends,
+  pendingHistoryDeletions,
   newMessageId,
   queuePendingAppend,
   flushPendingAppends,
@@ -418,8 +419,6 @@ const navigationPanel = installNavigation({
 const {
   activeView,
   updatePageTitle,
-  applyHistoryHeading,
-  updateHistoryFilter,
   updateModeSwitch,
   applyPageMode,
   updateTemporaryIndicator,
@@ -692,9 +691,9 @@ const historyPanel = installHistory({
   escapeHtml,
   ICONS,
   showNotice,
-  state,
   messages: runtime.messages,
   pendingHistoryAppends,
+  pendingHistoryDeletions,
   context,
   promptHistory,
   renderMessages,
@@ -816,8 +815,6 @@ const startupPanel = installStartup({
   t,
   getCurrentLanguage: () => currentLanguage,
   setCurrentLanguage,
-  applyHistoryHeading,
-  updateHistoryFilter,
   updateModeSwitch,
   updatePageTitle,
   updateSendState,

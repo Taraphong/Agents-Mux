@@ -6,8 +6,6 @@ export function installStartup(dependencies) {
     t,
     getCurrentLanguage,
     setCurrentLanguage,
-    applyHistoryHeading,
-    updateHistoryFilter,
     updateModeSwitch,
     updatePageTitle,
     updateSendState,
@@ -69,10 +67,6 @@ export function installStartup(dependencies) {
           t(element.dataset.i18nAriaLabel),
         );
       });
-    // The mode changes the sidebar heading, so a conditional data-i18n value is
-    // set here instead (a missing key would fail the i18n check).
-    applyHistoryHeading();
-    updateHistoryFilter();
     updateModeSwitch();
     updatePageTitle();
     syncLanguageChoices();

@@ -1,9 +1,9 @@
 """The chat page and its conversation modes.
 
 One page renders the chat surface; the conversation switch picks plain chat or
-the full work mode. These tests pin the chat nav and the history kind that
-keeps the two modes' sidebars apart: a conversation saved in one mode must
-never appear in the other mode's list.
+the full work mode. These tests pin the chat nav and the unified history list:
+both modes' conversations appear together in the sidebar while each record
+keeps its own kind.
 """
 
 import os
@@ -96,12 +96,30 @@ def test_the_chat_page_has_no_floating_handoff_pill(page_client):
     assert "chat.handoffButton" not in body
 
 
-def test_each_page_lists_only_its_own_conversations(page_client):
+def test_history_lists_both_modes_together(page_client):
     assert save_conversation(page_client, "Plain turn", "chat").status_code == 200
     assert save_conversation(page_client, "Agent turn", "agent").status_code == 200
 
+    response = page_client.get("/api/history")
+    assert response.status_code == 200
+    items = response.get_json()["items"]
+    assert sorted(item["title"] for item in items) == ["Agent turn", "Plain turn"]
+    assert {item["title"]: item["kind"] for item in items} == {
+        "Agent turn": "agent",
+        "Plain turn": "chat",
+    }
+    # The kind query remains available for callers that still filter.
     assert listed_titles(page_client, "chat") == ["Plain turn"]
     assert listed_titles(page_client, "agent") == ["Agent turn"]
+
+
+def test_the_chat_page_has_no_history_mode_filter_or_heading(page_client):
+    body = page_client.get("/").data.decode("utf-8")
+
+    assert "history-filter" not in body
+    assert "sidebar.historyFilterAria" not in body
+    assert "history-title" not in body
+    assert 'data-i18n="sidebar.history"' not in body
 
 
 def test_a_conversation_saved_without_a_kind_belongs_to_plain_chat(page_client):

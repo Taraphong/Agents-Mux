@@ -2,6 +2,5 @@
 export function createState() {
   return {
     pageMode: "chat",
-    historyViewKind: "chat",
   };
 }

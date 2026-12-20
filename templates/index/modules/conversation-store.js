@@ -31,6 +31,7 @@ export function installConversationStore(dependencies) {
     getCurrentLanguage,
   } = dependencies;
 const pendingHistoryAppends = new Map();
+const pendingHistoryDeletions = new Set();
 let pendingAppendFlush = null;
 function newMessageId() {
   try {
@@ -275,6 +276,9 @@ async function appendAssistantToHistory(
   return {
     get pendingHistoryAppends() {
       return pendingHistoryAppends;
+    },
+    get pendingHistoryDeletions() {
+      return pendingHistoryDeletions;
     },
     newMessageId,
     appendMessagesToHistory,

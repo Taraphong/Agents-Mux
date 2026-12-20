@@ -536,7 +536,6 @@ select {
   color: #080808;
 }
 .hint,
-.history-title,
 .history-day,
 .log-time,
 .message-meta {
@@ -571,7 +570,6 @@ label,
 }
 nav button,
 .history-action,
-.history-title,
 .history-day,
 .hint,
 .log-time,
@@ -3234,12 +3232,6 @@ nav button[hidden] {
   .app.sidebar-collapsed .new-chat-icon {
     width: 20px;
     height: 20px;
-  }
-  .app.sidebar-collapsed .history-title {
-    display: none;
-  }
-  .app.sidebar-collapsed .history-filter {
-    display: none;
   }
   .app.sidebar-collapsed #history-list {
     width: 100%;

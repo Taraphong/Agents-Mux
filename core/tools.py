@@ -570,7 +570,6 @@ def _handle_create_schedule(
     key_names = normalize_key_names(arguments.get("key_names"))
     job = {
         "id": str(uuid.uuid4()),
-        "conversation_id": str(uuid.uuid4()),
         "name": job_name[:100],
         "schedule": schedule,
         "prompt": prompt[:10_000],

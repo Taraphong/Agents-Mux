@@ -455,31 +455,3 @@ def read_history_file(path: Path) -> dict[str, Any] | None:
         LOGGER.warning("Could not read a history file (%s): %s", path.name, exc)
         return None
     return record if isinstance(record, dict) else None
-
-
-def find_schedule_conversation_id(job_id: str) -> str:
-    """Find the newest history conversation that a scheduled job already wrote."""
-    if not job_id or not HISTORY_ROOT.exists():
-        return ""
-    best: tuple[str, str] | None = None
-    for path in HISTORY_ROOT.rglob("*.json"):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if not isinstance(record, dict) or not isinstance(record.get("messages"), list):
-            continue
-        if not any(
-            isinstance(message, dict) and message.get("schedule_id") == job_id
-            for message in record["messages"]
-        ):
-            continue
-        conversation_id = record.get("id")
-        if not isinstance(conversation_id, str) or not re.fullmatch(
-            r"[a-f0-9-]{36}", conversation_id
-        ):
-            continue
-        updated_at = str(record.get("updated_at") or "")
-        if best is None or updated_at > best[1]:
-            best = (conversation_id, updated_at)
-    return best[0] if best else ""

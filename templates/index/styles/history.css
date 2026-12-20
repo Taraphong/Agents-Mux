@@ -1,11 +1,4 @@
 
-.history-title {
-  color: #64748b;
-  font-size: 0.75rem;
-  padding: 8px 10px 5px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
 #history-list {
   /* The sidebar scrolls as one bar: the list grows with its content and the
      <aside> does the scrolling, so the brand and navigation move with it
@@ -111,12 +104,6 @@ body.light-theme .history-action {
 #history-modal {
   z-index: 60;
 }
-.history-title {
-  margin-top: 14px;
-  color: var(--dim);
-  font-size: 0.68rem;
-  letter-spacing: 0.1em;
-}
 .history-row {
   border-radius: 4px;
   background: transparent;
@@ -128,7 +115,6 @@ body.light-theme .history-action {
   color: var(--muted);
   padding: 8px 6px 8px 10px;
 }
-body.light-theme .history-title,
 body.light-theme .history-day {
   color: #607089;
 }
@@ -155,7 +141,6 @@ body:not(.light-theme) .history-actions .history-action:hover {
   background: transparent;
   color: #ffffff;
 }
-body.light-theme .history-title,
 body.light-theme .history-day {
   color: var(--dim);
 }
@@ -167,7 +152,6 @@ body.light-theme .history-row:hover .history-item,
 body.light-theme .history-action:hover {
   color: var(--text);
 }
-.history-title,
 .history-day {
   color: var(--dim);
   letter-spacing: 0.12em;
@@ -280,49 +264,4 @@ body.light-theme .history-actions .history-action:hover:not(:disabled),
 body:not(.light-theme) .history-actions .history-action:hover:not(:disabled) {
   background: var(--hover-bg);
   color: var(--text);
-}
-/* History scope: browse the other mode's conversations from the sidebar
-   without closing the open conversation or unlocking its mode. */
-.history-filter {
-  display: flex;
-  gap: 3px;
-  margin: 2px 10px 6px;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-}
-.history-filter-option {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.history-filter-option:hover:not([aria-pressed="true"]):not(:disabled) {
-  background: transparent;
-  color: var(--text);
-  transform: none;
-  box-shadow: none;
-}
-.history-filter-option[aria-pressed="true"],
-.history-filter-option[aria-pressed="true"]:hover:not(:disabled) {
-  background: #f5f5f5;
-  color: #111;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-  transform: none;
-}
-body.light-theme .history-filter {
-  background: #e9e9e9;
-}
-body.light-theme .history-filter-option[aria-pressed="true"],
-body.light-theme .history-filter-option[aria-pressed="true"]:hover:not(:disabled) {
-  background: #fff;
-  color: #111;
 }

@@ -1,15 +1,15 @@
-"""End-to-end: a scheduled run reaches history and Discord for real.
+"""End-to-end: a scheduled run finishes on its own and reaches Discord for real.
 
-The other scheduler tests stub ``save_history`` and ``send_discord_schedule_result``,
-so they prove the answer was passed along but not that it is stored and delivered.
-Here the real history store runs against a temporary folder, and the report goes
-through the real Discord sender (message prefix and chunk splitting included)
-with a fake client; only the provider, the tools, the Discord client and
-``update_schedule`` are fakes.
+The other scheduler tests stub ``send_discord_schedule_result``, so they prove
+the answer was passed along but not that it is delivered. Here the real history
+store runs against a temporary folder so a run can prove it creates no chat
+conversation, and the report goes through the real Discord sender (message
+prefix and chunk splitting included) with a fake client; only the provider, the
+tools, the Discord client and ``update_schedule`` are fakes.
 """
 
 import asyncio
-import json
+import copy
 import os
 import threading
 import time
@@ -30,7 +30,6 @@ JOB = {
     "id": "615384c4-8c9b-4cac-8124-825685ff2200",
     "name": "Weather_MSU",
     "prompt": "รายงานสภาพอากาศปัจจุบันของ มหาสารคาม",
-    "conversation_id": CONVERSATION_ID,
     "discord_channel_id": CHANNEL_ID,
     "schedule": "0 6 * * *",
 }
@@ -98,14 +97,13 @@ class ScheduledJob:
     tool_calls: list[dict] = field(default_factory=list)
     update_calls: list[tuple[str, dict]] = field(default_factory=list)
 
-    def run(self, *answers: str, target: dict | None = None) -> dict:
-        """Run the job once with these provider answers and return the saved record."""
+    def run(self, *answers: str, target: dict | None = None) -> None:
+        """Run the job once with these provider answers."""
         self.answers = list(answers)
         scheduler.execute_schedule(dict(target or JOB))
-        return history.load_history_record(CONVERSATION_ID)
 
     def answer_as_provider(self, messages, settings, tools=None):
-        self.provider_calls.append(messages)
+        self.provider_calls.append(copy.deepcopy(messages))
         self.provider_on_main_thread.append(
             threading.current_thread() is threading.main_thread()
         )
@@ -151,28 +149,18 @@ def job(monkeypatch, history_root, discord_messages):
     scheduler.SCHEDULE_RUNNING.clear()
 
 
-def test_a_scheduled_run_writes_history_and_delivers_the_report(job):
+def test_a_scheduled_run_finishes_without_chat_history_and_delivers_the_report(job):
     answer = "🌤️ มหาสารคาม 30.5°C"
 
-    record = job.run(
+    job.run(
         '<tool_call>{"name":"run_command","arguments":{"command":"curl -s https://example.org"}}</tool_call>',
         answer,
+        target={**JOB, "conversation_id": CONVERSATION_ID},
     )
 
-    assert record["title"] == "⏰ Weather_MSU"
-    assert [
-        (m["role"], m["content"], m["schedule_id"]) for m in record["messages"]
-    ] == [
-        ("user", JOB["prompt"], JOB["id"]),
-        ("assistant", answer, JOB["id"]),
-    ]
-    # The dated file the web page reads really exists on disk.
-    files = list(job.history_root.rglob(f"*_{CONVERSATION_ID}.json"))
-    assert len(files) == 1
-    assert (
-        json.loads(files[0].read_text(encoding="utf-8"))["messages"][-1]["content"]
-        == answer
-    )
+    assert list(job.history_root.rglob("*.json")) == []
+    assert [m["role"] for m in job.provider_calls[0]] == ["system", "user"]
+    assert job.provider_calls[0][1]["content"] == JOB["prompt"]
     assert job.tool_calls == [
         {
             "name": "run_command",
@@ -184,18 +172,14 @@ def test_a_scheduled_run_writes_history_and_delivers_the_report(job):
     assert job.update_calls[-1][1]["last_status"] == "success"
 
 
-def test_a_second_run_appends_to_the_same_conversation(job):
+def test_a_second_run_is_independent_and_still_writes_no_history(job):
     job.run("รายงานรอบแรก")
-    record = job.run("รายงานรอบสอง")
+    job.run("รายงานรอบสอง")
 
-    assert [m["content"] for m in record["messages"]] == [
-        JOB["prompt"],
-        "รายงานรอบแรก",
-        JOB["prompt"],
-        "รายงานรอบสอง",
-    ]
-    # The second call got the first report back as context, read from the file.
-    assert "รายงานรอบแรก" in [m.get("content") for m in job.provider_calls[1]]
+    assert list(job.history_root.rglob("*.json")) == []
+    # The second call does not replay the first report or any chat history.
+    second_call = [m["content"] for m in job.provider_calls[1]]
+    assert second_call == [second_call[0], JOB["prompt"]]
     assert job.discord_messages == [
         f"⏰ {JOB['name']}\n\nรายงานรอบแรก",
         f"⏰ {JOB['name']}\n\nรายงานรอบสอง",
@@ -205,13 +189,12 @@ def test_a_second_run_appends_to_the_same_conversation(job):
 def test_a_long_report_is_split_across_discord_chunks(job):
     answer = "รายละเอียดสภาพอากาศ " + "ก" * 4500
 
-    record = job.run(answer)
+    job.run(answer)
 
     assert len(job.discord_messages) > 1
     assert all(len(chunk) <= 2000 for chunk in job.discord_messages)
     assert "".join(job.discord_messages) == f"⏰ {JOB['name']}\n\n{answer}"
-    # History keeps the whole report, not one chunk.
-    assert record["messages"][-1]["content"] == answer
+    assert list(job.history_root.rglob("*.json")) == []
 
 
 def test_the_cron_path_starts_a_thread_and_delivers_the_report(job):
@@ -223,23 +206,20 @@ def test_the_cron_path_starts_a_thread_and_delivers_the_report(job):
 
     # The report went through a worker thread, not the caller's thread.
     assert job.provider_on_main_thread == [False]
-    record = history.load_history_record(CONVERSATION_ID)
-    assert [m["content"] for m in record["messages"]] == [JOB["prompt"], answer]
+    assert list(job.history_root.rglob("*.json")) == []
     assert job.discord_messages == [f"⏰ {JOB['name']}\n\n{answer}"]
     assert job.update_calls[-1][1]["last_status"] == "success"
 
 
-def test_a_discord_failure_keeps_the_report_in_history(job, monkeypatch):
+def test_a_discord_failure_still_marks_the_run_success(job, monkeypatch):
     logs = []
     monkeypatch.setattr(
         scheduler, "log_event", lambda event, message, **details: logs.append(event)
     )
 
-    record = job.run(
-        "รายงานที่บันทึกไว้", target={**JOB, "discord_channel_id": "111111111111111111"}
-    )
+    job.run("รายงานที่ไม่ได้ส่ง", target={**JOB, "discord_channel_id": "111111111111111111"})
 
-    assert record["messages"][-1]["content"] == "รายงานที่บันทึกไว้"
+    assert list(job.history_root.rglob("*.json")) == []
     assert job.discord_messages == []
     assert job.update_calls[-1][1]["last_status"] == "success"
     assert "schedule.discord_error" in logs
