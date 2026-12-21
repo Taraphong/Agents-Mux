@@ -275,12 +275,44 @@ def move_task(conversation_id: str, item_id: str, offset: int) -> dict[str, Any]
         index = next(
             (i for i, item in enumerate(items) if item.get("id") == item_id), -1
         )
-        target = index + offset
-        if index < 0 or target < 0 or target >= len(items):
+        if index < 0:
             return None
+        target = index + offset
+        # Moving past either end keeps the order as it is instead of failing,
+        # so a keyboard user at the edge gets no error notice.
+        if target < 0 or target >= len(items):
+            return _state(entry)
         items[index], items[target] = items[target], items[index]
         _touch(entry)
         _write_unlocked(queues)
+        return _state(entry)
+
+
+def move_task_to_index(
+    conversation_id: str, item_id: str, index: int
+) -> dict[str, Any] | None:
+    """Move one waiting task to a zero-based position among waiting tasks."""
+    if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+        raise ValueError("invalid queue index")
+    with _store_lock():
+        queues = _load_unlocked()
+        entry = queues.get(conversation_id)
+        if not entry:
+            return None
+        items = entry.get("items") or []
+        current = next(
+            (i for i, item in enumerate(items) if item.get("id") == item_id), -1
+        )
+        if current < 0:
+            return None
+        if index >= len(items):
+            raise ValueError("invalid queue index")
+        if current != index:
+            item = items.pop(current)
+            items.insert(index, item)
+            entry["items"] = items
+            _touch(entry)
+            _write_unlocked(queues)
         return _state(entry)
 
 

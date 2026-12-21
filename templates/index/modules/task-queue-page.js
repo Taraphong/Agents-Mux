@@ -49,6 +49,8 @@ export function installTaskQueue(dependencies) {
   let taskQueuePaused = false;
   // The waiting task whose text is open in the inline editor, if any.
   let editingTaskId = null;
+  // Pointer drag state while one waiting task is being reordered by dragging.
+  let taskQueueDrag = null;
 // Show why the queue is not kept when the browser refuses storage. Saved
 // conversations use the server queue; this warning covers a temporary chat.
 function renderTaskQueueWarning() {
@@ -205,6 +207,163 @@ function queueActionButton(text, label, onAction, className = "task-queue-action
   return button;
 }
 
+const TASK_QUEUE_DRAG_ICON =
+  '<svg viewBox="0 0 12 16" aria-hidden="true"><circle cx="3" cy="3" r="1.4" /><circle cx="9" cy="3" r="1.4" /><circle cx="3" cy="8" r="1.4" /><circle cx="9" cy="8" r="1.4" /><circle cx="3" cy="13" r="1.4" /><circle cx="9" cy="13" r="1.4" /></svg>';
+
+function taskQueueDragHandle(row, id) {
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "task-queue-drag";
+  const label = t("queue.dragHandle");
+  handle.title = label;
+  handle.setAttribute("aria-label", label);
+  handle.innerHTML = TASK_QUEUE_DRAG_ICON;
+  handle.addEventListener("pointerdown", (event) =>
+    startTaskQueueDrag(event, row, id),
+  );
+  handle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveQueuedTask(id, -1, event.currentTarget);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveQueuedTask(id, 1, event.currentTarget);
+    }
+  });
+  return handle;
+}
+
+function focusTaskQueueDragHandle(id) {
+  const rows = [
+    ...($("task-queue-list")?.querySelectorAll(".task-queue-item[data-task-id]") ||
+      []),
+  ];
+  const row = rows.find((item) => item.dataset.taskId === String(id));
+  row?.querySelector(".task-queue-drag")?.focus();
+}
+
+function clearTaskQueueDropMarker(drag) {
+  for (const row of drag.rows) {
+    row.classList.remove("drag-before", "drag-after");
+  }
+}
+
+function positionTaskQueueGhost(drag, clientX, clientY) {
+  if (!drag.ghost) return;
+  const x = Math.round(clientX - drag.offsetX);
+  const y = Math.round(clientY - drag.offsetY);
+  drag.ghost.style.transform = `translate(${x}px, ${y}px) scale(1.03)`;
+}
+
+function endTaskQueueDrag() {
+  const drag = taskQueueDrag;
+  if (!drag) return null;
+  taskQueueDrag = null;
+  window.removeEventListener("pointermove", onTaskQueueDragMove);
+  window.removeEventListener("pointerup", onTaskQueueDragEnd);
+  window.removeEventListener("pointercancel", onTaskQueueDragCancel);
+  if (drag.handle?.hasPointerCapture?.(drag.pointerId)) {
+    try {
+      drag.handle.releasePointerCapture(drag.pointerId);
+    } catch (error) {
+      // The browser may have released the pointer already.
+    }
+  }
+  drag.sourceRow?.classList.remove("dragging");
+  drag.ghost?.remove();
+  clearTaskQueueDropMarker(drag);
+  $("task-queue")?.classList.remove("task-queue-dragging");
+  return drag;
+}
+
+function onTaskQueueDragMove(event) {
+  const drag = taskQueueDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  positionTaskQueueGhost(drag, event.clientX, event.clientY);
+  const others = drag.rows.filter((row) => row !== drag.sourceRow);
+  let target = others.length;
+  for (let index = 0; index < others.length; index++) {
+    const rect = others[index].getBoundingClientRect();
+    if (event.clientY < rect.top + rect.height / 2) {
+      target = index;
+      break;
+    }
+  }
+  drag.targetIndex = target;
+  clearTaskQueueDropMarker(drag);
+  if (target < others.length) others[target].classList.add("drag-before");
+  else if (others.length) others[others.length - 1].classList.add("drag-after");
+  event.preventDefault();
+}
+
+function finishTaskQueueDrag(commit) {
+  const drag = endTaskQueueDrag();
+  if (!drag || !commit || drag.targetIndex == null) return;
+  const itemId = String(drag.itemId);
+  const ids = drag.rows.map((row) => row.dataset.taskId || "");
+  const from = ids.indexOf(itemId);
+  if (from < 0) return;
+  const nextIds = ids.filter((id) => id !== itemId);
+  const target = Math.max(0, Math.min(drag.targetIndex, nextIds.length));
+  nextIds.splice(target, 0, itemId);
+  if (nextIds.join("\n") === ids.join("\n")) return;
+  void reorderQueuedTask(drag.itemId, target);
+}
+
+function onTaskQueueDragEnd(event) {
+  if (!taskQueueDrag || event.pointerId !== taskQueueDrag.pointerId) return;
+  finishTaskQueueDrag(true);
+}
+
+function onTaskQueueDragCancel(event) {
+  if (!taskQueueDrag || event.pointerId !== taskQueueDrag.pointerId) return;
+  finishTaskQueueDrag(false);
+}
+
+function startTaskQueueDrag(event, row, id) {
+  if (event.button !== 0 || event.isPrimary === false || taskQueueDrag) return;
+  const list = $("task-queue-list");
+  if (!list) return;
+  const rows = [...list.querySelectorAll(".task-queue-item[data-task-id]")];
+  if (rows.length < 2 || !rows.includes(row)) return;
+  event.preventDefault();
+  // preventDefault keeps the pointer from moving focus by itself; focus the
+  // handle so the arrow keys work right after a drag.
+  event.currentTarget.focus?.();
+  const rect = row.getBoundingClientRect();
+  const ghost = row.cloneNode(true);
+  ghost.classList.remove("dragging");
+  ghost.classList.add("task-queue-drag-ghost");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.setAttribute("inert", "");
+  ghost.style.width = `${rect.width}px`;
+  document.body.appendChild(ghost);
+  const drag = {
+    pointerId: event.pointerId,
+    itemId: id,
+    sourceRow: row,
+    rows,
+    handle: event.currentTarget,
+    targetIndex: null,
+    ghost,
+    offsetX: event.clientX - rect.left,
+    offsetY: event.clientY - rect.top,
+  };
+  taskQueueDrag = drag;
+  positionTaskQueueGhost(drag, event.clientX, event.clientY);
+  row.classList.add("dragging");
+  $("task-queue")?.classList.add("task-queue-dragging");
+  try {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  } catch (error) {
+    // Synthetic pointers and older engines cannot capture; the window
+    // listeners still follow the drag.
+  }
+  window.addEventListener("pointermove", onTaskQueueDragMove);
+  window.addEventListener("pointerup", onTaskQueueDragEnd);
+  window.addEventListener("pointercancel", onTaskQueueDragCancel);
+}
+
 function startTaskQueueEdit(id) {
   editingTaskId = id;
   renderTaskQueue();
@@ -262,19 +421,49 @@ function removeQueuedTask(id) {
   runNextQueuedTask();
 }
 
-function moveQueuedTask(id, offset) {
+function moveQueuedTask(id, offset, handle = null) {
+  // Skip a move past either end for both modes before touching the queue or
+  // the server, so the keyboard handler gets the same quiet no-op as before.
+  if (!taskQueue.canMove(id, offset)) return;
   if (getConversationId()) {
     const target = getConversationId();
     void queueApiRequest(target, `/items/${encodeURIComponent(id)}/move`, {
       method: "POST",
       body: { offset },
     }).then((state) => {
-      if (state && getConversationId() === target) applyTaskQueueState(state);
+      const keepFocus = handle && document.activeElement === handle;
+      if (state && getConversationId() === target) {
+        applyTaskQueueState(state);
+        if (keepFocus) focusTaskQueueDragHandle(id);
+      }
     });
     return;
   }
+  const keepFocus = handle && document.activeElement === handle;
   if (!taskQueue.move(id, offset)) return;
   renderTaskQueue();
+  if (keepFocus) focusTaskQueueDragHandle(id);
+}
+
+async function reorderQueuedTask(id, index) {
+  if (!taskQueue.reorder(id, index)) return;
+  if (!getConversationId()) {
+    renderTaskQueue();
+    return;
+  }
+  const target = getConversationId();
+  renderTaskQueue();
+  const state = await queueApiRequest(
+    target,
+    `/items/${encodeURIComponent(String(id))}/move`,
+    { method: "POST", body: { index } },
+  );
+  if (getConversationId() !== target) return;
+  if (state) {
+    applyTaskQueueState(state);
+  } else {
+    void loadTaskQueueForConversation(target);
+  }
 }
 
 function retryQueuedTask(id) {
@@ -363,6 +552,15 @@ function restoreQueuedFailureAfterSwitch(targetId, task, messageId) {
 // Show the waiting tasks above the composer, oldest first, with controls to
 // pause, reorder, edit, retry, skip or drop them before their turn starts.
 function renderTaskQueue() {
+  if (taskQueueDrag) finishTaskQueueDrag(false);
+  // A live refresh can rebuild the list while a keyboard user is on a drag
+  // handle; keep that handle focused across the rebuild.
+  const focusedDragId = document.activeElement?.closest?.(
+    ".task-queue-item",
+  )?.dataset?.taskId;
+  const keepDragFocus = Boolean(
+    focusedDragId && document.activeElement?.classList?.contains("task-queue-drag"),
+  );
   renderTaskQueueWarning();
   const panel = $("task-queue");
   const list = $("task-queue-list");
@@ -413,6 +611,7 @@ function renderTaskQueue() {
     row.className = item.failed
       ? "task-queue-item failed"
       : "task-queue-item";
+    row.dataset.taskId = String(item.id);
     const order = document.createElement("span");
     order.className = "task-queue-order";
     order.textContent = String(index + 1);
@@ -459,19 +658,24 @@ function renderTaskQueue() {
         queueActionButton(t("queue.retry"), t("queue.retry"), () => retryQueuedTask(item.id), "task-queue-action task-queue-text-action"),
         queueActionButton(t("queue.skip"), t("queue.skip"), () => removeQueuedTask(item.id), "task-queue-action task-queue-text-action"),
       );
-      row.append(order, badge, text, actions);
+      row.append(
+        taskQueueDragHandle(row, item.id),
+        order,
+        badge,
+        text,
+        actions,
+      );
       list.appendChild(row);
       return;
     }
     actions.append(
-      queueActionButton("↑", t("queue.moveUp"), () => moveQueuedTask(item.id, -1), "task-queue-action", index === 0),
-      queueActionButton("↓", t("queue.moveDown"), () => moveQueuedTask(item.id, 1), "task-queue-action", index === items.length - 1),
       queueActionButton("✎", t("queue.edit"), () => startTaskQueueEdit(item.id)),
       queueActionButton("×", t("queue.remove"), () => removeQueuedTask(item.id)),
     );
-    row.append(order, text, actions);
+    row.append(taskQueueDragHandle(row, item.id), order, text, actions);
     list.appendChild(row);
   });
+  if (keepDragFocus) focusTaskQueueDragHandle(focusedDragId);
 }
 
 // Move the typed message into the queue and clear the composer for the next
