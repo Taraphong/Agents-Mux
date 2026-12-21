@@ -413,22 +413,34 @@ function renderUsageTools(report) {
   const rows = report && Array.isArray(report.tools) ? report.tools : [];
   rows.forEach((row) => {
     const tr = document.createElement("tr");
-    const name = document.createElement("td");
-    name.textContent = toolLabel(row.tool, t);
+    const name = usageTableCell(
+      toolLabel(row.tool, t),
+      t("usage.tool"),
+    );
     name.title = row.tool;
-    const calls = document.createElement("td");
-    calls.className = "usage-number";
-    calls.textContent = formatUsageTokenCount(row.calls);
-    const failures = document.createElement("td");
-    failures.className = "usage-number";
-    failures.textContent = formatUsageTokenCount(row.failures);
-    const average = document.createElement("td");
-    average.className = "usage-number";
-    average.textContent = formatAgentStepSeconds(row.avg_ms);
-    const slowest = document.createElement("td");
-    slowest.className = "usage-number";
-    slowest.textContent = formatAgentStepSeconds(row.max_ms);
-    tr.append(name, calls, failures, average, slowest);
+    tr.append(
+      name,
+      usageTableCell(
+        formatUsageTokenCount(row.calls),
+        t("usage.toolCalls"),
+        "usage-number",
+      ),
+      usageTableCell(
+        formatUsageTokenCount(row.failures),
+        t("usage.toolFailures"),
+        "usage-number",
+      ),
+      usageTableCell(
+        formatAgentStepSeconds(row.avg_ms),
+        t("usage.toolAvg"),
+        "usage-number",
+      ),
+      usageTableCell(
+        formatAgentStepSeconds(row.max_ms),
+        t("usage.toolMax"),
+        "usage-number",
+      ),
+    );
     body.appendChild(tr);
   });
   $("usage-tools-title").hidden = !rows.length;
