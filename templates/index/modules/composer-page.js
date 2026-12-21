@@ -53,7 +53,6 @@ function updateSendState() {
   send.disabled = queueing
     ? !hasContent
     : !getConnectionState().connected && !isCommand;
-  send.textContent = "↑";
   const label = queueing ? t("chat.queueSend") : t("chat.send");
   send.title = label;
   send.setAttribute("aria-label", label);
