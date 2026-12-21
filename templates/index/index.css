@@ -1982,7 +1982,11 @@ body.light-theme .attach-button:hover {
     max-width: 88px;
   }
 }
-@media (max-width: 820px) {
+/* Tablet and phone widths: the sidebar leaves the content pane narrow, so
+   stack the settings categories above the panel. Wrapping the rail into a grid
+   keeps every category reachable; the old vertical rail ran past the viewport
+   and hid its last rows behind the save bar. */
+@media (max-width: 1024px) {
   .settings-shell {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
