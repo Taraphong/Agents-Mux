@@ -67,7 +67,8 @@
   background: #26314f;
 }
 .logs-scroll-top-icon {
-  font-size: 0.95rem;
+  display: inline-grid;
+  place-items: center;
   line-height: 1;
 }
 .logs-list {

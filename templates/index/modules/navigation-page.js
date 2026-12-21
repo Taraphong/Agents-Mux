@@ -166,7 +166,6 @@ function applySidebarCollapsed(collapsed) {
   appRoot.classList.toggle("sidebar-collapsed", collapsed);
   const button = $("sidebar-toggle");
   button.setAttribute("aria-expanded", String(!collapsed));
-  button.textContent = collapsed ? "▤" : "◧";
   // The label follows the action: the button collapses the bar when it is
   // open and expands it from the rail. Keeping the data-i18n attributes in
   // sync lets a language switch translate the current wording.

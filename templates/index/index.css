@@ -3087,6 +3087,64 @@ select:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* Icon-only controls draw the same line icon as the sidebar so every control
+   keeps one weight, cap style and colour. */
+.brand-toggle svg,
+.mobile-menu-toggle svg,
+.attach-button svg,
+.send-round svg,
+.model-button-caret svg,
+.model-menu-caret svg,
+.logs-scroll-top-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brand-toggle svg {
+  width: 17px;
+  height: 17px;
+  transition: transform 0.18s ease;
+}
+/* A collapsed rail shows the panel flipped so the arrow points outwards and
+   the icon reads as "expand" instead of "collapse". */
+.brand-toggle[aria-expanded="false"] svg {
+  transform: scaleX(-1);
+}
+.mobile-menu-toggle svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
+.model-button-caret,
+.model-menu-caret {
+  display: inline-grid;
+  place-items: center;
+}
+.model-button-caret svg,
+.model-menu-caret svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+.send-round svg {
+  stroke-width: 2.1;
+}
+.stop-round svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  stroke: none;
+}
+.logs-scroll-top-icon svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
 nav button {
   display: flex;
   align-items: center;
@@ -3222,7 +3280,10 @@ nav button[hidden] {
     margin: 0;
     transform: translateX(-50%);
     opacity: 0;
-    font-size: 1.05rem;
+  }
+  .app.sidebar-collapsed .brand-toggle svg {
+    width: 18px;
+    height: 18px;
   }
   .app.sidebar-collapsed .brand:hover .brand-mark,
   .app.sidebar-collapsed .brand:has(.brand-toggle:focus-visible) .brand-mark {

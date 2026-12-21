@@ -62,8 +62,11 @@
           data-i18n-aria-label="header.openMenu"
           aria-expanded="false"
         >
-          ☰
-        </button>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16" />
+            <path d="M4 12h16" />
+            <path d="M4 18h16" /></svg
+        ></button>
         <div
           id="notice"
           class="notice"
@@ -651,7 +654,11 @@
       data-i18n-title="logs.scrollTop"
       data-i18n-aria-label="logs.scrollTop"
     >
-      <span class="logs-scroll-top-icon" aria-hidden="true">↑</span>
+      <span class="logs-scroll-top-icon" aria-hidden="true"
+        ><svg viewBox="0 0 24 24">
+          <path d="M12 19V5" />
+          <path d="m5 12 7-7 7 7" /></svg
+      ></span>
       <span data-i18n="logs.scrollTop">เลื่อนขึ้นบน</span>
     </button>
     <div class="modal-backdrop" id="history-modal">
