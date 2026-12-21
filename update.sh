@@ -68,6 +68,29 @@ is_termux() {
   [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}/bin" ] && command -v pkg >/dev/null 2>&1
 }
 
+# requirements.txt pins cryptography for every non-Android platform, but pip
+# never sees that line on Termux: the updater filters it and uses the system
+# python-cryptography package instead. Check the system package here so an old
+# or half-built copy cannot pass the install silently.
+TERMUX_CRYPTO_MIN="50.0.0"
+
+crypto_version_ok() {
+  "$1" -c '
+import re
+import sys
+
+from cryptography import __version__
+
+
+def parse(value):
+    parts = [int(part) for part in re.findall(r"\d+", value)[:3]]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+raise SystemExit(0 if parse(__version__) >= parse(sys.argv[1]) else 1)
+' "$TERMUX_CRYPTO_MIN" >/dev/null 2>&1
+}
+
 ensure_termux_crypto() {
   is_termux || return 0
   [ -n "${PYTHON:-}" ] || return 0
@@ -80,9 +103,12 @@ ensure_termux_crypto() {
   if [ -f "$cfg" ] && ! grep -q '^include-system-site-packages *= *true' "$cfg"; then
     sed -i 's/^include-system-site-packages.*/include-system-site-packages = true/' "$cfg"
   fi
-  "$PYTHON" -c 'import cryptography' >/dev/null 2>&1 &&
-    return 0
-  die "python-cryptography is not importable by the active Python — run: pkg install python-cryptography"
+  if ! "$PYTHON" -c 'from cryptography.fernet import Fernet' >/dev/null 2>&1; then
+    die "python-cryptography is not importable by the active Python — run: pkg install python-cryptography"
+  fi
+  if ! crypto_version_ok "$PYTHON"; then
+    die "python-cryptography is older than $TERMUX_CRYPTO_MIN — run: pkg update && pkg install python-cryptography"
+  fi
 }
 
 ensure_termux_build_tools() {
@@ -394,19 +420,19 @@ fi
 if [ "$DEPS_CHANGED" -eq 1 ]; then
   if [ -n "$PYTHON" ]; then
     say "🐍 requirements.txt changed — installing dependencies"
-    # Record the pending install before running pip and clear it only on
-    # success, so the next update retries a failed installation.
+    # Record the pending install before running pip and clear it only after
+    # the packages are importable, so a failed installation is retried by the
+    # next update instead of being reported forever without a way to repair it.
     : > "$DEPS_MARKER" 2>/dev/null || true
     (cd "$APP_DIR" && install_requirements requirements.txt) ||
       die "Could not install the dependencies (it will retry on the next update)"
+    if ! "$PYTHON" -c 'import flask, requests, dotenv, cryptography' >/dev/null 2>&1; then
+      die "Dependencies are installed but not importable by $PYTHON — the next update will retry (or run: $PYTHON -m pip install -r requirements.txt)"
+    fi
     rm -f "$DEPS_MARKER"
   else
     say "⚠️  python not found — skipping dependency install (run install.sh yourself)"
   fi
-fi
-
-if [ -n "${PYTHON:-}" ] && ! "$PYTHON" -c 'import cryptography' >/dev/null 2>&1; then
-  die "cryptography is not importable after installing dependencies"
 fi
 
 if [ "$RESTART" -eq 1 ]; then

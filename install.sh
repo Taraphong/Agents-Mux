@@ -39,6 +39,29 @@ is_termux() {
   [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}/bin" ] && command -v pkg >/dev/null 2>&1
 }
 
+# requirements.txt pins cryptography for every non-Android platform, but pip
+# never sees that line on Termux: the installer filters it and uses the system
+# python-cryptography package instead. Check the system package here so an old
+# or half-built copy cannot pass the install silently.
+TERMUX_CRYPTO_MIN="50.0.0"
+
+crypto_version_ok() {
+  "$1" -c '
+import re
+import sys
+
+from cryptography import __version__
+
+
+def parse(value):
+    parts = [int(part) for part in re.findall(r"\d+", value)[:3]]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+raise SystemExit(0 if parse(__version__) >= parse(sys.argv[1]) else 1)
+' "$TERMUX_CRYPTO_MIN" >/dev/null 2>&1
+}
+
 ensure_termux_crypto() {
   is_termux || return 0
   if ! pkg list-installed 2>/dev/null | grep -q '^python-cryptography/'; then
@@ -50,9 +73,12 @@ ensure_termux_crypto() {
   if [ -f "$cfg" ] && ! grep -q '^include-system-site-packages *= *true' "$cfg"; then
     sed -i 's/^include-system-site-packages.*/include-system-site-packages = true/' "$cfg"
   fi
-  "$VENV_PY" -c 'import cryptography' >/dev/null 2>&1 &&
-    return 0
-  die "python-cryptography is not importable by .venv — run: pkg install python-cryptography"
+  if ! "$VENV_PY" -c 'from cryptography.fernet import Fernet' >/dev/null 2>&1; then
+    die "python-cryptography is not importable by .venv — run: pkg install python-cryptography"
+  fi
+  if ! crypto_version_ok "$VENV_PY"; then
+    die "python-cryptography is older than $TERMUX_CRYPTO_MIN — run: pkg update && pkg install python-cryptography"
+  fi
 }
 
 ensure_termux_build_tools() {
@@ -137,19 +163,25 @@ else
 fi
 
 # ---------- 2. Create the virtual environment ----------
-VENV_CREATE_ARGS=()
-if is_termux; then
-  # Termux provides python-cryptography as a system package; the venv must be
-  # able to see it instead of pip building the sdist from source.
-  VENV_CREATE_ARGS=(--system-site-packages)
-fi
+# Branch instead of expanding an optional array: an empty "${arr[@]}" is an
+# unbound variable under set -u on the bash 3.2 shipped by macOS.
+create_venv() {
+  if is_termux; then
+    # Termux provides python-cryptography as a system package; the venv must
+    # be able to see it instead of pip building the sdist from source.
+    "$PYTHON_BIN" -m venv --system-site-packages .venv
+  else
+    "$PYTHON_BIN" -m venv .venv
+  fi
+}
+
 if [ -n "$PYTHON_BIN" ]; then
   if [ -x "$VENV_PY" ]; then
     info "Updating .venv to use $("$PYTHON_BIN" --version 2>&1)"
-    "$PYTHON_BIN" -m venv "${VENV_CREATE_ARGS[@]}" .venv || die "Failed to update .venv — on Debian/Ubuntu install python3-venv"
+    create_venv || die "Failed to update .venv — on Debian/Ubuntu install python3-venv"
   else
     info "Creating .venv"
-    "$PYTHON_BIN" -m venv "${VENV_CREATE_ARGS[@]}" .venv || die "Failed to create .venv — on Debian/Ubuntu install python3-venv"
+    create_venv || die "Failed to create .venv — on Debian/Ubuntu install python3-venv"
   fi
 fi
 
