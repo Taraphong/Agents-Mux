@@ -132,6 +132,18 @@ export function createTaskQueue({ limit = TASK_QUEUE_LIMIT } = {}) {
       return true;
     },
     /**
+     * Whether moving one waiting task by an offset would change the order,
+     * without changing it. Callers that mirror the server use this before a
+     * request so an edge move is skipped without mutating the local queue.
+     * @param {number|string} id
+     * @param {number} offset
+     */
+    canMove(id, offset) {
+      const index = items.findIndex((item) => item.id === id);
+      const target = index + offset;
+      return index >= 0 && target >= 0 && target < items.length;
+    },
+    /**
      * Move one waiting task up (-1) or down (1) by one place.
      * @param {number|string} id
      * @param {number} offset

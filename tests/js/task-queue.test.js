@@ -355,6 +355,23 @@ test("mirrored server tasks keep their string ids", () => {
   assert.deepEqual(queue.list().map((item) => item.id), ["server-a"]);
 });
 
+test("the queue guard rejects edge moves without changing the order", () => {
+  const queue = createTaskQueue();
+  const first = queue.enqueue({ text: "first" });
+  const second = queue.enqueue({ text: "second" });
+  const third = queue.enqueue({ text: "third" });
+  assert.equal(queue.canMove(first.id, -1), false);
+  assert.equal(queue.canMove(third.id, 1), false);
+  assert.equal(queue.canMove("missing", 1), false);
+  assert.equal(queue.canMove(first.id, 1), true);
+  assert.equal(queue.canMove(second.id, -1), true);
+  assert.equal(queue.canMove(second.id, 1), true);
+  assert.deepEqual(
+    queue.list().map((item) => item.id),
+    [first.id, second.id, third.id],
+  );
+});
+
 test("a waiting task can be reordered to any position", () => {
   const queue = createTaskQueue();
   const first = queue.enqueue({ text: "first" });
@@ -440,7 +457,18 @@ test("drag and drop reorders waiting tasks by their target index", async () => {
   // does not send a request that the server would reject.
   assert.ok(pageSource.includes("if (keepDragFocus) focusTaskQueueDragHandle(focusedDragId);"));
   assert.ok(pageSource.includes("event.currentTarget.focus?.();"));
+  assert.ok(pageSource.includes("if (!taskQueue.canMove(id, offset)) return;"));
   assert.ok(pageSource.includes("if (!taskQueue.move(id, offset)) return;"));
+  // The saved-conversation keyboard move validates first and applies only the
+  // server response, so a failed request cannot leave a stale local swap.
+  const moveBody = functionBody(pageSource, "function moveQueuedTask(");
+  const moveGuard = moveBody.indexOf("if (!taskQueue.canMove(id, offset)) return;");
+  const moveRequest = moveBody.indexOf("queueApiRequest(");
+  assert.ok(moveGuard >= 0 && moveGuard < moveRequest);
+  assert.ok(
+    moveBody.indexOf("taskQueue.move(id, offset)", moveGuard + 1) >
+      moveBody.indexOf("return;\n  }"),
+  );
   assert.equal(pageSource.includes('queueActionButton("↑"'), false);
   assert.equal(pageSource.includes('queueActionButton("↓"'), false);
   const i18n = await readFile(

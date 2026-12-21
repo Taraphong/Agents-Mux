@@ -619,18 +619,25 @@ def test_queue_items_reorder_to_an_absolute_target_index(
         "one",
         "two",
     ]
-    # Moving past either end leaves the order unchanged and is not an error.
+    # Moving past either end leaves the order unchanged and is not an error,
+    # both in the store and through the route.
+    before = queue_store.task_queue_state(cid)
     for item_id, offset in ((ids[2], -1), (ids[1], 1)):
+        assert queue_store.move_task(cid, item_id, offset) == before
         response = client.post(
             f"/api/history/{cid}/queue/items/{item_id}/move",
             json={"offset": offset},
         )
         assert response.status_code == 200
-        assert [item["text"] for item in response.get_json()["items"]] == [
-            "three",
-            "one",
-            "two",
-        ]
+        assert response.get_json() == before
+    # A missing item is still reported as not found.
+    assert queue_store.move_task(cid, "missing", 1) is None
+    assert (
+        client.post(
+            f"/api/history/{cid}/queue/items/missing/move", json={"offset": 1}
+        ).status_code
+        == 404
+    )
     response = client.post(
         f"/api/history/{cid}/queue/items/{ids[0]}/move", json={"offset": 1}
     )

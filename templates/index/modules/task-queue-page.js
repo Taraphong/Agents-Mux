@@ -422,8 +422,10 @@ function removeQueuedTask(id) {
 }
 
 function moveQueuedTask(id, offset, handle = null) {
+  // Skip a move past either end for both modes before touching the queue or
+  // the server, so the keyboard handler gets the same quiet no-op as before.
+  if (!taskQueue.canMove(id, offset)) return;
   if (getConversationId()) {
-    if (!taskQueue.move(id, offset)) return;
     const target = getConversationId();
     void queueApiRequest(target, `/items/${encodeURIComponent(id)}/move`, {
       method: "POST",
