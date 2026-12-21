@@ -26,6 +26,100 @@ case "${1:-}" in
     ;;
 esac
 
+TMP_REQUIREMENTS=""
+cleanup_tmp_requirements() {
+  if [ -n "$TMP_REQUIREMENTS" ]; then
+    rm -f "$TMP_REQUIREMENTS"
+  fi
+  return 0
+}
+trap cleanup_tmp_requirements EXIT
+
+is_termux() {
+  [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}/bin" ] && command -v pkg >/dev/null 2>&1
+}
+
+# requirements.txt pins cryptography for every non-Android platform, but pip
+# never sees that line on Termux: the installer filters it and uses the system
+# python-cryptography package instead. Check the system package here so an old
+# or half-built copy cannot pass the install silently.
+TERMUX_CRYPTO_MIN="50.0.0"
+
+crypto_version_ok() {
+  "$1" -c '
+import re
+import sys
+
+from cryptography import __version__
+
+
+def parse(value):
+    parts = [int(part) for part in re.findall(r"\d+", value)[:3]]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+raise SystemExit(0 if parse(__version__) >= parse(sys.argv[1]) else 1)
+' "$TERMUX_CRYPTO_MIN" >/dev/null 2>&1
+}
+
+ensure_termux_crypto() {
+  is_termux || return 0
+  if ! pkg list-installed 2>/dev/null | grep -q '^python-cryptography/'; then
+    pkg install -y python-cryptography </dev/null >/dev/null ||
+      pkg install -y python-cryptography </dev/null ||
+      die "Failed to install python-cryptography — try: pkg install python-cryptography"
+  fi
+  local cfg="$APP_DIR/.venv/pyvenv.cfg"
+  if [ -f "$cfg" ] && ! grep -q '^include-system-site-packages *= *true' "$cfg"; then
+    sed -i 's/^include-system-site-packages.*/include-system-site-packages = true/' "$cfg"
+  fi
+  if ! "$VENV_PY" -c 'from cryptography.fernet import Fernet' >/dev/null 2>&1; then
+    die "python-cryptography is not importable by .venv — run: pkg install python-cryptography"
+  fi
+  if ! crypto_version_ok "$VENV_PY"; then
+    die "python-cryptography is older than $TERMUX_CRYPTO_MIN — run: pkg update && pkg install python-cryptography"
+  fi
+}
+
+ensure_termux_build_tools() {
+  is_termux || return 0
+  if ! pkg list-installed 2>/dev/null | grep -q '^build-essential/'; then
+    info "Installing Termux build tools (build-essential)"
+    pkg install -y build-essential </dev/null >/dev/null ||
+      pkg install -y build-essential </dev/null ||
+      die "Failed to install build-essential — try: pkg install build-essential"
+  fi
+  command -v clang >/dev/null 2>&1 && command -v cc >/dev/null 2>&1 &&
+    return 0
+  die "build tools are missing after installing build-essential — try: pkg install build-essential"
+}
+
+install_requirements() {
+  local requirements="$1"
+  if is_termux; then
+    TMP_REQUIREMENTS="$(mktemp)" || die "Could not create a temporary requirements file"
+    # Termux provides cryptography through pkg; pip cannot build the sdist
+    # without a Rust toolchain for the Android target.
+    awk '
+      {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        if (line ~ /^cryptography([[:space:]]*[^A-Za-z0-9_-].*)?$/) next
+        print
+      }
+    ' "$requirements" > "$TMP_REQUIREMENTS" ||
+      die "Could not prepare the Termux requirements file"
+    info "Installing dependencies (Termux: python-cryptography comes from pkg)"
+    "$VENV_PY" -m pip install --quiet -r "$TMP_REQUIREMENTS" ||
+      die "Failed to install dependencies — check your internet connection and try again"
+    rm -f "$TMP_REQUIREMENTS"
+    TMP_REQUIREMENTS=""
+  else
+    "$VENV_PY" -m pip install --quiet -r "$requirements" ||
+      die "Failed to install dependencies — check your internet connection and try again"
+  fi
+}
+
 # ---------- 1. Check Python / the existing .venv ----------
 VENV_PY="$APP_DIR/.venv/bin/python"
 
@@ -69,13 +163,25 @@ else
 fi
 
 # ---------- 2. Create the virtual environment ----------
+# Branch instead of expanding an optional array: an empty "${arr[@]}" is an
+# unbound variable under set -u on the bash 3.2 shipped by macOS.
+create_venv() {
+  if is_termux; then
+    # Termux provides python-cryptography as a system package; the venv must
+    # be able to see it instead of pip building the sdist from source.
+    "$PYTHON_BIN" -m venv --system-site-packages .venv
+  else
+    "$PYTHON_BIN" -m venv .venv
+  fi
+}
+
 if [ -n "$PYTHON_BIN" ]; then
   if [ -x "$VENV_PY" ]; then
     info "Updating .venv to use $("$PYTHON_BIN" --version 2>&1)"
-    "$PYTHON_BIN" -m venv .venv || die "Failed to update .venv — on Debian/Ubuntu install python3-venv"
+    create_venv || die "Failed to update .venv — on Debian/Ubuntu install python3-venv"
   else
     info "Creating .venv"
-    "$PYTHON_BIN" -m venv .venv || die "Failed to create .venv — on Debian/Ubuntu install python3-venv"
+    create_venv || die "Failed to create .venv — on Debian/Ubuntu install python3-venv"
   fi
 fi
 
@@ -85,14 +191,20 @@ fi
 info "Updating pip"
 "$VENV_PY" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
 
+if is_termux; then
+  info "Using Termux packages python-cryptography and build-essential"
+  ensure_termux_build_tools
+  ensure_termux_crypto
+fi
+
 info "Installing dependencies from requirements.txt (this may take a while)"
-"$VENV_PY" -m pip install --quiet -r requirements.txt || die "Failed to install dependencies — check your internet connection and try again"
+install_requirements requirements.txt
 
 # pip can succeed while the interpreter still cannot import the packages (a
 # .venv rebuilt by another Python version keeps the old ones in a different
 # lib/pythonX.Y folder). Stop here with one line instead of letting the first
 # start write a ModuleNotFoundError traceback into logs/ai-web.log.
-if ! "$VENV_PY" -c 'import flask, requests, dotenv' >/dev/null 2>&1; then
+if ! "$VENV_PY" -c 'import flask, requests, dotenv, cryptography' >/dev/null 2>&1; then
   die "Dependencies are installed but not importable by $VENV_PY — run: $VENV_PY -m pip install -r requirements.txt"
 fi
 
