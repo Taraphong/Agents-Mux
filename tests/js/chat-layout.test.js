@@ -14,13 +14,16 @@ test("a fresh chat centers the composer and keeps the mode switch above it", asy
   // The old "Started a new conversation" divider is gone from the markup.
   assert.ok(!html.includes("session-divider"));
   assert.ok(!html.includes("history.startedNew"));
-  // The mode switch lives in the composer stack, directly above the form.
+  // The mode switch lives in the composer stack, directly above the form,
+  // with the site logo above the switch.
   const stackIndex = html.indexOf('class="composer-stack"');
+  const logoIndex = html.indexOf('class="chat-brand"');
   const switchIndex = html.indexOf('id="chat-mode-switch"');
   const formIndex = html.indexOf('id="chat-form"');
   const warningIndex = html.indexOf('id="task-queue-warning"');
   assert.ok(stackIndex > 0);
   assert.ok(warningIndex > 0 && warningIndex < stackIndex);
+  assert.ok(logoIndex > stackIndex && logoIndex < switchIndex);
   assert.ok(switchIndex > stackIndex && switchIndex < formIndex);
   // The empty-chat layout centers the stack at a bounded reading width.
   assert.ok(html.includes('class="view active chat-empty"'));
@@ -36,6 +39,10 @@ test("a fresh chat centers the composer and keeps the mode switch above it", asy
   assert.ok(switchRule.includes("align-self: center"));
   assert.ok(!switchRule.includes("position: absolute"));
   assert.ok(!switchRule.includes("position: fixed"));
+  assert.ok(css.includes(".chat-brand"));
+  assert.ok(css.includes("#chat-view:not(.chat-empty) .chat-brand"));
+  assert.ok(css.includes(".chat-brand:hover"));
+  assert.ok(css.includes("chat-brand-spin"));
 });
 
 test("sending the first message returns the composer to the bottom with motion", async () => {

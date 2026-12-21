@@ -1544,6 +1544,43 @@ body.light-theme #temporary-chat[aria-pressed="true"] {
   color: #172033;
   background: #e9edf5;
 }
+/* Brand mark above the mode switch on a fresh chat, matching the sidebar
+   logo. It only shows while the empty-chat composer is centered. */
+.chat-brand {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 0 14px;
+  border-radius: 14px;
+  background: var(--accent-grad);
+  color: var(--accent-ink);
+  font-size: 1.65rem;
+  line-height: 1;
+  box-shadow:
+    0 8px 22px var(--accent-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.chat-brand:hover {
+  animation: chat-brand-spin 0.7s ease-in-out;
+}
+@keyframes chat-brand-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-brand:hover {
+    animation: none;
+  }
+}
+#chat-view:not(.chat-empty) .chat-brand {
+  display: none;
+}
 /* Chat / work mode switch: a small segmented pill directly above the
    composer. It is only offered before the first turn, and index.js hides it
    again once the conversation has started. */
