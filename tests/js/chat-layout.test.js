@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+test("a fresh chat centers the composer and keeps the mode switch above it", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/chat.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/chat.css", import.meta.url),
+    "utf8",
+  );
+  // The old "Started a new conversation" divider is gone from the markup.
+  assert.ok(!html.includes("session-divider"));
+  assert.ok(!html.includes("history.startedNew"));
+  // The mode switch lives in the composer stack, directly above the form.
+  const stackIndex = html.indexOf('class="composer-stack"');
+  const switchIndex = html.indexOf('id="chat-mode-switch"');
+  const formIndex = html.indexOf('id="chat-form"');
+  const warningIndex = html.indexOf('id="task-queue-warning"');
+  assert.ok(stackIndex > 0);
+  assert.ok(warningIndex > 0 && warningIndex < stackIndex);
+  assert.ok(switchIndex > stackIndex && switchIndex < formIndex);
+  // The empty-chat layout centers the stack at a bounded reading width.
+  assert.ok(html.includes('class="view active chat-empty"'));
+  assert.ok(css.includes("#chat-view.chat-empty .messages"));
+  assert.ok(css.includes("#chat-view.chat-empty .composer-stack"));
+  assert.ok(css.includes("width: min(720px, 100%)"));
+  // The switch no longer floats over the transcript.
+  assert.ok(!css.includes("#chat-view:has(.chat-mode-switch"));
+  const switchRule = css.slice(
+    css.indexOf(".chat-mode-switch {"),
+    css.indexOf(".chat-mode-switch[hidden]"),
+  );
+  assert.ok(switchRule.includes("align-self: center"));
+  assert.ok(!switchRule.includes("position: absolute"));
+  assert.ok(!switchRule.includes("position: fixed"));
+});
+
+test("sending the first message returns the composer to the bottom with motion", async () => {
+  const source = await readFile(
+    new URL("../../templates/index/modules/chat-core.js", import.meta.url),
+    "utf8",
+  );
+  const dictionary = await readFile(
+    new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!source.includes("session-divider"));
+  assert.ok(!dictionary.includes('"history.startedNew"'));
+  assert.ok(!dictionary.includes('"chat.temporaryStarted"'));
+  assert.ok(source.includes('view.classList.toggle("chat-empty", empty)'));
+  assert.ok(source.includes("syncEmptyChatLayout({ animate: true })"));
+  assert.ok(source.includes("prefers-reduced-motion: reduce"));
+  assert.ok(source.includes("stack.animate("));
+});

@@ -21,7 +21,6 @@ export function installChatCore(dependencies) {
     userStopDivider,
     addModelDivider,
     getMessages,
-    isTemporaryChat,
     getEmptyConversationMode,
     isChatBusy,
     getConversationId,
@@ -39,6 +38,54 @@ export function installChatCore(dependencies) {
   let lastRenderedModel = null;
   let typingIndicator = null;
   let typingTicker = null;
+  let composerMotion = null;
+  // Toggle the centered empty-chat composer. When the first message leaves
+  // the empty state, slide the composer stack from its centered spot down to
+  // the bottom of the transcript unless reduced motion is requested.
+  function syncEmptyChatLayout({ animate = false } = {}) {
+    const view = $("chat-view");
+    if (!view) return;
+    const empty = getMessages().length === 0;
+    const wasEmpty = view.classList.contains("chat-empty");
+    if (empty === wasEmpty) return;
+    const stack = view.querySelector(".composer-stack");
+    const target = stack?.querySelector("#chat-form") || stack;
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canAnimate =
+      animate &&
+      !empty &&
+      wasEmpty &&
+      !reduceMotion &&
+      stack &&
+      target &&
+      typeof stack.animate === "function";
+    const before = canAnimate ? target.getBoundingClientRect() : null;
+    view.classList.toggle("chat-empty", empty);
+    if (!canAnimate || !stack || !target || !before) return;
+    const after = target.getBoundingClientRect();
+    if (!before.height || !after.height) return;
+    const offsetY = before.top - after.top;
+    if (Math.abs(offsetY) < 1) return;
+    if (composerMotion) composerMotion.cancel();
+    composerMotion = stack.animate(
+      [
+        { transform: `translateY(${offsetY}px)` },
+        { transform: "translateY(0)" },
+      ],
+      {
+        duration: 460,
+        easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
+      },
+    );
+    composerMotion.addEventListener("finish", () => {
+      composerMotion = null;
+    });
+    composerMotion.addEventListener("cancel", () => {
+      composerMotion = null;
+    });
+  }
 function messageDisplayText(role, content) {
   // The approval marker is stored exactly as the server wrote it, because the
   // server compares that text to tell which turns must never be replayed to the
@@ -52,6 +99,7 @@ function messageDisplayText(role, content) {
   return t("tool.approvalPlaceholder");
 }
 function addMessage(role, content, meta = null, messageIndex = null) {
+  syncEmptyChatLayout({ animate: true });
   // An automatic turn (such as the continuation after the work offer) is
   // context for the model, not something the user typed: it is sent and
   // stored but never drawn in the transcript.
@@ -417,6 +465,7 @@ function renderMessages(keepTyping = false) {
   const container = $("messages");
   container.innerHTML = "";
   lastRenderedModel = null;
+  syncEmptyChatLayout();
   const ctx = getContext();
   const restoreIndicator = () => {
     if (!indicator) return;
@@ -445,15 +494,6 @@ function renderMessages(keepTyping = false) {
       text.textContent = t("history.emptyHint");
       el.appendChild(text);
       container.appendChild(el);
-    } else {
-      const divider = document.createElement("div");
-      divider.className = "session-divider";
-      const span = document.createElement("span");
-      span.textContent = t(
-        isTemporaryChat() ? "chat.temporaryStarted" : "history.startedNew",
-      );
-      divider.appendChild(span);
-      container.appendChild(divider);
     }
     restoreIndicator();
     return;

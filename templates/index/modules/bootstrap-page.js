@@ -234,7 +234,6 @@ const chatCore = installChatCore({
   userStopDivider: () => chatSendPanel.userStopDivider(),
   addModelDivider,
   getMessages: () => runtime.messages,
-  isTemporaryChat: () => runtime.temporaryChat,
   getEmptyConversationMode: () => runtime.emptyConversationMode,
   isChatBusy: () => runtime.chatBusy,
   getConversationId: () => runtime.conversationId,
