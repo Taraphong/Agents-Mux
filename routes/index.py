@@ -58,6 +58,10 @@ from core.config import (
     TOOL_MAX_WRITE_BYTES,
 )
 from core.env import env_int
+from core.eval import runner as eval_runner
+from core.eval import schema as eval_schema
+from core.eval import store as eval_store
+from core.eval.schema import EvalValidationError
 from core.connectors import (
     connector_payload,
     remove_connector,
@@ -237,6 +241,109 @@ COMMAND_MODE_ALIASES = {
 def normalize_command_mode(value: Any) -> str:
     """Map a requested command mode to ``manual`` or ``auto``."""
     return COMMAND_MODE_ALIASES.get(str(value or "").strip().lower(), "manual")
+
+
+@index_bp.get("/api/evals/suites")
+def evals_suites_get():
+    """List the local evaluation suites and their case counts."""
+    return jsonify({"items": eval_schema.list_suites()})
+
+
+@index_bp.get("/api/evals/runs")
+def evals_runs_get():
+    """List saved evaluation run summaries, newest first."""
+    return jsonify({"items": eval_store.list_runs()})
+
+
+@index_bp.get("/api/evals/runs/<run_id>")
+def evals_run_get(run_id):
+    """Return one saved evaluation run."""
+    try:
+        return jsonify(eval_store.load_run(run_id))
+    except (FileNotFoundError, ValueError):
+        return jsonify(
+            {"error": status_message(request_language(), "eval_run_not_found")}
+        ), 404
+    except OSError as exc:
+        log_event(
+            "eval.load_failed",
+            "Could not load an evaluation run",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify(
+            {"error": status_message(request_language(), "eval_run_failed")}
+        ), 500
+
+
+@index_bp.post("/api/evals/run")
+def evals_run_post():
+    """Run one evaluation suite with a bounded number of cases."""
+    limited = rate_limit_response("test")
+    if limited:
+        return limited
+    language = request_language()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(
+            {
+                "error": status_message(
+                    language, "eval_invalid", detail="JSON object required"
+                )
+            }
+        ), 400
+    suite_ref = body.get("suite")
+    if not isinstance(suite_ref, str) or not suite_ref.strip():
+        return jsonify({"error": status_message(language, "eval_suite_required")}), 400
+    provider = body.get("provider")
+    if provider is not None:
+        if not isinstance(provider, str) or provider.strip() not in PROVIDERS:
+            return jsonify(
+                {"error": status_message(language, "eval_invalid", detail="provider")}
+            ), 400
+        provider = provider.strip() or None
+    model = body.get("model")
+    if model is not None:
+        if not isinstance(model, str) or len(model.strip()) > 200:
+            return jsonify(
+                {"error": status_message(language, "eval_invalid", detail="model")}
+            ), 400
+        model = model.strip() or None
+    try:
+        suite = eval_schema.load_suite(suite_ref)
+        result = eval_runner.run_suite(
+            suite,
+            provider=provider,
+            model=model,
+            max_cases=eval_schema.MAX_CASES_API,
+        )
+        result = eval_store.save_run(result)
+    except FileNotFoundError:
+        return jsonify({"error": status_message(language, "eval_suite_not_found")}), 404
+    except EvalValidationError as exc:
+        detail = redact_secrets(str(exc))[:200]
+        log_event(
+            "eval.invalid",
+            "Rejected an invalid evaluation request",
+            error=detail,
+        )
+        return jsonify(
+            {"error": status_message(language, "eval_invalid", detail=detail)}
+        ), 400
+    except Exception as exc:
+        log_event(
+            "eval.failed",
+            "Could not run the evaluation suite",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify({"error": status_message(language, "eval_run_failed")}), 500
+    log_event(
+        "eval.run",
+        "Ran an evaluation suite",
+        suite=result.get("suite_id"),
+        run_id=result.get("run_id"),
+        status=result.get("status"),
+    )
+    return jsonify(result)
 
 
 @index_bp.get("/api/tools")

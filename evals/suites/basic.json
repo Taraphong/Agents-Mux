@@ -1,0 +1,52 @@
+{
+  "name": "basic",
+  "description": "Basic response sanity checks: a short answer and a concise reply.",
+  "system_prompt": "You are a concise, helpful assistant.",
+  "settings_overrides": {
+    "temperature": 0,
+    "max_tokens": 300
+  },
+  "judge": {
+    "enabled": false
+  },
+  "cases": [
+    {
+      "id": "answers-short-question",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with the word OK and nothing else."
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains",
+          "value": "OK"
+        },
+        {
+          "type": "max_chars",
+          "value": 20
+        }
+      ]
+    },
+    {
+      "id": "stays-concise",
+      "messages": [
+        {
+          "role": "user",
+          "content": "In one short sentence, say what a hash function does."
+        }
+      ],
+      "checks": [
+        {
+          "type": "min_chars",
+          "value": 10
+        },
+        {
+          "type": "max_chars",
+          "value": 400
+        }
+      ]
+    }
+  ]
+}

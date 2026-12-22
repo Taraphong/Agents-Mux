@@ -134,6 +134,11 @@ STATUS_MESSAGES = {
         "rate_limited": "ทำรายการถี่เกินไป กรุณารอสักครู่แล้วลองใหม่",
         "agent_setting_locked": 'AI แก้ไข "{field}" ไม่ได้ เพราะเป็นการตั้งค่าที่เก็บข้อมูลลับหรือควบคุมสิทธิ์ของเครื่องมือ — เปลี่ยนได้จากหน้า Settings เท่านั้น',
         "agent_setting_unknown": 'ไม่รู้จักการตั้งค่า "{field}" — ใช้ get_settings เพื่อดูรายชื่อที่แก้ไขได้',
+        "eval_suite_required": "กรุณาระบุชื่อ suite ที่ต้องการรัน",
+        "eval_suite_not_found": "ไม่พบ evaluation suite นี้",
+        "eval_run_not_found": "ไม่พบ evaluation run นี้",
+        "eval_invalid": "คำขอ evaluation ไม่ถูกต้อง: {detail}",
+        "eval_run_failed": "การรัน evaluation ล้มเหลว โปรดตรวจสอบ system log แล้วลองใหม่",
     },
     "en": {
         "invalid_key": "{label} API key is invalid or unauthorized",
@@ -259,6 +264,11 @@ STATUS_MESSAGES = {
         "schedule_discord_redeliver_failed": "Could not redeliver the scheduled job to Discord. Please try again.",
         "agent_setting_locked": 'The AI cannot change "{field}": it stores a secret or controls tool permissions. Change it on the Settings page',
         "agent_setting_unknown": 'Unknown setting "{field}" — call get_settings for the names it may change',
+        "eval_suite_required": "Provide a suite name to run",
+        "eval_suite_not_found": "That evaluation suite was not found",
+        "eval_run_not_found": "That evaluation run was not found",
+        "eval_invalid": "Invalid evaluation request: {detail}",
+        "eval_run_failed": "The evaluation run failed; check the system log and try again",
     },
 }
 
