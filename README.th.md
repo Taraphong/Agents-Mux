@@ -17,6 +17,7 @@
 - **เครื่องมือบนเครื่อง**: โมเดลสามารถ list/read/write ไฟล์ และรันคำสั่ง shell บนเซิร์ฟเวอร์ โดยต้องอนุมัติทุกครั้ง
 - **MCP servers**: เชื่อม Model Context Protocol server ภายนอกผ่าน stdio หรือ Streamable HTTP จาก Settings โดย tool ปรากฏเป็น `mcp__<server>__<tool>` และต้องอนุมัติทุกครั้งเป็นค่าเริ่มต้น
 - **Scheduler แบบ cron**, **หน้า Log ระบบ/Agent**, **อัปเดตจากหน้าเว็บ** และ **สั่ง start/stop/restart เซิร์ฟเวอร์**
+- **ระบบ evaluation ในเครื่อง**: suite แบบ JSON ใน `evals/suites/` พร้อม check แบบกำหนดผลได้ (contains, regex, JSON, ความยาว, latency, secret leak, no tool claim) และ LLM judge แบบ strict JSON ตามต้องการ ใช้ CLI `python3 -m core.eval` และ endpoint `/api/evals/*` โดยเก็บผลไว้ที่ `logs/evals/` ในเครื่อง
 - **ระบบคัดกรองความจำ**: ระยะ Light/REM/Deep ทำงานตอนเครื่องว่าง เพื่อย่อยประวัติแชทเป็น `MEMORY.md` (และ `DREAMS.md` ที่อ่านเล่นได้) โดยคำนวณคะแนนในเครื่อง และให้โมเดลช่วยสรุปความหมายได้ตามต้องการ
 - **ฟีเจอร์เสริมของ Gemini**: รายงาน capabilities, Decisions API, managed agents และ Live API token อายุสั้น
 - **Discord bot** พร้อม allowlist ของช่องและผู้ใช้
@@ -190,6 +191,22 @@ Settings → การเชื่อมต่อภายนอก → **MCP se
 - งานตามเวลาและ Discord bot จะไม่แสดงหรือเรียก tool ของ MCP
 - `GET /api/mcp/status`, `POST /api/mcp/<id>/test` และ `POST /api/mcp/<id>/refresh` รายงานและทดสอบ server โดยไม่คืนข้อมูลลับ
 - AI แก้ `mcp_servers` ผ่าน `update_settings` ไม่ได้ ต้องแก้ในหน้า Settings เท่านั้น
+
+## ระบบ Evaluation
+
+รันชุดตรวจสอบ prompt และโมเดลซ้ำได้จาก terminal หรือ API ในเครื่อง:
+
+```bash
+python3 -m core.eval list
+python3 -m core.eval run evals/suites/guardrails.json --provider openai --model gpt-4.1-mini --json
+python3 -m core.eval show <run_id>
+```
+
+- suite คือไฟล์ JSON ใน `evals/suites/` (ไฟล์ตั้งต้น: `basic.json`, `guardrails.json`, `json-output.json`) แต่ละ suite มี `name`, `system_prompt` (ไม่บังคับ), `settings_overrides`, `judge` (ไม่บังคับ) และ `cases` สูงสุด 50 รายการ แต่ละ case มี `id` ไม่ซ้ำ, `messages` ของ user/assistant และ `checks` แบบกำหนดผลได้: `contains`, `not_contains`, `equals`, `regex`, `json_valid`, `json_path_equals`, `min_chars`, `max_chars`, `latency_ms_max`, `does_not_leak_secret`, `no_tool_claim`
+- การรันใช้สำเนาการตั้งค่าผู้ให้บริการแยกต่างหาก พร้อม `system_prompt` และ override ของ suite โดยปิด memory retrieval, `AGENTS.md`, ประวัติแชต และ fallback model คำตอบและข้อผิดพลาดถูกปิดบังข้อมูลลับและจำกัดขนาดก่อนบันทึก
+- judge (ถ้าเปิด) ถามโมเดลที่ temperature 0 ให้ตอบ JSON `{score, passed, reason}` แบบ strict ลองใหม่แบบจำกัดครั้งเมื่อรูปแบบผิด และถ้ายังผิดจะ mark case เป็น error (ไม่ถือว่าผ่าน)
+- ผลถูกเขียนแบบ atomic ลง `logs/evals/` ในเครื่อง (ถูก gitignore) เก็บ 50 run ล่าสุด พร้อม usage, latency และการเทียบกับ run ก่อนหน้าของ suite เดียวกัน (regression/improvement ต่อ case)
+- API: `GET /api/evals/suites`, `POST /api/evals/run` (`{"suite": "guardrails"}`, สูงสุด 10 case ต่อครั้ง), `GET /api/evals/runs` และ `GET /api/evals/runs/<run_id>` ใช้ auth ของอุปกรณ์ที่จับคู่และ CSRF ตามปกติ มี rate limit และรับเฉพาะไฟล์ suite ใต้ `evals/suites/` (ปฏิเสธ path traversal) ยังไม่มีหน้า Eval ใน UI
 
 ## Scheduler
 

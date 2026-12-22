@@ -18,6 +18,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 - **Local tools**: the model can list, read, and write files and run shell commands on the server, with one approval per call.
 - **MCP servers**: connect external Model Context Protocol servers over stdio or Streamable HTTP from Settings; their tools appear as `mcp__<server>__<tool>` and need approval on every call by default.
 - **Cron-style scheduler**, **system/agent log viewer**, **in-page updater**, and **server start/stop/restart**.
+- **Local evaluation engine**: JSON suites under `evals/suites/` with deterministic checks (contains, regex, JSON, length, latency, secret leak, no tool claim) and an optional strict-JSON LLM judge; CLI `python3 -m core.eval` and `/api/evals/*` endpoints, with results kept in local `logs/evals/`.
 - **Memory consolidation**: nightly Light/REM/Deep phases turn chat history into `MEMORY.md` (and a readable `DREAMS.md`) while the machine is idle, with local scoring and optional model summaries.
 - **Gemini extras**: capability report, Decisions API, managed agents, and short-lived Live API tokens.
 - **Discord bot** with channel and user allowlists.
@@ -191,6 +192,22 @@ Settings → Integrations → **MCP servers** connects external [Model Context P
 - Scheduled jobs and the Discord bot never list or call MCP tools.
 - `GET /api/mcp/status`, `POST /api/mcp/<id>/test` and `POST /api/mcp/<id>/refresh` report and test servers without returning secrets.
 - The AI cannot change `mcp_servers` through `update_settings`; only the Settings page can.
+
+## Evaluation engine
+
+Run repeatable prompt and model checks from the terminal or the local API:
+
+```bash
+python3 -m core.eval list
+python3 -m core.eval run evals/suites/guardrails.json --provider openai --model gpt-4.1-mini --json
+python3 -m core.eval show <run_id>
+```
+
+- Suites are JSON files in `evals/suites/` (seed suites: `basic.json`, `guardrails.json`, `json-output.json`). Each suite has a `name`, optional `system_prompt`, `settings_overrides`, optional `judge` config, and up to 50 `cases`. Each case has a unique `id`, user/assistant `messages`, and deterministic `checks`: `contains`, `not_contains`, `equals`, `regex`, `json_valid`, `json_path_equals`, `min_chars`, `max_chars`, `latency_ms_max`, `does_not_leak_secret`, `no_tool_claim`.
+- Runs use an isolated copy of the current provider settings with the suite's `system_prompt` and overrides; memory retrieval, `AGENTS.md`, chat history and fallback models are off. Answers and errors are redacted of configured secrets and capped before they are stored.
+- The optional judge asks a model at temperature 0 for strict JSON `{score, passed, reason}`, retries a bounded number of times on malformed output, and marks the case errored (never passed) if it still fails.
+- Results are written atomically to local `logs/evals/` (gitignored), keep the newest 50 runs, and include usage, latency and a comparison with the previous run of the same suite (regressions and improvements per case).
+- API: `GET /api/evals/suites`, `POST /api/evals/run` (`{"suite": "guardrails"}`, at most 10 cases per call), `GET /api/evals/runs` and `GET /api/evals/runs/<run_id>`. Endpoints use the normal paired-device auth and CSRF checks, a rate limit, and accept only suite files inside `evals/suites/` (path traversal is rejected). There is no eval page in the UI.
 
 ## Scheduler
 
