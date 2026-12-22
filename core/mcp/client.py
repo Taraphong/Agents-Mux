@@ -50,6 +50,8 @@ SAFE_ENV_NAMES = (
     "PATHEXT",
 )
 MAX_TOOL_PAGES = 20
+MAX_STDIO_MESSAGE_BYTES = 1_000_000
+MAX_STDIO_QUEUE_SIZE = 64
 
 
 def child_environment(configured: dict[str, str]) -> dict[str, str]:
@@ -88,7 +90,9 @@ class StdioMcpClient:
         self.env = dict(server.get("env") or {})
         self.timeout = float(server.get("timeout_seconds") or 30)
         self._process: subprocess.Popen | None = None
-        self._messages: queue.Queue[str | None] = queue.Queue()
+        self._messages: queue.Queue[str | None] = queue.Queue(
+            maxsize=MAX_STDIO_QUEUE_SIZE
+        )
         self._reader: threading.Thread | None = None
         self._request_lock = threading.RLock()
         self._next_id = 0
@@ -115,29 +119,48 @@ class StdioMcpClient:
                 "config", f"Could not start the MCP server: {exc.__class__.__name__}"
             ) from exc
         self._closed = False
-        self._messages = queue.Queue()
+        self._messages = queue.Queue(maxsize=MAX_STDIO_QUEUE_SIZE)
         self._reader = threading.Thread(
             target=self._read_loop, name="mcp-stdio-reader", daemon=True
         )
         self._reader.start()
 
+    def _enqueue(self, messages: queue.Queue[str | None], message: str | None) -> None:
+        """Put one message in a bounded queue without blocking forever."""
+        while True:
+            try:
+                messages.put(message, timeout=0.5)
+                return
+            except queue.Full:
+                if message is None or self._closed:
+                    return
+                process = self._process
+                if process is None or process.poll() is not None:
+                    return
+
     def _read_loop(self) -> None:
         process = self._process
+        messages = self._messages
         if process is None or process.stdout is None:
-            self._messages.put(None)
+            self._enqueue(messages, None)
             return
         try:
             while True:
-                line = process.stdout.readline()
+                line = process.stdout.readline(MAX_STDIO_MESSAGE_BYTES + 1)
                 if not line:
                     break
+                if len(line) > MAX_STDIO_MESSAGE_BYTES:
+                    # Drain the oversized line without keeping it in memory.
+                    while line and not line.endswith(b"\n"):
+                        line = process.stdout.readline(65536)
+                    continue
                 text = line.decode("utf-8", errors="replace").strip()
                 if text:
-                    self._messages.put(text)
+                    self._enqueue(messages, text)
         except (OSError, ValueError):
             pass
         finally:
-            self._messages.put(None)
+            self._enqueue(messages, None)
 
     def _write(self, payload: dict[str, Any]) -> None:
         process = self._process
@@ -330,47 +353,49 @@ class HttpMcpClient:
                 "protocol",
                 f"Could not connect to the MCP server: {exc.__class__.__name__}",
             ) from exc
-        session_id = response.headers.get("Mcp-Session-Id")
-        if session_id:
-            self.session_id = session_id.strip()[:200]
-        status = response.status_code
-        if 300 <= status < 400:
-            raise McpError(
-                "protocol",
-                f"The MCP server answered with a redirect (HTTP {status}); redirects are not followed",
-            )
-        if status in {401, 403}:
-            raise McpError(
-                "auth", f"The MCP server refused the credentials (HTTP {status})"
-            )
-        if status == 429:
-            raise McpError(
-                "rate_limit", "The MCP server rate limited the request (HTTP 429)"
-            )
-        if status >= 400:
-            raise McpError("protocol", f"The MCP server answered HTTP {status}")
-        if not expect_response:
-            response.close()
-            return None
-        content_type = str(response.headers.get("Content-Type") or "").lower()
-        request_id = payload.get("id")
-        body = self._bounded_body(response)
-        if "text/event-stream" in content_type:
-            return extract_sse_response(
-                body.decode("utf-8", errors="replace"), request_id
-            )
         try:
-            message = json.loads(body)
-        except (ValueError, TypeError):
-            raise McpError(
-                "protocol", "The MCP server sent an unreadable response"
-            ) from None
-        parsed = parse_jsonrpc_message(message)
-        if parsed is None:
-            raise McpError(
-                "protocol", "The MCP server sent an invalid JSON-RPC response"
-            )
-        return parsed
+            session_id = response.headers.get("Mcp-Session-Id")
+            if session_id:
+                self.session_id = session_id.strip()[:200]
+            status = response.status_code
+            if 300 <= status < 400:
+                raise McpError(
+                    "protocol",
+                    f"The MCP server answered with a redirect (HTTP {status}); redirects are not followed",
+                )
+            if status in {401, 403}:
+                raise McpError(
+                    "auth", f"The MCP server refused the credentials (HTTP {status})"
+                )
+            if status == 429:
+                raise McpError(
+                    "rate_limit", "The MCP server rate limited the request (HTTP 429)"
+                )
+            if status >= 400:
+                raise McpError("protocol", f"The MCP server answered HTTP {status}")
+            if not expect_response:
+                return None
+            content_type = str(response.headers.get("Content-Type") or "").lower()
+            request_id = payload.get("id")
+            body = self._bounded_body(response)
+            if "text/event-stream" in content_type:
+                return extract_sse_response(
+                    body.decode("utf-8", errors="replace"), request_id
+                )
+            try:
+                message = json.loads(body)
+            except (ValueError, TypeError):
+                raise McpError(
+                    "protocol", "The MCP server sent an unreadable response"
+                ) from None
+            parsed = parse_jsonrpc_message(message)
+            if parsed is None:
+                raise McpError(
+                    "protocol", "The MCP server sent an invalid JSON-RPC response"
+                )
+            return parsed
+        finally:
+            response.close()
 
     @staticmethod
     def _bounded_body(response: requests.Response) -> bytes:
@@ -378,16 +403,13 @@ class HttpMcpClient:
         response cannot exhaust the process memory."""
         chunks: list[bytes] = []
         total = 0
-        try:
-            for chunk in response.iter_content(chunk_size=8192):
-                if not chunk:
-                    continue
-                total += len(chunk)
-                if total > MAX_OUTPUT_BYTES:
-                    raise McpError("protocol", "The MCP server response is too large")
-                chunks.append(chunk)
-        finally:
-            response.close()
+        for chunk in response.iter_content(chunk_size=8192):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > MAX_OUTPUT_BYTES:
+                raise McpError("protocol", "The MCP server response is too large")
+            chunks.append(chunk)
         return b"".join(chunks)
 
     @staticmethod

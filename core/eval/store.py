@@ -5,17 +5,30 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from core.config import PROJECT_ROOT
 from core.eval.runner import compare_runs
+from core.filelock import file_lock
 
 
 INDEX_FILE_NAME = "index.json"
 RETENTION_LIMIT = 50
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+_STORE_LOCK = threading.RLock()
+
+
+@contextmanager
+def _store_lock(directory: Path) -> Iterator[None]:
+    """Serialize index/retention updates across threads and processes."""
+    with _STORE_LOCK:
+        directory.mkdir(parents=True, exist_ok=True)
+        with file_lock(directory / f".{INDEX_FILE_NAME}.lock"):
+            yield
 
 
 def _dir(value: str | Path) -> Path:
@@ -157,26 +170,26 @@ def save_run(
     safe_id = validate_run_id(result.get("run_id"))
     if not isinstance(retention, int) or isinstance(retention, bool) or retention < 1:
         raise ValueError("retention must be at least 1")
-    previous = latest_run(str(result.get("suite_id") or ""), directory)
-    if previous and previous.get("run_id") != safe_id:
-        result["comparison"] = compare_runs(result, previous)
-    elif result.get("comparison") is None:
-        result["comparison"] = compare_runs(result, None)
-    directory.mkdir(parents=True, exist_ok=True)
-    _atomic_write(run_path(safe_id, directory), result)
-    rows = [row for row in _read_index(directory) if row.get("run_id") != safe_id]
-    rows.insert(0, _summary(result))
-    rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
-    kept = rows[:retention]
-    removed = rows[retention:]
-    for row in removed:
-        old_id = row.get("run_id")
-        if isinstance(old_id, str) and RUN_ID_PATTERN.match(old_id):
-            old_path = directory / f"{old_id}.json"
-            try:
-                if old_path.resolve().parent == directory:
-                    old_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-    _atomic_write(directory / INDEX_FILE_NAME, kept)
+    with _store_lock(directory):
+        previous = latest_run(str(result.get("suite_id") or ""), directory)
+        if previous and previous.get("run_id") != safe_id:
+            result["comparison"] = compare_runs(result, previous)
+        elif result.get("comparison") is None:
+            result["comparison"] = compare_runs(result, None)
+        _atomic_write(run_path(safe_id, directory), result)
+        rows = [row for row in _read_index(directory) if row.get("run_id") != safe_id]
+        rows.insert(0, _summary(result))
+        rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
+        kept = rows[:retention]
+        removed = rows[retention:]
+        for row in removed:
+            old_id = row.get("run_id")
+            if isinstance(old_id, str) and RUN_ID_PATTERN.match(old_id):
+                old_path = directory / f"{old_id}.json"
+                try:
+                    if old_path.resolve().parent == directory:
+                        old_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        _atomic_write(directory / INDEX_FILE_NAME, kept)
     return result

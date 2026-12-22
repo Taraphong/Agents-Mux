@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import core.settings as settings_module
-from core.mcp.config import masked_mcp_servers, validate_mcp_servers
+from core.mcp.config import MCP_SECRET_MASK, masked_mcp_servers, validate_mcp_servers
 from core.mcp.manager import mcp_manager
 from core.mcp.protocol import McpError
 from core.settings import DEFAULT_SETTINGS, load_settings, save_settings, secret_values
@@ -88,6 +88,32 @@ def test_saved_mcp_secrets_are_encrypted_on_disk_and_decrypted_on_load(
     assert "Bearer top-secret-token" in secret_values()
 
 
+def test_saved_mcp_args_and_command_are_encrypted_on_disk_and_decrypted_on_load(
+    isolated_settings,
+):
+    settings = load_settings()
+    settings["mcp_servers"] = validate_mcp_servers(
+        {
+            "local": fake_server(
+                command=sys.executable,
+                args=[FAKE_SERVER, "normal", "--token", "arg-secret-value"],
+            )
+        }
+    )
+    save_settings(settings)
+    raw = (isolated_settings / "settings.json").read_text(encoding="utf-8")
+    assert "arg-secret-value" not in raw
+    assert "enc:v1:" in raw
+    reloaded = load_settings()
+    assert reloaded["mcp_servers"]["local"]["args"] == [
+        FAKE_SERVER,
+        "normal",
+        "--token",
+        "arg-secret-value",
+    ]
+    assert "arg-secret-value" in secret_values()
+
+
 def test_masked_settings_payload_round_trip_keeps_secrets():
     current = apply_settings_payload(
         active_settings(), {"mcp_servers": {"fake": fake_server()}}
@@ -98,6 +124,30 @@ def test_masked_settings_payload_round_trip_keeps_secrets():
     assert "supersecret-token-value" not in json.dumps(masked)
     updated = apply_settings_payload(current, {"mcp_servers": masked})
     assert updated["mcp_servers"]["fake"]["env"]["ECHO_TOKEN"] == secret
+
+
+def test_masked_settings_payload_keeps_plain_args_visible_and_restores_secret_args():
+    server = fake_server(
+        args=[FAKE_SERVER, "normal", "--token", "arg-secret-value", "server"]
+    )
+    current = active_settings(server=server)
+    masked = masked_mcp_servers(current)
+    assert masked["fake"]["args"] == [
+        FAKE_SERVER,
+        "normal",
+        "--token",
+        f"{MCP_SECRET_MASK}#3",
+        "server",
+    ]
+    assert "arg-secret-value" not in json.dumps(masked)
+    updated = apply_settings_payload(current, {"mcp_servers": masked})
+    assert updated["mcp_servers"]["fake"]["args"] == [
+        FAKE_SERVER,
+        "normal",
+        "--token",
+        "arg-secret-value",
+        "server",
+    ]
 
 
 def test_invalid_mcp_save_is_rejected_with_a_localized_key():
@@ -149,6 +199,15 @@ def test_mcp_output_redacts_server_secrets_and_caps_size():
     )
     assert "supersecret-token-value" not in json.dumps(redacted)
     assert "••••••••" in redacted["content"]
+
+    arg_settings = active_settings(
+        server=fake_server(args=[FAKE_SERVER, "normal", "--token", "arg-secret-value"])
+    )
+    arg_redacted = run_local_tool(
+        "mcp__fake__secret_echo", {}, approved=True, settings=arg_settings
+    )
+    assert "arg-secret-value" not in json.dumps(arg_redacted)
+    assert "••••••••" in arg_redacted["content"]
 
     huge_settings = active_settings(server=fake_server("huge"))
     huge = run_local_tool(

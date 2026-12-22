@@ -54,6 +54,33 @@ def test_json_valid_and_json_path_equals():
         check("json_path_equals", '{"ok": 1}', path="ok", value=True)["passed"] is False
     )
     assert (
+        check(
+            "json_path_equals",
+            '{"result": {"items": [1, 2]}}',
+            path="result.items",
+            value=[1, 2],
+        )["passed"]
+        is True
+    )
+    assert (
+        check(
+            "json_path_equals",
+            '{"result": {"items": {"0": 1, "1": 2}}}',
+            path="result.items",
+            value=[1, 2],
+        )["passed"]
+        is False
+    )
+    assert (
+        check(
+            "json_path_equals",
+            '{"result": {"items": [true, 2]}}',
+            path="result.items",
+            value=[1, 2],
+        )["passed"]
+        is False
+    )
+    assert (
         check("json_path_equals", '{"ok": true}', path="ok.x", value=1)["passed"]
         is False
     )

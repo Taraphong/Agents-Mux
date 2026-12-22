@@ -9,6 +9,7 @@ from core.mcp.config import (
     masked_mcp_servers,
     mcp_config_hash,
     mcp_public_tool_name,
+    mcp_secret_values,
     mcp_tool_allowlisted,
     normalize_mcp_servers,
     validate_mcp_servers,
@@ -196,27 +197,97 @@ def test_tool_allowlist_empty_means_all_and_names_are_enforced():
     assert mcp_tool_allowlisted({"tool_allowlist": ["echo"]}, "other") is False
 
 
-def test_masked_servers_hide_args():
+def test_masked_servers_hide_secret_args_and_keep_plain_args_visible():
     settings = {
         "mcp_servers": validate_mcp_servers(
-            {"local": stdio_server(args=["--token", "secret-value", "server"])}
+            {
+                "local": stdio_server(
+                    args=[
+                        "-y",
+                        "--token",
+                        "secret-value",
+                        "--token=inline-secret",
+                        "server",
+                    ]
+                )
+            }
         )
     }
     masked = masked_mcp_servers(settings)
     assert masked["local"]["args"] == [
-        MCP_SECRET_MASK,
-        MCP_SECRET_MASK,
-        MCP_SECRET_MASK,
+        "-y",
+        "--token",
+        f"{MCP_SECRET_MASK}#2",
+        f"--token={MCP_SECRET_MASK}#3",
+        "server",
     ]
     assert "secret-value" not in str(masked)
+    assert "inline-secret" not in str(masked)
+    assert "-y" in masked["local"]["args"]
 
 
 def test_saving_masked_args_keeps_the_stored_values():
     previous = validate_mcp_servers(
-        {"local": stdio_server(args=["--token", "real-secret"])}
+        {"local": stdio_server(args=["-y", "--token", "real-secret", "server"])}
     )
-    updated = validate_mcp_servers(
-        {"local": stdio_server(args=[MCP_SECRET_MASK, MCP_SECRET_MASK])},
+    masked = masked_mcp_servers({"mcp_servers": previous})
+    assert masked["local"]["args"] == [
+        "-y",
+        "--token",
+        f"{MCP_SECRET_MASK}#2",
+        "server",
+    ]
+    updated = validate_mcp_servers(masked, previous)
+    assert updated["local"]["args"] == ["-y", "--token", "real-secret", "server"]
+
+
+def test_masked_args_stay_bound_after_deleting_reordering_or_moving_them():
+    previous = validate_mcp_servers(
+        {"local": stdio_server(args=["-y", "--token", "real-secret", "server"])}
+    )
+    deleted = validate_mcp_servers(
+        {"local": stdio_server(args=["--token", f"{MCP_SECRET_MASK}#2", "server"])},
         previous,
     )
-    assert updated["local"]["args"] == ["--token", "real-secret"]
+    assert deleted["local"]["args"] == ["--token", "real-secret", "server"]
+    reordered = validate_mcp_servers(
+        {"local": stdio_server(args=["server", "--token", f"{MCP_SECRET_MASK}#2"])},
+        previous,
+    )
+    assert reordered["local"]["args"] == ["server", "--token", "real-secret"]
+    moved = validate_mcp_servers(
+        {"local": stdio_server(args=[f"--url={MCP_SECRET_MASK}#2", "server"])},
+        previous,
+    )
+    assert moved["local"]["args"] == ["server"]
+
+
+def test_masked_command_round_trips_and_secret_values_include_args_and_command():
+    command = "sk-command-secret"
+    previous = validate_mcp_servers(
+        {
+            "local": stdio_server(
+                command=command,
+                args=[
+                    "--token",
+                    "arg-secret-value",
+                    "--api-key=key-secret-value",
+                    "https://user:url-secret@example.org",
+                ],
+            )
+        }
+    )
+    masked = masked_mcp_servers({"mcp_servers": previous})
+    assert masked["local"]["command"] == MCP_SECRET_MASK
+    assert command not in str(masked)
+    restored = validate_mcp_servers(masked, previous)
+    assert restored["local"]["command"] == command
+    assert restored["local"]["args"] == previous["local"]["args"]
+    values = mcp_secret_values({"mcp_servers": previous})
+    for secret in (
+        command,
+        "arg-secret-value",
+        "key-secret-value",
+        "url-secret",
+    ):
+        assert secret in values

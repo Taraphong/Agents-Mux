@@ -285,6 +285,9 @@ def evals_runs_get():
 @index_bp.get("/api/evals/runs/<run_id>")
 def evals_run_get(run_id):
     """Return one saved evaluation run."""
+    limited = rate_limit_response("eval")
+    if limited:
+        return limited
     try:
         return jsonify(eval_store.load_run(run_id))
     except (FileNotFoundError, ValueError):
@@ -305,6 +308,8 @@ def evals_run_get(run_id):
 @index_bp.post("/api/evals/run")
 def evals_run_post():
     """Run one evaluation suite with a bounded number of cases."""
+    # A run calls a provider and can cost money, so it uses the stricter
+    # provider-test budget instead of the read-only eval budget.
     limited = rate_limit_response("test")
     if limited:
         return limited

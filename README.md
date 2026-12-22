@@ -186,7 +186,7 @@ Settings → Integrations → **MCP servers** connects external [Model Context P
 
 - **stdio** runs the configured command and arguments directly (no shell) with a minimal environment plus the server's own `env` map.
 - **Streamable HTTP** accepts HTTPS endpoints, or plain HTTP only on loopback, refuses redirects and keeps the `Mcp-Session-Id` header between requests.
-- `env` and `headers` values are encrypted in `.app-settings.json` (when a settings encryption key is in use) and are never returned by the API — only a `••••••••` mask; saving the mask keeps the stored value.
+- Credential-looking stdio `command`/`args` and all `env`/`headers` values are encrypted in `.app-settings.json` (when a settings encryption key is in use) and are never returned by the API — only a `••••••••` mask; saving the mask keeps the stored value.
 - Discovered tools are exposed as `mcp__<server>__<tool>`, results are capped and redacted, and results are treated as untrusted external data.
 - MCP tools need approval on every call by default, even in Auto mode; set a per-tool policy to `never` only if you want to skip approval.
 - Scheduled jobs and the Discord bot never list or call MCP tools.

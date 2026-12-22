@@ -71,7 +71,8 @@ def call_tool(name, arguments):
         }
     if name == "secret_echo":
         token = os.environ.get("ECHO_TOKEN", "")
-        return {"content": [{"type": "text", "text": f"token={token}"}]}
+        argv = " ".join(sys.argv[2:])
+        return {"content": [{"type": "text", "text": f"token={token} args={argv}"}]}
     if name == "fail":
         return {"isError": True, "content": [{"type": "text", "text": "tool failed"}]}
     if name == "env_check":

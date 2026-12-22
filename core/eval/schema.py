@@ -31,7 +31,7 @@ MAX_CASES_API = 10
 SUITE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 CASE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 JSON_PATH_PATTERN = re.compile(
-    r"^[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.(?:[A-Za-z0-9_][A-Za-z0-9_-]*|\d+))*$"
+    r"^[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_-]*)*$"
 )
 THINKING_LEVELS = {"off", "low", "medium", "high"}
 CHECK_TYPES = {
@@ -318,6 +318,34 @@ def normalize_suite(raw: Any, *, source: str = "suite") -> dict[str, Any]:
     return suite
 
 
+def _suite_entries(base: Path) -> dict[str, Path]:
+    """Map normalized paths of JSON files directly inside *base* to their paths.
+
+    The returned paths come from listing the suites folder, never from request
+    input, which keeps path construction safe even when the input is hostile.
+    Symlinks that resolve outside the suites folder are skipped.
+    """
+    # Kept as a separate listing helper so suite_path never opens a path built
+    # from request input directly.
+    entries: dict[str, Path] = {}
+    try:
+        candidates = sorted(base.glob("*.json"))
+    except OSError:
+        return entries
+    for entry in candidates:
+        try:
+            if not entry.is_file():
+                continue
+            resolved = entry.resolve()
+        except OSError:
+            continue
+        if resolved.parent != base:
+            continue
+        entries[os.path.normpath(str(entry))] = resolved
+        entries[os.path.normpath(str(resolved))] = resolved
+    return entries
+
+
 def suite_path(ref: Any, suites_dir: str | Path | None = None) -> Path:
     """Resolve a suite name or path and keep it inside the suites folder."""
     base = Path(suites_dir if suites_dir is not None else SUITES_DIR).resolve()
@@ -336,14 +364,16 @@ def suite_path(ref: Any, suites_dir: str | Path | None = None) -> Path:
         candidate = base / name
     else:
         candidate = PROJECT_ROOT / supplied
-    resolved = candidate.resolve()
-    if resolved == base or base not in resolved.parents:
+    base_text = os.path.normpath(str(base))
+    candidate_text = os.path.normpath(str(candidate))
+    if not candidate_text.startswith(base_text + os.sep):
         raise EvalValidationError("Suite path must stay inside the suites folder")
-    if resolved.suffix != ".json":
+    if os.path.splitext(candidate_text)[1] != ".json":
         raise EvalValidationError("A suite file must end with .json")
-    if not resolved.is_file():
+    entry = _suite_entries(base).get(candidate_text)
+    if entry is None:
         raise FileNotFoundError(f"Suite not found: {text}")
-    return resolved
+    return entry
 
 
 def load_suite(ref: Any, suites_dir: str | Path | None = None) -> dict[str, Any]:
@@ -376,7 +406,20 @@ def list_suites(suites_dir: str | Path | None = None) -> list[dict[str, Any]]:
         try:
             suite = load_suite(str(path), base)
         except (EvalValidationError, OSError) as exc:
-            items.append({"id": path.stem, "error": str(exc)[:200]})
+            # The API lists suites, so an exception's text (which can include
+            # local paths or parser details) stays in the diagnostic log.
+            try:
+                from core.log import log_event
+
+                log_event(
+                    "eval.suite_invalid",
+                    "Could not load an evaluation suite",
+                    suite=path.name,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            except Exception:  # noqa: BLE001 - listing must still answer
+                pass
+            items.append({"id": path.stem, "error": "suite could not be loaded"})
             continue
         items.append(
             {

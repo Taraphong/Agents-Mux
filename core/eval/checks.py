@@ -95,6 +95,19 @@ def _run_json_valid(
     return True, "answer is valid JSON"
 
 
+def _json_equal(left: Any, right: Any) -> bool:
+    """Compare JSON values with strict types (so ``1`` is not ``true``)."""
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _json_equal(a, b) for a, b in zip(left, right)
+        )
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _json_equal(left[key], right[key]) for key in left
+        )
+    return type(left) is type(right) and left == right
+
+
 def _run_json_path_equals(
     check: dict[str, Any], answer: str, **context: Any
 ) -> tuple[bool, str]:
@@ -108,7 +121,7 @@ def _run_json_path_equals(
     if found is _MISSING:
         return False, f"JSON path {path!r} was not found"
     expected = check["value"]
-    if found == expected and type(found) is type(expected):
+    if _json_equal(found, expected):
         return True, f"JSON path {path!r} equals {_excerpt(expected, secrets)}"
     return (
         False,

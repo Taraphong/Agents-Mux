@@ -115,23 +115,51 @@ def test_normalize_suite_rejects_bad_documents(mutate):
         normalize_suite(raw)
 
 
-def test_suite_path_rejects_traversal_and_non_json(tmp_path):
+def test_json_path_pattern_accepts_dotted_keys_and_rejects_bad_shapes():
+    # The numeric-segment path is within the 200-character cap and used to
+    # backtrack exponentially before the regex was simplified.
+    long_numeric = ".".join(["0"] * 100)
+    for path in ("ok", "result.items", "a_1.b-2.0", "_private", long_numeric):
+        raw = minimal_suite()
+        raw["cases"][0]["checks"] = [
+            {"type": "json_path_equals", "path": path, "value": 1}
+        ]
+        assert normalize_suite(raw)["cases"][0]["checks"][0]["path"] == path
+    for path in (".leading", "trailing.", "a..b", "a[0]", "a/b", "a b", "a" * 201):
+        raw = minimal_suite()
+        raw["cases"][0]["checks"] = [
+            {"type": "json_path_equals", "path": path, "value": 1}
+        ]
+        with pytest.raises(EvalValidationError):
+            normalize_suite(raw)
+
+
+def test_suite_path_rejects_traversal_non_json_and_escaping_symlinks(tmp_path):
     suites = tmp_path / "suites"
     suites.mkdir()
     secret = tmp_path / "outside.json"
     secret.write_text("{}", encoding="utf-8")
     (suites / "ok.json").write_text("{}", encoding="utf-8")
     (suites / "note.txt").write_text("{}", encoding="utf-8")
+    escape = suites / "escape.json"
+    try:
+        escape.symlink_to(secret)
+    except (OSError, NotImplementedError):
+        escape = None
     for ref in ("../outside", str(secret), str(suites / "note.txt"), ".."):
         with pytest.raises(EvalValidationError):
             suite_path(ref, suites)
+    if escape is not None:
+        for ref in ("escape", str(escape)):
+            with pytest.raises(FileNotFoundError):
+                suite_path(ref, suites)
     assert suite_path("ok", suites) == (suites / "ok.json").resolve()
     with pytest.raises(FileNotFoundError):
         suite_path("outside", suites)
     assert suite_path(str(suites / "ok.json"), suites) == (suites / "ok.json").resolve()
 
 
-def test_load_suite_missing_and_bad_json(tmp_path):
+def test_load_suite_missing_and_bad_json(tmp_path, monkeypatch):
     suites = tmp_path / "suites"
     suites.mkdir()
     (suites / "broken.json").write_text("{not json", encoding="utf-8")
@@ -139,9 +167,17 @@ def test_load_suite_missing_and_bad_json(tmp_path):
         load_suite("missing", suites)
     with pytest.raises(EvalValidationError):
         load_suite("broken", suites)
+    logged = []
+    monkeypatch.setattr(
+        "core.log.log_event",
+        lambda event, message, **details: logged.append((event, details)),
+    )
     listed = list_suites(suites)
     assert listed and listed[0]["id"] == "broken"
-    assert "error" in listed[0]
+    assert listed[0]["error"] == "suite could not be loaded"
+    assert "Expecting" not in json.dumps(listed)
+    assert logged and logged[0][0] == "eval.suite_invalid"
+    assert "EvalValidationError" in logged[0][1]["error"]
 
 
 def test_load_suite_uses_file_stem_as_id(tmp_path):

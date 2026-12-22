@@ -39,6 +39,195 @@ DEFAULT_TIMEOUT_SECONDS = 30
 # Provider function-calling limits are tightest on OpenAI (64 characters).
 MAX_PUBLIC_TOOL_NAME_CHARS = 64
 
+# A masked stdio argument carries the index of the stored argument it
+# represents, so deleting or reordering other lines cannot restore the wrong
+# secret. The prefix (for example "--token=") stays visible.
+_ARG_PREFIX_PATTERN = re.compile(
+    r"^(?P<prefix>--?[A-Za-z0-9_-]+=|[A-Za-z_][A-Za-z0-9_]*=)"
+)
+_SECRET_WORD_PARTS = {
+    "auth",
+    "authorization",
+    "cookie",
+    "cookies",
+    "credential",
+    "credentials",
+    "header",
+    "headers",
+    "key",
+    "passphrase",
+    "passwd",
+    "password",
+    "secret",
+    "secrets",
+    "session",
+    "token",
+}
+_SECRET_JOINED_SUFFIXES = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "passphrase",
+    "apikey",
+    "accesskey",
+    "privatekey",
+    "credential",
+    "credentials",
+    "authorization",
+    "cookie",
+)
+_SECRET_VALUE_PATTERNS = (
+    re.compile(r"(?i)^(?:bearer|basic)\s+\S+$"),
+    re.compile(r"^(?:sk|pk|rk|glpat)-[A-Za-z0-9_-]{8,}$"),
+    re.compile(r"^(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{10,}$"),
+    re.compile(r"^github_pat_[A-Za-z0-9_]{10,}$"),
+    re.compile(r"^(?:xox[abprs])-[A-Za-z0-9-]{10,}$"),
+    re.compile(r"^AIza[0-9A-Za-z_-]{10,}$"),
+    re.compile(r"^AKIA[0-9A-Z]{16}$"),
+    re.compile(r"^ya29\.[A-Za-z0-9_-]{10,}$"),
+    re.compile(r"^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$"),
+)
+_URL_CREDENTIAL_PATTERN = re.compile(r"://[^/\s:@]+:([^/\s@]+)@")
+_BEARER_VALUE_PATTERN = re.compile(r"(?i)\b(?:bearer|basic)\s+(\S+)")
+
+
+def _flag_is_secret(flag: str) -> bool:
+    """Whether a CLI flag or KEY name looks like it carries a credential."""
+    name = str(flag or "").strip().lstrip("-").lower()
+    if not name:
+        return False
+    parts = [part for part in re.split(r"[-_.]+", name) if part]
+    if any(part in _SECRET_WORD_PARTS for part in parts):
+        return True
+    joined = "".join(parts)
+    return joined.endswith(_SECRET_JOINED_SUFFIXES)
+
+
+def _looks_like_secret_value(value: Any) -> bool:
+    text = str(value or "").strip()
+    if not text:
+        return False
+    if any(pattern.match(text) for pattern in _SECRET_VALUE_PATTERNS):
+        return True
+    if _URL_CREDENTIAL_PATTERN.search(text):
+        return True
+    if "=" in text:
+        key, _, item = text.partition("=")
+        if item.strip() and _flag_is_secret(key):
+            return True
+    if len(text) >= 24 and re.fullmatch(r"[A-Za-z0-9_+=-]+", text):
+        has_lower = any("a" <= char <= "z" for char in text)
+        has_upper = any("A" <= char <= "Z" for char in text)
+        has_digit = any("0" <= char <= "9" for char in text)
+        if sum((has_lower, has_upper, has_digit)) >= 3:
+            return True
+    return False
+
+
+def _arg_secret_prefix(arg: str) -> str:
+    match = _ARG_PREFIX_PATTERN.match(arg)
+    return match.group("prefix") if match else ""
+
+
+def _arg_secret_indexes(args: list[str]) -> set[int]:
+    """Return indexes of stdio args that look like credential values."""
+    secret: set[int] = set()
+    expect_secret = False
+    for index, raw in enumerate(args):
+        arg = str(raw)
+        if expect_secret:
+            if arg.startswith("-") and not _looks_like_secret_value(arg):
+                expect_secret = False
+            else:
+                secret.add(index)
+                expect_secret = False
+                continue
+        if arg.startswith("-"):
+            flag, separator, value = arg.partition("=")
+            if _flag_is_secret(flag):
+                if separator:
+                    if value:
+                        secret.add(index)
+                else:
+                    expect_secret = True
+            elif separator and _looks_like_secret_value(value):
+                secret.add(index)
+            continue
+        if _looks_like_secret_value(arg):
+            secret.add(index)
+    return secret
+
+
+def _arg_secret_value(arg: str) -> str:
+    """Extract the secret part of one classified argument."""
+    prefix = _arg_secret_prefix(arg)
+    if prefix and len(arg) > len(prefix):
+        return arg[len(prefix) :]
+    return arg
+
+
+def _arg_secret_values(arg: str) -> set[str]:
+    """Collect concrete secret strings from one classified argument."""
+    value = _arg_secret_value(arg)
+    values: set[str] = set()
+    if value:
+        values.add(value)
+    url_match = _URL_CREDENTIAL_PATTERN.search(value)
+    if url_match and url_match.group(1):
+        values.add(url_match.group(1))
+    bearer_match = _BEARER_VALUE_PATTERN.search(value)
+    if bearer_match and bearer_match.group(1):
+        values.add(bearer_match.group(1))
+    return values
+
+
+def _mask_arg(arg: str, index: int) -> str:
+    return f"{_arg_secret_prefix(arg)}{MCP_SECRET_MASK}#{index}"
+
+
+def _parse_arg_mask(text: str) -> tuple[str, int] | None:
+    """Split ``prefix + mask + #index`` without a backtracking regex."""
+    marker = f"{MCP_SECRET_MASK}#"
+    at = text.rfind(marker)
+    if at < 0:
+        return None
+    suffix = text[at + len(marker) :]
+    if not suffix.isascii() or not suffix.isdigit():
+        return None
+    return text[:at], int(suffix)
+
+
+def _restore_masked_args(args: list[str], previous: Any) -> list[str]:
+    """Resolve masked args against the stored argument each one names."""
+    previous_args = previous.get("args") if isinstance(previous, dict) else None
+    if not isinstance(previous_args, list):
+        previous_args = []
+    previous_secret = (
+        _arg_secret_indexes(previous_args)
+        if all(isinstance(item, str) for item in previous_args)
+        else set()
+    )
+    restored: list[str] = []
+    for text in args:
+        parsed = _parse_arg_mask(text)
+        if parsed is None:
+            restored.append(text)
+            continue
+        prefix, index = parsed
+        if index not in previous_secret or index >= len(previous_args):
+            continue
+        previous_arg = previous_args[index]
+        if not isinstance(previous_arg, str) or not previous_arg:
+            continue
+        # Keep the mask bound to the original flag shape: moving a mask to a
+        # different option must not inject the stored value into that option.
+        if prefix != _arg_secret_prefix(previous_arg):
+            continue
+        old_value = _arg_secret_value(previous_arg)
+        restored.append(f"{prefix}{old_value}" if prefix else previous_arg)
+    return restored
+
 
 class McpConfigError(ValueError):
     """One server configuration entry is invalid."""
@@ -205,15 +394,20 @@ def normalize_mcp_server(
                     current[name] = stored
                 else:
                     current.pop(name, None)
-    # Args are positional: a masked argument means "keep the stored argument at
-    # that position", so saving the masked settings view does not erase real
-    # configured arguments.
-    if isinstance(args, list) and isinstance(previous, dict):
-        previous_args = previous.get("args")
-        if isinstance(previous_args, list):
-            for index, text in list(enumerate(args)):
-                if text == MCP_SECRET_MASK and index < len(previous_args):
-                    args[index] = previous_args[index]
+    if command.startswith("••"):
+        previous_command = previous.get("command")
+        if (
+            isinstance(previous_command, str)
+            and previous_command
+            and not previous_command.startswith("••")
+            and _looks_like_secret_value(previous_command)
+        ):
+            command = _clean_text(previous_command, MAX_COMMAND_CHARS)
+        else:
+            command = ""
+    # Args are restored by the index encoded in each mask, so deleting or
+    # reordering other lines cannot restore the wrong secret.
+    args = _restore_masked_args(args, previous)
     timeout_raw = value.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     try:
         timeout = int(float(timeout_raw))
@@ -270,18 +464,28 @@ def normalize_mcp_servers(value: Any) -> dict[str, dict[str, Any]]:
 
 
 def masked_mcp_servers(settings: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Return the server map with every secret value masked.
+    """Return the server map with secret values masked.
 
-    Env/header values and stdio ``args`` are replaced with the mask placeholder,
-    so the masked view (used by ``/api/settings`` and snapshots) never leaks
-    configured credentials. Stored values are preserved on save through the
-    keep-stored logic in :func:`normalize_mcp_server`.
+    Env/header values are always masked. For stdio, only arguments that look
+    like credentials (and a credential-looking command) are masked; normal
+    flags such as ``-y`` stay visible so the settings page remains editable.
+    A masked argument includes the stored index that :func:`normalize_mcp_server`
+    uses to restore the exact secret on save.
     """
     servers = normalize_mcp_servers((settings or {}).get("mcp_servers"))
     masked: dict[str, dict[str, Any]] = {}
     for server_id, item in servers.items():
         entry = dict(item)
-        entry["args"] = [MCP_SECRET_MASK for _ in (item.get("args") or [])]
+        args = [str(value) for value in (item.get("args") or [])]
+        secret_indexes = _arg_secret_indexes(args)
+        entry["args"] = [
+            _mask_arg(arg, index) if index in secret_indexes else arg
+            for index, arg in enumerate(args)
+        ]
+        command = str(item.get("command") or "")
+        entry["command"] = (
+            MCP_SECRET_MASK if _looks_like_secret_value(command) else command
+        )
         entry["tool_allowlist"] = list(item.get("tool_allowlist") or [])
         entry["env"] = {
             name: MCP_SECRET_MASK for name in (item.get("env") or {}) if name
@@ -296,7 +500,7 @@ def masked_mcp_servers(settings: dict[str, Any] | None) -> dict[str, dict[str, A
 
 
 def mcp_secret_values(settings: dict[str, Any] | None) -> list[str]:
-    """Collect every configured MCP env and header value for redaction."""
+    """Collect every configured MCP credential value for redaction."""
     values: set[str] = set()
     for item in normalize_mcp_servers((settings or {}).get("mcp_servers")).values():
         for mapping in (item.get("env"), item.get("headers")):
@@ -306,6 +510,12 @@ def mcp_secret_values(settings: dict[str, Any] | None) -> list[str]:
                     for value in mapping.values()
                     if isinstance(value, str) and value
                 )
+        args = [str(value) for value in (item.get("args") or [])]
+        for index in _arg_secret_indexes(args):
+            values.update(_arg_secret_values(args[index]))
+        command = str(item.get("command") or "")
+        if command and _looks_like_secret_value(command):
+            values.update(_arg_secret_values(command))
     return sorted(values)
 
 

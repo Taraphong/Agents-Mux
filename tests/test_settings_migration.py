@@ -56,9 +56,11 @@ def test_load_does_not_rewrite_an_already_migrated_file(settings_file):
         json.dumps({"api_keys": {"openai": "k"}}), encoding="utf-8"
     )
     settings_module.load_settings()
-    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    stored_text = settings_file.read_text(encoding="utf-8")
+    stored = json.loads(stored_text)
     assert stored["api_keys"]["openai"].startswith("enc:v1:")
     assert settings_module.load_settings()["api_keys"]["openai"] == "k"
+    assert settings_file.read_text(encoding="utf-8") == stored_text
 
 
 def test_connector_tokens_are_encrypted_and_decrypted(settings_file):

@@ -1,5 +1,6 @@
 """Stdio and Streamable HTTP MCP clients against local fake servers."""
 
+import io
 import json
 import sys
 import threading
@@ -9,7 +10,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.mcp.client import HttpMcpClient, StdioMcpClient, child_environment
+from core.mcp import client as client_module
+from core.mcp.client import (
+    MAX_STDIO_MESSAGE_BYTES,
+    MAX_STDIO_QUEUE_SIZE,
+    HttpMcpClient,
+    StdioMcpClient,
+    child_environment,
+)
 from core.mcp.protocol import McpError
 
 FAKE_SERVER = str(Path(__file__).with_name("fake_mcp_server.py"))
@@ -291,3 +299,94 @@ def test_http_client_caps_response_body_size(http_server_url):
         assert "too large" in caught.value.message
     finally:
         client.close()
+
+
+def test_stdio_reader_drops_oversized_lines_and_bounds_the_queue():
+    client = StdioMcpClient({"command": "python3", "args": [], "timeout_seconds": 5})
+    oversized = b"x" * (MAX_STDIO_MESSAGE_BYTES + 10) + b"\n"
+    fake_stdout = io.BytesIO(oversized + b'{"jsonrpc":"2.0","id":1,"result":{}}\n')
+    client._process = SimpleNamespace(stdout=fake_stdout)
+    try:
+        assert client._messages.maxsize == MAX_STDIO_QUEUE_SIZE
+        client._read_loop()
+        messages = []
+        while not client._messages.empty():
+            messages.append(client._messages.get_nowait())
+        assert messages == ['{"jsonrpc":"2.0","id":1,"result":{}}', None]
+    finally:
+        client._process = None
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "category"),
+    [
+        (302, {"Location": "https://other.example/mcp"}, "protocol"),
+        (401, {}, "auth"),
+        (403, {}, "auth"),
+        (429, {}, "rate_limit"),
+        (400, {}, "protocol"),
+    ],
+)
+def test_http_error_responses_are_closed(monkeypatch, status, headers, category):
+    closed = []
+
+    class FakeResponse:
+        status_code = status
+
+        def __init__(self):
+            self.headers = headers
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(
+        client_module.requests, "post", lambda *args, **kwargs: FakeResponse()
+    )
+    client = HttpMcpClient({"url": "https://mcp.example/mcp", "timeout_seconds": 5})
+    with pytest.raises(McpError) as caught:
+        client._post({"jsonrpc": "2.0", "id": 1, "method": "initialize"}, True)
+    assert caught.value.category == category
+    assert closed == [True]
+
+
+def test_http_no_content_notification_response_is_closed(monkeypatch):
+    closed = []
+
+    class FakeResponse:
+        status_code = 202
+
+        def __init__(self):
+            self.headers = {}
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(
+        client_module.requests, "post", lambda *args, **kwargs: FakeResponse()
+    )
+    client = HttpMcpClient({"url": "https://mcp.example/mcp", "timeout_seconds": 5})
+    assert client._post({"jsonrpc": "2.0", "method": "initialized"}, False) is None
+    assert closed == [True]
+
+
+def test_http_unreadable_response_body_is_closed(monkeypatch):
+    closed = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"Content-Type": "application/json"}
+
+        def iter_content(self, chunk_size=8192):
+            yield b"not json"
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(
+        client_module.requests, "post", lambda *args, **kwargs: FakeResponse()
+    )
+    client = HttpMcpClient({"url": "https://mcp.example/mcp", "timeout_seconds": 5})
+    with pytest.raises(McpError) as caught:
+        client._post({"jsonrpc": "2.0", "id": 1, "method": "initialize"}, True)
+    assert caught.value.category == "protocol"
+    assert closed == [True]

@@ -89,7 +89,7 @@ def test_run_endpoint_validation_and_not_found(client):
     assert http.get("/api/evals/runs/..%2Fetc").status_code == 404
 
 
-def test_run_endpoint_uses_rate_limit_bucket(client, monkeypatch):
+def test_run_endpoint_uses_test_rate_limit_bucket(client, monkeypatch):
     http, _tmp = client
     buckets = []
 
@@ -182,5 +182,20 @@ def test_suites_endpoint_uses_eval_rate_limit(client, monkeypatch):
 
     monkeypatch.setattr(index_routes, "rate_limit_response", limited)
     response = http.get("/api/evals/suites")
+    assert response.status_code == 429
+    assert buckets == ["eval"]
+
+
+def test_run_detail_endpoint_uses_eval_rate_limit(client, monkeypatch):
+    http, _tmp = client
+    body = http.post("/api/evals/run", json={"suite": "guardrails"}).get_json()
+    buckets = []
+
+    def limited(bucket):
+        buckets.append(bucket)
+        return jsonify({"error": "rate limited"}), 429
+
+    monkeypatch.setattr(index_routes, "rate_limit_response", limited)
+    response = http.get(f"/api/evals/runs/{body['run_id']}")
     assert response.status_code == 429
     assert buckets == ["eval"]

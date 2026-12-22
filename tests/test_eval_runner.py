@@ -1,12 +1,14 @@
 """Runner tests with an injected fake provider; no network is used."""
 
 import json
+import threading
 import time
 from copy import deepcopy
 from datetime import datetime, timezone
 
 import pytest
 
+from core.eval import runner as runner_module
 from core.eval.runner import compare_runs, run_suite
 from core.eval.schema import EvalValidationError
 
@@ -283,6 +285,39 @@ def test_run_suite_case_timeout_is_error_not_pass():
     assert result["status"] == "error"
     assert result["results"][0]["status"] == "error"
     assert "timed out" in result["results"][0]["error"]
+
+
+def test_timeouts_use_a_bounded_shared_daemon_pool():
+    release = threading.Event()
+
+    def stuck_provider(messages, settings):
+        release.wait(5)
+        return "OK", None
+
+    try:
+        result = run_suite(
+            make_suite(
+                cases=[
+                    {
+                        "id": "stuck",
+                        "messages": [{"role": "user", "content": "Say OK."}],
+                        "checks": [{"type": "contains", "value": "OK"}],
+                    }
+                ]
+            ),
+            settings=BASE_SETTINGS,
+            call_provider_fn=stuck_provider,
+            secrets=[],
+            case_timeout=0.02,
+        )
+        assert result["results"][0]["status"] == "error"
+        pool = runner_module._shared_executor()
+        assert pool._max_workers == runner_module.MAX_SHARED_WORKERS
+        assert pool._threads
+        assert len(pool._threads) <= runner_module.MAX_SHARED_WORKERS
+        assert all(thread.daemon for thread in pool._threads)
+    finally:
+        release.set()
 
 
 def test_compare_runs_reports_regressions_improvements_and_case_changes():

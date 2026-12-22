@@ -24,7 +24,7 @@ from core.config import (
     SETTINGS_FILE,
     SETTINGS_KEY_FILE,
 )
-from core.mcp.config import normalize_mcp_servers
+from core.mcp.config import mcp_secret_values, normalize_mcp_servers
 from core.model_cache import forget_model_names
 from core.provider_catalog import PROVIDERS
 
@@ -149,7 +149,7 @@ def _settings_fernet() -> Fernet:
 
 
 def _decrypt_secret(value: Any, fernet: Fernet) -> tuple[str, bool]:
-    """Decrypt one persisted secret and report whether it was encrypted."""
+    """Return the plaintext and whether it still needs encryption on disk."""
     text = str(value or "")
     if not text.startswith(ENCRYPTED_SECRET_PREFIX):
         return text, bool(text)
@@ -159,35 +159,35 @@ def _decrypt_secret(value: Any, fernet: Fernet) -> tuple[str, bool]:
         # Do not overwrite ciphertext that belongs to a different key. The
         # provider sees an empty value until the correct key is restored.
         return "", False
-    return plain, True
+    return plain, False
 
 
 def _decrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> bool:
     """Decrypt supported secret fields from an older or encrypted settings file."""
     changed = False
     if "discord_token" in settings:
-        plain, encrypted = _decrypt_secret(settings.get("discord_token"), fernet)
+        plain, needs_encryption = _decrypt_secret(settings.get("discord_token"), fernet)
         settings["discord_token"] = plain
-        changed = changed or encrypted
+        changed = changed or needs_encryption
     api_keys = settings.get("api_keys")
     if isinstance(api_keys, dict):
         for name, value in list(api_keys.items()):
-            plain, encrypted = _decrypt_secret(value, fernet)
+            plain, needs_encryption = _decrypt_secret(value, fernet)
             api_keys[name] = plain
-            changed = changed or encrypted
+            changed = changed or needs_encryption
     custom_keys = settings.get("custom_api_keys")
     if isinstance(custom_keys, dict):
         for name, value in list(custom_keys.items()):
-            plain, encrypted = _decrypt_secret(value, fernet)
+            plain, needs_encryption = _decrypt_secret(value, fernet)
             custom_keys[name] = plain
-            changed = changed or encrypted
+            changed = changed or needs_encryption
     connectors = settings.get("connectors")
     if isinstance(connectors, dict):
         for item in connectors.values():
             if isinstance(item, dict) and "token" in item:
-                plain, encrypted = _decrypt_secret(item.get("token"), fernet)
+                plain, needs_encryption = _decrypt_secret(item.get("token"), fernet)
                 item["token"] = plain
-                changed = changed or encrypted
+                changed = changed or needs_encryption
     mcp_servers = settings.get("mcp_servers")
     if isinstance(mcp_servers, dict):
         for item in mcp_servers.values():
@@ -198,9 +198,25 @@ def _decrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> bool
                 if not isinstance(mapping, dict):
                     continue
                 for name, value in list(mapping.items()):
-                    plain, encrypted = _decrypt_secret(value, fernet)
+                    plain, needs_encryption = _decrypt_secret(value, fernet)
                     mapping[name] = plain
-                    changed = changed or encrypted
+                    changed = changed or needs_encryption
+            command = item.get("command")
+            if isinstance(command, str) and command:
+                plain, needs_encryption = _decrypt_secret(command, fernet)
+                item["command"] = plain
+                changed = changed or needs_encryption
+            args = item.get("args")
+            if isinstance(args, list):
+                decrypted_args: list[Any] = []
+                for value in args:
+                    if isinstance(value, str) and value:
+                        plain, needs_encryption = _decrypt_secret(value, fernet)
+                        decrypted_args.append(plain)
+                        changed = changed or needs_encryption
+                    else:
+                        decrypted_args.append(value)
+                item["args"] = decrypted_args
     return changed
 
 
@@ -243,6 +259,10 @@ def _encrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> None
                     item[field] = {
                         name: encrypt(value) for name, value in mapping.items()
                     }
+            if isinstance(item.get("command"), str):
+                item["command"] = encrypt(item.get("command"))
+            if isinstance(item.get("args"), list):
+                item["args"] = [encrypt(value) for value in item["args"]]
 
 
 def normalize_update_settings(value: Any) -> dict[str, Any]:
@@ -593,14 +613,7 @@ def secret_values(extra: list[str] | None = None) -> list[str]:
         item["token"]
         for item in normalize_connectors(settings.get("connectors")).values()
     )
-    for item in normalize_mcp_servers(settings.get("mcp_servers")).values():
-        for mapping in (item.get("env"), item.get("headers")):
-            if isinstance(mapping, dict):
-                values.update(
-                    value
-                    for value in mapping.values()
-                    if isinstance(value, str) and value
-                )
+    values.update(mcp_secret_values(settings))
     if extra:
         values.update(value for value in extra if value)
     discord_token = get_discord_token(settings)

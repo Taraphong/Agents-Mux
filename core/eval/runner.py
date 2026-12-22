@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import queue
+import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures import Future, TimeoutError as FutureTimeout
 from copy import deepcopy
 from datetime import datetime
 from typing import Any
@@ -20,8 +22,71 @@ from core.settings import load_settings, normalize_provider, secret_values
 
 DEFAULT_CASE_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_WORKERS = 4
+MAX_SHARED_WORKERS = 8
 MAX_ANSWER_CHARS = 4_000
 MAX_ERROR_CHARS = 300
+
+
+class _DaemonExecutor:
+    """Fixed-size shared pool whose worker threads are daemons.
+
+    ``ThreadPoolExecutor`` workers are non-daemon and joined at interpreter
+    exit. A provider call that ignores cancellation could therefore block
+    shutdown, and a per-request pool could accumulate abandoned threads across
+    requests. This pool is shared by every eval run, bounded by
+    ``max_workers`` for the process, and its workers do not block exit.
+    """
+
+    def __init__(self, max_workers: int):
+        self._max_workers = max_workers
+        self._queue: queue.Queue[Any] = queue.Queue()
+        self._threads: list[threading.Thread] = []
+        self._lock = threading.Lock()
+        self._shutdown = False
+
+    def submit(self, fn: Any, *args: Any) -> Future:
+        future: Future = Future()
+        with self._lock:
+            if self._shutdown:
+                raise RuntimeError("The evaluation executor is shut down")
+            self._queue.put((future, fn, args))
+            if len(self._threads) < self._max_workers:
+                worker = threading.Thread(
+                    target=self._work,
+                    name=f"eval-worker-{len(self._threads) + 1}",
+                    daemon=True,
+                )
+                self._threads.append(worker)
+                worker.start()
+        return future
+
+    def _work(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            future, fn, args = item
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                result = fn(*args)
+            except BaseException as exc:  # noqa: BLE001 - forward to the waiter
+                future.set_exception(exc)
+            else:
+                future.set_result(result)
+
+
+_SHARED_EXECUTOR: _DaemonExecutor | None = None
+_SHARED_EXECUTOR_LOCK = threading.Lock()
+
+
+def _shared_executor() -> _DaemonExecutor:
+    """Return the process-wide bounded daemon pool used by eval runs."""
+    global _SHARED_EXECUTOR
+    with _SHARED_EXECUTOR_LOCK:
+        if _SHARED_EXECUTOR is None:
+            _SHARED_EXECUTOR = _DaemonExecutor(MAX_SHARED_WORKERS)
+        return _SHARED_EXECUTOR
 
 
 def _safe_text(text: Any, secrets: list[str], limit: int) -> str:
@@ -240,47 +305,61 @@ def run_suite(
         )
 
     results: list[dict[str, Any]] = []
-    executor = ThreadPoolExecutor(max_workers=max_workers)
-    try:
-        futures = [executor.submit(run_one, case) for case in selected]
-        for case, future in zip(selected, futures):
-            try:
-                results.append(future.result(timeout=case_timeout))
-            except FutureTimeout:
-                # CPython cannot forcibly terminate a running thread, so
-                # ``future.cancel()`` is a no-op once the provider call is in
-                # flight. The case is recorded as an error and the thread is
-                # abandoned: worker threads are daemon threads, bounded by
-                # ``max_workers``, and complete when the provider returns.
-                future.cancel()
-                detail = f"case timed out after {case_timeout:g} seconds"
-                results.append(
-                    {
-                        "id": case["id"],
-                        "status": "error",
-                        "answer": "",
-                        "latency_ms": round(case_timeout * 1000),
-                        "usage": None,
-                        "checks": [],
-                        "judge": None,
-                        "error": detail,
-                    }
-                )
-            except Exception as exc:
-                results.append(
-                    {
-                        "id": case["id"],
-                        "status": "error",
-                        "answer": "",
-                        "latency_ms": 0,
-                        "usage": None,
-                        "checks": [],
-                        "judge": None,
-                        "error": _safe_error(exc, secret_list),
-                    }
-                )
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+    pool = _shared_executor()
+    window_size = min(max_workers, MAX_SHARED_WORKERS)
+    futures: dict[int, Future] = {}
+    next_to_submit = 0
+
+    def submit_window() -> None:
+        nonlocal next_to_submit
+        while next_to_submit < len(selected) and len(futures) < window_size:
+            futures[next_to_submit] = pool.submit(run_one, selected[next_to_submit])
+            next_to_submit += 1
+
+    for index, case in enumerate(selected):
+        submit_window()
+        future = futures.pop(index)
+        wait_started = time.perf_counter()
+        try:
+            results.append(future.result(timeout=case_timeout))
+        except FutureTimeout:
+            # CPython cannot forcibly terminate a running thread, so a call
+            # already in flight keeps its shared-pool worker until the
+            # provider returns. Queued cases are cancelled, and the shared
+            # pool bounds abandoned calls across requests; its daemon workers
+            # never block process shutdown.
+            future.cancel()
+            elapsed_ms = round((time.perf_counter() - wait_started) * 1000)
+            detail = f"case timed out after {case_timeout:g} seconds"
+            results.append(
+                {
+                    "id": case["id"],
+                    "status": "error",
+                    "answer": "",
+                    "latency_ms": elapsed_ms,
+                    "usage": None,
+                    "checks": [],
+                    "judge": None,
+                    "error": detail,
+                }
+            )
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - wait_started) * 1000)
+            results.append(
+                {
+                    "id": case["id"],
+                    "status": "error",
+                    "answer": "",
+                    "latency_ms": elapsed_ms,
+                    "usage": None,
+                    "checks": [],
+                    "judge": None,
+                    "error": _safe_error(exc, secret_list),
+                }
+            )
+    # Cancel anything still pending if a surprising failure unwinds the loop.
+    for future in futures.values():
+        future.cancel()
 
     passed = sum(1 for item in results if item["status"] == "passed")
     failed = sum(1 for item in results if item["status"] == "failed")

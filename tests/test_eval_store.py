@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import threading
 
 import pytest
 
@@ -124,3 +125,31 @@ def test_stored_run_has_no_secret_and_valid_json(tmp_path):
     raw = (tmp_path / f"{result['run_id']}.json").read_text(encoding="utf-8")
     assert "sk-" not in raw
     assert json.loads(raw)["run_id"] == result["run_id"]
+
+
+def test_concurrent_saves_do_not_lose_index_rows(tmp_path):
+    barrier = threading.Barrier(8)
+    errors = []
+
+    def worker(index):
+        result = make_result(
+            f"20260101T0000{index:02d}-dddd{index:04d}",
+            created_at=f"2026-01-01T00:00:{index:02d}+00:00",
+        )
+        try:
+            barrier.wait(5)
+            store.save_run(result, tmp_path, retention=20)
+        except Exception as exc:  # pragma: no cover - surfaced by the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(index,)) for index in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert not errors
+    assert all(not thread.is_alive() for thread in threads)
+    rows = store.list_runs(tmp_path)
+    assert len(rows) == 8
+    assert len({row["run_id"] for row in rows}) == 8
+    assert all((tmp_path / f"{row['run_id']}.json").is_file() for row in rows)
