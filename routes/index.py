@@ -375,7 +375,18 @@ def evals_run_post():
         run_id=result.get("run_id"),
         status=result.get("status"),
     )
-    return jsonify(result)
+    response_result = dict(result)
+    generic_case_error = status_message(language, "eval_run_failed")
+    response_result["results"] = [
+        {
+            **item,
+            "error": (generic_case_error if item.get("error") else ""),
+        }
+        if isinstance(item, dict)
+        else item
+        for item in (result.get("results") or [])
+    ]
+    return jsonify(response_result)
 
 
 @index_bp.get("/api/tools")
