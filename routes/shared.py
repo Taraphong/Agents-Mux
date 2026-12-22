@@ -12,6 +12,7 @@ from flask import jsonify, request
 from core import live
 from core.log import log_event
 from core.messages import request_language, status_message
+from core.mcp.manager import mcp_manager
 from core.model_cache import remember_model_names
 from core.providers import (
     FALLBACK_MODELS,
@@ -99,6 +100,9 @@ def apply_settings_update():
             {"error": status_message(request_language(), exc.key, **exc.details)}
         ), 400
     save_settings(current)
+    # Close MCP connections whose server was removed, disabled or changed so a
+    # new chat turn connects with the saved configuration.
+    mcp_manager.settings_changed(current)
     STATUS_CACHE.clear()
     if current.get("discord_enabled"):
         # A running bot reads settings per turn; refresh its model list and

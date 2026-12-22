@@ -45,6 +45,9 @@ from core.config import (
     WORKSPACE_ROOT,
 )
 from core.log import log_event
+from core.mcp.config import enabled_mcp_servers
+from core.mcp.manager import mcp_manager
+from core.mcp.protocol import McpError
 from core.memory import DATABASE_FILE, DREAMS_FILE, MEMORY_DIR, MEMORY_FILE
 from core.paths import normalized_path_under
 from core.provider_catalog import PROVIDERS
@@ -98,6 +101,11 @@ TOOL_CANCEL: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.Con
 # caller did not restrict the environment (an interactive chat turn).
 COMMAND_KEY_ALLOWLIST: contextvars.ContextVar[frozenset[str] | None] = (
     contextvars.ContextVar("command_key_allowlist", default=None)
+)
+# An unattended run (a scheduled job) turns MCP tools off for its context, so
+# no external server credential is used without a person present.
+MCP_TOOLS_ALLOWED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "mcp_tools_allowed", default=True
 )
 
 
@@ -257,6 +265,16 @@ def approval_required_tools(settings: dict[str, Any] | None = None) -> set[str]:
             required.add(tool_name)
         elif policy == "never":
             required.discard(tool_name)
+    # MCP tools are external and start approval-gated, even in auto mode.
+    if enabled_mcp_servers(settings):
+        try:
+            required.update(mcp_manager.tool_names(settings))
+        except Exception as exc:  # noqa: BLE001 - keep the local tool list usable
+            log_event(
+                "mcp.discovery_failed",
+                "Could not list MCP tools",
+                error=str(exc)[:200],
+            )
     return required
 
 
@@ -1318,9 +1336,27 @@ TOOL_REGISTRY.register(
 )
 
 
-def tool_definitions() -> list[dict[str, Any]]:
-    """Return the OpenAI-compatible tool definitions for native function calling."""
-    return TOOL_REGISTRY.definitions()
+def tool_definitions(
+    settings: dict[str, Any] | None = None, *, include_mcp: bool = True
+) -> list[dict[str, Any]]:
+    """Return OpenAI-compatible tool definitions for native function calling.
+
+    MCP tools are included only for interactive turns; scheduled jobs and the
+    Discord bot pass ``include_mcp=False`` so an unattended run never uses an
+    external server's credentials.
+    """
+    definitions = TOOL_REGISTRY.definitions()
+    if include_mcp:
+        try:
+            active = settings if settings is not None else load_settings()
+            definitions.extend(mcp_manager.tool_definitions(active))
+        except Exception as exc:  # noqa: BLE001 - local tools must stay available
+            log_event(
+                "mcp.discovery_failed",
+                "Could not list MCP tools",
+                error=str(exc)[:200],
+            )
+    return definitions
 
 
 def tool_ok(tool: str, **data: Any) -> dict[str, Any]:
@@ -1463,6 +1499,8 @@ def run_local_tool(
     arguments: dict[str, Any],
     approved: bool = False,
     settings: dict[str, Any] | None = None,
+    *,
+    allow_mcp: bool = True,
 ) -> dict[str, Any]:
     """Execute one local tool call after checking approvals and arguments.
 
@@ -1474,6 +1512,42 @@ def run_local_tool(
     """
     requested_name = name
     name = TOOL_ALIASES.get(name, name)
+    if name.startswith("mcp__"):
+        if not allow_mcp or not MCP_TOOLS_ALLOWED.get():
+            raise PermissionError(
+                "MCP tools are not available in scheduled or automated runs"
+            )
+        if settings is None:
+            settings = load_settings()
+        policies = settings.get("tool_approval_policies", {}) or {}
+        # MCP tools need approval by default even in auto mode; only an explicit
+        # per-tool "never" policy lets one run without a fresh approval.
+        if policies.get(name) != "never" and not approved:
+            raise PermissionError(f"{name} needs approval first")
+        log_event("tool.start", f"Starting {name}", tool=name, approved=approved)
+        try:
+            result = mcp_manager.call_tool(name, arguments, settings)
+        except McpError as exc:
+            log_event(
+                "tool.failed",
+                f"Tool {name} failed",
+                tool=name,
+                category=exc.category,
+                error=exc.message[:300],
+            )
+            raise ValueError(exc.message) from exc
+        except Exception as exc:
+            log_event(
+                "tool.failed", f"Tool {name} failed", tool=name, error=str(exc)[:300]
+            )
+            raise
+        log_event(
+            "tool.success",
+            f"Used {name}",
+            tool=name,
+            ok=bool(result.get("ok", True)),
+        )
+        return result
     if requested_name != name:
         log_event(
             "tool.alias",

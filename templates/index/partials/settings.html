@@ -983,6 +983,36 @@
                       Discord bot และ tool ของ Agent
                     </p>
                   </div>
+                  <div class="card" id="mcp-card">
+                    <div class="card-head">
+                      <h2 data-i18n="mcp.title">MCP servers</h2>
+                      <button
+                        type="button"
+                        id="mcp-add"
+                        data-i18n="mcp.add"
+                      >
+                        เพิ่ม MCP server
+                      </button>
+                    </div>
+                    <p class="hint" data-i18n="mcp.hint">
+                      เชื่อม MCP server ภายนอกผ่าน stdio หรือ Streamable HTTP
+                      แล้วให้ Agent เรียก tool หลังผู้ใช้อนุมัติทุกครั้ง
+                    </p>
+                    <div id="mcp-server-list" class="mcp-server-list"></div>
+                    <div class="actions">
+                      <button
+                        type="button"
+                        id="mcp-save"
+                        data-i18n="mcp.save"
+                      >
+                        บันทึก MCP servers
+                      </button>
+                    </div>
+                    <p class="hint" data-i18n="mcp.saveHint">
+                      ค่า token และ header ถูกเข้ารหัสในเครื่องและไม่ถูกส่งกลับมาแสดง
+                      บันทึกก่อนแล้วจึงกดทดสอบการเชื่อมต่อ
+                    </p>
+                  </div>
                   <div class="card">
                     <h2 data-i18n="settings.discordTitle">Discord bot</h2>
                     <p class="hint" data-i18n="settings.discordHint">

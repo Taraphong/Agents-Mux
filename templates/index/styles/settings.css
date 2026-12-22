@@ -1401,3 +1401,67 @@ body.light-theme .visible-model-state {
   background-color: transparent;
   color: var(--muted);
 }
+/* Settings → MCP servers: one editable card per external MCP server. */
+.mcp-server-list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.mcp-server {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-3);
+}
+.mcp-server-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mcp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.mcp-grid > label,
+.mcp-fields > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.mcp-fields {
+  display: grid;
+  gap: 10px;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.mcp-fields[hidden] {
+  display: none;
+}
+.mcp-grid input,
+.mcp-grid select,
+.mcp-grid textarea {
+  width: 100%;
+  min-width: 0;
+  font-size: 0.84rem;
+}
+.mcp-status {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-status.connected {
+  color: var(--text);
+}
+.mcp-status.failed {
+  color: var(--text);
+  font-weight: 600;
+}
+.mcp-actions {
+  margin-top: 0;
+}
