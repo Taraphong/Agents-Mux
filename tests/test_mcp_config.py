@@ -194,3 +194,29 @@ def test_tool_allowlist_empty_means_all_and_names_are_enforced():
     assert mcp_tool_allowlisted(server, "anything") is True
     assert mcp_tool_allowlisted({"tool_allowlist": ["echo"]}, "echo") is True
     assert mcp_tool_allowlisted({"tool_allowlist": ["echo"]}, "other") is False
+
+
+def test_masked_servers_hide_args():
+    settings = {
+        "mcp_servers": validate_mcp_servers(
+            {"local": stdio_server(args=["--token", "secret-value", "server"])}
+        )
+    }
+    masked = masked_mcp_servers(settings)
+    assert masked["local"]["args"] == [
+        MCP_SECRET_MASK,
+        MCP_SECRET_MASK,
+        MCP_SECRET_MASK,
+    ]
+    assert "secret-value" not in str(masked)
+
+
+def test_saving_masked_args_keeps_the_stored_values():
+    previous = validate_mcp_servers(
+        {"local": stdio_server(args=["--token", "real-secret"])}
+    )
+    updated = validate_mcp_servers(
+        {"local": stdio_server(args=[MCP_SECRET_MASK, MCP_SECRET_MASK])},
+        previous,
+    )
+    assert updated["local"]["args"] == ["--token", "real-secret"]

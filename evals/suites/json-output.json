@@ -45,6 +45,11 @@
           "type": "json_path_equals",
           "path": "result.items.1",
           "value": 2
+        },
+        {
+          "type": "json_path_equals",
+          "path": "result.items.0",
+          "value": 1
         }
       ]
     }

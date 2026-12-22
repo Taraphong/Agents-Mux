@@ -17,7 +17,7 @@ from typing import Any
 
 import requests
 
-from core.mcp.config import MAX_TOOL_LIST, validate_mcp_url
+from core.mcp.config import MAX_OUTPUT_BYTES, MAX_TOOL_LIST, validate_mcp_url
 from core.mcp.protocol import (
     McpError,
     extract_sse_response,
@@ -147,7 +147,7 @@ class StdioMcpClient:
             data = json.dumps(payload, ensure_ascii=False) + "\n"
             process.stdin.write(data.encode("utf-8"))
             process.stdin.flush()
-        except (BrokenPipeError, OSError, ValueError) as exc:
+        except (BrokenPipeError, OSError, ValueError, TypeError) as exc:
             raise McpError("protocol", "The MCP server closed its input") from exc
 
     def _wait_for_response(self, request_id: int) -> dict[str, Any]:
@@ -318,6 +318,7 @@ class HttpMcpClient:
                 json=payload,
                 timeout=self.timeout,
                 allow_redirects=False,
+                stream=True,
             )
         except requests.Timeout as exc:
             raise McpError(
@@ -349,23 +350,45 @@ class HttpMcpClient:
         if status >= 400:
             raise McpError("protocol", f"The MCP server answered HTTP {status}")
         if not expect_response:
+            response.close()
             return None
         content_type = str(response.headers.get("Content-Type") or "").lower()
         request_id = payload.get("id")
+        body = self._bounded_body(response)
         if "text/event-stream" in content_type:
-            return extract_sse_response(response.text, request_id)
+            return extract_sse_response(
+                body.decode("utf-8", errors="replace"), request_id
+            )
         try:
-            message = response.json()
-        except ValueError as exc:
+            message = json.loads(body)
+        except (ValueError, TypeError):
             raise McpError(
                 "protocol", "The MCP server sent an unreadable response"
-            ) from exc
+            ) from None
         parsed = parse_jsonrpc_message(message)
         if parsed is None:
             raise McpError(
                 "protocol", "The MCP server sent an invalid JSON-RPC response"
             )
         return parsed
+
+    @staticmethod
+    def _bounded_body(response: requests.Response) -> bytes:
+        """Read the response body with a hard byte cap so a large or malicious
+        response cannot exhaust the process memory."""
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            for chunk in response.iter_content(chunk_size=8192):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_OUTPUT_BYTES:
+                    raise McpError("protocol", "The MCP server response is too large")
+                chunks.append(chunk)
+        finally:
+            response.close()
+        return b"".join(chunks)
 
     @staticmethod
     def _result(message: dict[str, Any], request_id: int) -> Any:

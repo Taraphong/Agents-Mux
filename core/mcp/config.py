@@ -205,6 +205,15 @@ def normalize_mcp_server(
                     current[name] = stored
                 else:
                     current.pop(name, None)
+    # Args are positional: a masked argument means "keep the stored argument at
+    # that position", so saving the masked settings view does not erase real
+    # configured arguments.
+    if isinstance(args, list) and isinstance(previous, dict):
+        previous_args = previous.get("args")
+        if isinstance(previous_args, list):
+            for index, text in list(enumerate(args)):
+                if text == MCP_SECRET_MASK and index < len(previous_args):
+                    args[index] = previous_args[index]
     timeout_raw = value.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     try:
         timeout = int(float(timeout_raw))
@@ -261,12 +270,18 @@ def normalize_mcp_servers(value: Any) -> dict[str, dict[str, Any]]:
 
 
 def masked_mcp_servers(settings: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Return the server map with every env/header value masked."""
+    """Return the server map with every secret value masked.
+
+    Env/header values and stdio ``args`` are replaced with the mask placeholder,
+    so the masked view (used by ``/api/settings`` and snapshots) never leaks
+    configured credentials. Stored values are preserved on save through the
+    keep-stored logic in :func:`normalize_mcp_server`.
+    """
     servers = normalize_mcp_servers((settings or {}).get("mcp_servers"))
     masked: dict[str, dict[str, Any]] = {}
     for server_id, item in servers.items():
         entry = dict(item)
-        entry["args"] = list(item.get("args") or [])
+        entry["args"] = [MCP_SECRET_MASK for _ in (item.get("args") or [])]
         entry["tool_allowlist"] = list(item.get("tool_allowlist") or [])
         entry["env"] = {
             name: MCP_SECRET_MASK for name in (item.get("env") or {}) if name

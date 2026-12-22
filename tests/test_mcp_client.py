@@ -5,6 +5,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -141,6 +142,14 @@ class FakeHttpHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path == "/huge":
+            body = b"x" * 200000
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         method = payload.get("method")
         request_id = payload.get("id")
         if method == "initialize":
@@ -259,3 +268,26 @@ def test_http_client_classifies_auth_rate_limit_and_bad_body(http_server_url):
         with pytest.raises(McpError) as caught:
             client.initialize()
         assert caught.value.category == category
+
+
+def test_stdio_write_converts_json_type_error_to_protocol_error():
+    client = StdioMcpClient({"command": "python3", "args": [], "timeout_seconds": 5})
+    client._process = SimpleNamespace(stdin=SimpleNamespace())
+    try:
+        with pytest.raises(McpError) as caught:
+            # ``object()`` is not JSON serializable: json.dumps raises TypeError.
+            client._write({"unserializable": object()})
+        assert caught.value.category == "protocol"
+    finally:
+        client._process = None
+
+
+def test_http_client_caps_response_body_size(http_server_url):
+    client = HttpMcpClient({"url": f"{http_server_url}/huge", "timeout_seconds": 5})
+    try:
+        with pytest.raises(McpError) as caught:
+            client.initialize()
+        assert caught.value.category == "protocol"
+        assert "too large" in caught.value.message
+    finally:
+        client.close()

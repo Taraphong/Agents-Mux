@@ -64,7 +64,14 @@ def api_rate_limited(
 # Per-minute budgets for the endpoints that cost money or touch the machine.
 # "probe" covers the read-only GETs that still ask an upstream provider a
 # question (model lists, readiness probes, capability refreshes).
-API_RATE_BUDGETS = {"chat": 30, "title": 30, "tools": 60, "test": 10, "probe": 60}
+API_RATE_BUDGETS = {
+    "chat": 30,
+    "title": 30,
+    "tools": 60,
+    "test": 10,
+    "eval": 30,
+    "probe": 60,
+}
 
 
 def rate_limit_response(bucket: str):

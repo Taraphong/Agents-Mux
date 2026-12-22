@@ -249,13 +249,37 @@ def normalize_command_mode(value: Any) -> str:
 @index_bp.get("/api/evals/suites")
 def evals_suites_get():
     """List the local evaluation suites and their case counts."""
-    return jsonify({"items": eval_schema.list_suites()})
+    limited = rate_limit_response("eval")
+    if limited:
+        return limited
+    language = request_language()
+    try:
+        return jsonify({"items": eval_schema.list_suites()})
+    except OSError as exc:
+        log_event(
+            "eval.suites_failed",
+            "Could not list evaluation suites",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify({"error": status_message(language, "eval_run_failed")}), 500
 
 
 @index_bp.get("/api/evals/runs")
 def evals_runs_get():
     """List saved evaluation run summaries, newest first."""
-    return jsonify({"items": eval_store.list_runs()})
+    limited = rate_limit_response("eval")
+    if limited:
+        return limited
+    language = request_language()
+    try:
+        return jsonify({"items": eval_store.list_runs()})
+    except OSError as exc:
+        log_event(
+            "eval.runs_failed",
+            "Could not list evaluation runs",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify({"error": status_message(language, "eval_run_failed")}), 500
 
 
 @index_bp.get("/api/evals/runs/<run_id>")

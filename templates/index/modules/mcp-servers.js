@@ -123,9 +123,9 @@ export function mcpRowsFromServers(servers) {
 }
 
 /**
- * @param {{ $: (id: string) => any, t: (key: string, vars?: Record<string, unknown>) => string, showNotice: (text: string, error?: boolean) => void, onSaved?: () => Promise<void> | void }} dependencies
+ * @param {{ $: (id: string) => any, t: (key: string, vars?: Record<string, unknown>) => string, showNotice: (text: string, error?: boolean) => void, confirmDialog: (options: { title: string; text: string; confirmLabel: string }) => Promise<boolean>, onSaved?: () => Promise<void> | void }} dependencies
  */
-export function installMcpServers({ $, t, showNotice, onSaved }) {
+export function installMcpServers({ $, t, showNotice, confirmDialog, onSaved }) {
   /** @type {McpRow[]} */
   let rows = [];
   /** @type {Record<string, any>} */
@@ -137,10 +137,15 @@ export function installMcpServers({ $, t, showNotice, onSaved }) {
     if (!row.enabled) return t("mcp.disabled");
     if (!status) return t("mcp.notTested");
     if (status.error) {
-      return `${t("mcp.callFailed")}: ${status.error.message || status.error.category}`;
+      const error = status.error;
+      const detail = typeof error === "string"
+        ? error
+        : String(error.message || error.category || "");
+      return detail ? `${t("mcp.callFailed")}: ${detail}` : t("mcp.callFailed");
     }
     if (status.connected) {
-      const names = (status.tools || []).map(
+      const tools = Array.isArray(status.tools) ? status.tools : [];
+      const names = tools.map(
         (/** @type {any} */ tool) => tool.public_name || tool.name,
       );
       const count = t("mcp.toolCount", { count: names.length });
@@ -334,7 +339,13 @@ export function installMcpServers({ $, t, showNotice, onSaved }) {
     deleteButton.type = "button";
     deleteButton.className = "danger";
     deleteButton.textContent = t("mcp.remove");
-    deleteButton.addEventListener("click", () => {
+    deleteButton.addEventListener("click", async () => {
+      const confirmed = await confirmDialog({
+        title: t("mcp.removeConfirmTitle"),
+        text: t("mcp.removeConfirm", { server: row.label || row.id }),
+        confirmLabel: t("mcp.remove"),
+      });
+      if (!confirmed) return;
       rows.splice(index, 1);
       render();
     });

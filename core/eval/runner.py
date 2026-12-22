@@ -247,6 +247,11 @@ def run_suite(
             try:
                 results.append(future.result(timeout=case_timeout))
             except FutureTimeout:
+                # CPython cannot forcibly terminate a running thread, so
+                # ``future.cancel()`` is a no-op once the provider call is in
+                # flight. The case is recorded as an error and the thread is
+                # abandoned: worker threads are daemon threads, bounded by
+                # ``max_workers``, and complete when the provider returns.
                 future.cancel()
                 detail = f"case timed out after {case_timeout:g} seconds"
                 results.append(

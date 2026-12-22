@@ -74,6 +74,23 @@ class McpManager:
         except (OSError, ValueError):
             return message[:300]
 
+    @staticmethod
+    def _client_error(exc: Exception) -> McpError:
+        """Categorize an unexpected client failure without leaking its detail.
+
+        Client operations can raise OSError, subprocess/JSON errors, ValueError,
+        TypeError or AttributeError. Those are not ``McpError``, so they would
+        otherwise propagate uncaught and crash tool discovery or calls for the
+        whole process. Convert them into a categorized ``McpError`` instead,
+        using only the exception class name (never its message, which may echo
+        credentials or server internals).
+        """
+        if isinstance(exc, McpError):
+            return exc
+        return McpError(
+            "protocol", f"MCP server operation failed ({type(exc).__name__})"
+        )
+
     def _public_names(
         self, server_id: str, tools: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
@@ -141,6 +158,23 @@ class McpManager:
                         error=exc.message,
                     )
                     return [], exc
+                except Exception as exc:
+                    categorized = self._client_error(exc)
+                    state["error"] = categorized
+                    state["error_at"] = time.monotonic()
+                    state["tools"] = None
+                    try:
+                        if client is not None:
+                            client.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    log_event(
+                        "mcp.connect_failed",
+                        "Could not connect to an MCP server",
+                        server=server_id,
+                        error=type(exc).__name__,
+                    )
+                    return [], categorized
                 state["client"] = client
             try:
                 raw_tools = client.list_tools()
@@ -155,6 +189,18 @@ class McpManager:
                     error=exc.message,
                 )
                 return [], exc
+            except Exception as exc:
+                categorized = self._client_error(exc)
+                self._close_state(state)
+                state["error"] = categorized
+                state["error_at"] = time.monotonic()
+                log_event(
+                    "mcp.list_failed",
+                    "Could not list tools from an MCP server",
+                    server=server_id,
+                    error=type(exc).__name__,
+                )
+                return [], categorized
             tools = self._public_names(server_id, raw_tools)
             state["tools"] = tools
             state["fetched_at"] = time.monotonic()
@@ -240,6 +286,10 @@ class McpManager:
                 result = client.call_tool(tool["name"], arguments)
             except McpError:
                 raise
+            except Exception as exc:
+                raise McpError(
+                    "protocol", f"MCP tool call failed ({type(exc).__name__})"
+                ) from exc
         duration_ms = round((time.perf_counter() - started_at) * 1000)
         content = str(result.get("content") or "")
         try:

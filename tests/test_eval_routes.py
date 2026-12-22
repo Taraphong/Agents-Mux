@@ -146,3 +146,41 @@ def test_run_endpoint_is_registered_on_full_app():
     assert "/api/evals/run" in rules
     assert "/api/evals/runs" in rules
     assert "/api/evals/runs/<run_id>" in rules
+
+
+def test_suites_endpoint_handles_store_failure(client, monkeypatch):
+    http, _tmp = client
+
+    def boom():
+        raise OSError("disk down")
+
+    monkeypatch.setattr(eval_schema, "list_suites", boom)
+    response = http.get("/api/evals/suites")
+    assert response.status_code == 500
+    assert response.get_json()["error"]
+
+
+def test_runs_endpoint_handles_store_failure(client, monkeypatch):
+    http, _tmp = client
+
+    def boom():
+        raise OSError("disk down")
+
+    monkeypatch.setattr(eval_store, "list_runs", boom)
+    response = http.get("/api/evals/runs")
+    assert response.status_code == 500
+    assert response.get_json()["error"]
+
+
+def test_suites_endpoint_uses_eval_rate_limit(client, monkeypatch):
+    http, _tmp = client
+    buckets = []
+
+    def limited(bucket):
+        buckets.append(bucket)
+        return jsonify({"error": "rate limited"}), 429
+
+    monkeypatch.setattr(index_routes, "rate_limit_response", limited)
+    response = http.get("/api/evals/suites")
+    assert response.status_code == 429
+    assert buckets == ["eval"]

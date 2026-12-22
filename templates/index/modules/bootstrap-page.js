@@ -680,6 +680,7 @@ const mcpPanel = installMcpServers({
   $,
   t,
   showNotice,
+  confirmDialog,
   onSaved: () => settingsPanel.loadSettings(),
 });
 const usagePanel = installUsage({
