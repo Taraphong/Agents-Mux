@@ -99,7 +99,8 @@ def _safe_text(text: Any, secrets: list[str], limit: int) -> str:
 
 
 def _safe_error(exc: Exception, secrets: list[str]) -> str:
-    return _safe_text(f"{type(exc).__name__}: {exc}", secrets, MAX_ERROR_CHARS)
+    _ = exc
+    return _safe_text("An internal error occurred while running this case.", secrets, MAX_ERROR_CHARS)
 
 
 def _merge_usage(current: dict[str, int], extra: Any) -> dict[str, int]:
