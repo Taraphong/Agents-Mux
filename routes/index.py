@@ -86,6 +86,9 @@ from core.history import (
 )
 from core.http_cache import compress_response
 from core.log import APP_LOGS, APP_LOG_LOCK, last_seq, log_event
+from core.mcp.config import masked_mcp_servers, normalize_mcp_servers
+from core.mcp.manager import mcp_manager
+from core.mcp.protocol import McpError
 from core.messages import normalize_language, request_language, status_message
 from core.model_cache import MODEL_LIST_ERROR_LOGGED, forget_model_names
 from core.prompts import build_system_prompt
@@ -262,6 +265,26 @@ def tools_get():
         for name in approval_required_tools(settings)
         if _tool_needs_approval(name, settings, command_mode)
     }
+    mcp_tool_rows: list[dict[str, Any]] = []
+    try:
+        for item in mcp_manager.tool_definitions(settings):
+            name = str(item.get("name") or "")
+            if name:
+                mcp_tool_rows.append(
+                    {
+                        "name": name,
+                        "mcp": True,
+                        "approval_required": _tool_needs_approval(
+                            name, settings, command_mode
+                        ),
+                    }
+                )
+    except Exception as exc:  # noqa: BLE001 - keep local tools listed
+        log_event(
+            "mcp.discovery_failed",
+            "Could not list MCP tools",
+            error=redact_secrets(str(exc))[:200],
+        )
     return jsonify(
         {
             "scope": "machine" if machine_access else str(PROJECT_ROOT),
@@ -308,6 +331,7 @@ def tools_get():
                     "alias_for": "run_command",
                     "approval_required": "run_command" in required,
                 },
+                *mcp_tool_rows,
             ],
         }
     )
@@ -323,9 +347,13 @@ def _tool_needs_approval(
     share this rule, so a request cannot pick the cheaper of two behaviours.
     """
     canonical_name = TOOL_ALIASES.get(name, name)
+    policies = settings.get("tool_approval_policies", {}) or {}
+    if canonical_name.startswith("mcp__"):
+        # External MCP tools ask for approval by default even in auto mode;
+        # only an explicit per-tool "never" policy lets one run without it.
+        return policies.get(canonical_name) != "never"
     if canonical_name not in approval_required_tools(settings):
         return False
-    policies = settings.get("tool_approval_policies", {}) or {}
     return command_mode == "manual" or policies.get(canonical_name) == "always"
 
 
@@ -345,17 +373,47 @@ def _gated_tool_call(
     )
 
 
+SENSITIVE_ARGUMENT_PARTS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "credential",
+)
+
+
+def _redacted_argument_value(
+    value: Any, secrets_found: list[str], key: str = ""
+) -> Any:
+    """Redact one nested tool argument value for the approval card."""
+    if isinstance(value, dict):
+        return {
+            str(name): _redacted_argument_value(item, secrets_found, str(name))
+            for name, item in list(value.items())[:100]
+        }
+    if isinstance(value, list):
+        return [_redacted_argument_value(item, secrets_found) for item in value[:100]]
+    if isinstance(value, str):
+        lowered = key.lower()
+        if any(part in lowered for part in SENSITIVE_ARGUMENT_PARTS):
+            return "••••••••"
+        redacted = redact_command_output(value, secrets_found)
+        if key == "command":
+            redacted = mask_url_credentials(redacted)
+        return redacted if len(redacted) <= 2000 else redacted[:2000] + "…"
+    return value
+
+
 def _redacted_arguments(arguments: Any, secrets_found: list[str]) -> dict[str, Any]:
-    """Copy tool arguments with the command masked, for display only."""
+    """Copy tool arguments with secrets masked, for display only."""
     if not isinstance(arguments, dict):
         return {}
-    display = dict(arguments)
-    command = display.get("command")
-    if isinstance(command, str) and command:
-        display["command"] = mask_url_credentials(
-            redact_command_output(command, secrets_found)
-        )
-    return display
+    display = _redacted_argument_value(arguments, secrets_found)
+    return display if isinstance(display, dict) else {}
 
 
 def _approval_response(
@@ -909,8 +967,10 @@ def settings_get():
             "discord_token",
             "custom_api_keys",
             "connectors",
+            "mcp_servers",
         }
     }
+    safe["mcp_servers"] = masked_mcp_servers(settings)
     # A Base URL can carry credentials (https://user:token@host/v1); the page
     # only needs the endpoint, so the userinfo stays on the server.
     safe["base_url"] = mask_url_credentials(safe.get("base_url"))
@@ -989,6 +1049,80 @@ def connector_delete(service_id: str):
             {"error": status_message(request_language(), "connector_not_found")}
         ), 404
     return jsonify({"ok": True})
+
+
+@index_bp.get("/api/mcp/status")
+def mcp_status_get():
+    """Report configured MCP servers and their cached tool lists, masked."""
+    return jsonify(mcp_manager.status(load_settings()))
+
+
+@index_bp.post("/api/mcp/<server_id>/test")
+def mcp_test_post(server_id: str):
+    """Handshake with one MCP server and list its tools without saving."""
+    limited = rate_limit_response("test")
+    if limited:
+        return limited
+    settings = load_settings()
+    servers = normalize_mcp_servers(settings.get("mcp_servers"))
+    if server_id not in servers:
+        return jsonify(
+            {"error": status_message(request_language(), "mcp_not_found")}
+        ), 404
+    try:
+        result = mcp_manager.test_server(server_id, settings)
+        return jsonify({"ok": True, "server": result})
+    except McpError as exc:
+        safe_detail = redact_secrets(exc.message)[:200]
+        log_event(
+            "mcp.test_failed",
+            "MCP server test failed",
+            server=server_id,
+            category=exc.category,
+            error=safe_detail,
+        )
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(
+                    request_language(), "mcp_test_failed", detail=safe_detail
+                ),
+            }
+        ), 502
+
+
+@index_bp.post("/api/mcp/<server_id>/refresh")
+def mcp_refresh_post(server_id: str):
+    """Drop the cached tool list of one MCP server and fetch it again."""
+    limited = rate_limit_response("tools")
+    if limited:
+        return limited
+    settings = load_settings()
+    servers = normalize_mcp_servers(settings.get("mcp_servers"))
+    if server_id not in servers:
+        return jsonify(
+            {"error": status_message(request_language(), "mcp_not_found")}
+        ), 404
+    try:
+        result = mcp_manager.refresh_server(server_id, settings)
+        return jsonify({"ok": True, "server": result})
+    except McpError as exc:
+        safe_detail = redact_secrets(exc.message)[:200]
+        log_event(
+            "mcp.refresh_failed",
+            "MCP tool refresh failed",
+            server=server_id,
+            category=exc.category,
+            error=safe_detail,
+        )
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(
+                    request_language(), "mcp_refresh_failed", detail=safe_detail
+                ),
+            }
+        ), 502
 
 
 def summarize_tool_activity(days: Any) -> list[dict[str, Any]]:
@@ -2451,6 +2585,7 @@ def settings_reset():
     """Delete the persisted settings file and clear the status cache."""
     if SETTINGS_FILE.exists():
         SETTINGS_FILE.unlink()
+    mcp_manager.settings_changed({})
     STATUS_CACHE.clear()
     forget_model_names()
     MODEL_LIST_ERROR_LOGGED.clear()
@@ -3236,6 +3371,14 @@ def _tool_call_detail(tool_request: dict[str, Any], secrets_found: list[str]) ->
     """
     arguments = tool_request.get("arguments")
     if not isinstance(arguments, dict):
+        return ""
+    if str(tool_request.get("name") or "").startswith("mcp__"):
+        try:
+            joined = json.dumps(arguments, ensure_ascii=False)
+        except (TypeError, ValueError):
+            joined = ""
+        if joined:
+            return redact_command_output(joined, secrets_found)[:200]
         return ""
     detail = ""
     for key in ("command", "path", "name"):

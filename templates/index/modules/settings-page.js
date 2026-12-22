@@ -11,6 +11,7 @@ export function installSettings(dependencies) {
     confirmDialog,
     authPanel,
     memoryPanel,
+    mcpPanel,
     geminiLive,
     updatePanel,
     context,
@@ -814,6 +815,7 @@ async function loadSettings() {
   $("ask_clarifying_questions").checked = s.ask_clarifying_questions !== false;
   $("agents_md_enabled").checked = s.agents_md_enabled !== false;
   void loadAgentsMd();
+  if (mcpPanel) void mcpPanel.load(s.mcp_servers || {});
   if ($("agent_tool_timeout"))
     $("agent_tool_timeout").value = s.agent_tool_timeout ?? 120;
   // The rows come from the registry-backed endpoint, so a newly registered tool

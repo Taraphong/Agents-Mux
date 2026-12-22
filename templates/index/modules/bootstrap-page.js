@@ -23,6 +23,7 @@ import { createState } from "./state.js?v=1";
 import { installMemory } from "./memory.js?v=1";
 import { installUsage } from "./usage.js?v=1";
 import { installConnectors } from "./connectors.js?v=1";
+import { installMcpServers } from "./mcp-servers.js?v=1";
 import { installAuth } from "./auth.js?v=1";
 import { installServer } from "./server.js?v=1";
 import { installUpdate } from "./update.js?v=1";
@@ -675,6 +676,12 @@ $("memory_provider").addEventListener("change", (event) => {
 });
 const authPanel = installAuth({ $, t, showNotice });
 const connectorsPanel = installConnectors({ $, t, showNotice, activeView });
+const mcpPanel = installMcpServers({
+  $,
+  t,
+  showNotice,
+  onSaved: () => settingsPanel.loadSettings(),
+});
 const usagePanel = installUsage({
   $,
   t,
@@ -782,6 +789,7 @@ const settingsPanel = installSettings({
   confirmDialog,
   authPanel,
   memoryPanel,
+  mcpPanel,
   geminiLive,
   updatePanel,
   context,

@@ -24,6 +24,7 @@ from core.config import (
     SETTINGS_FILE,
     SETTINGS_KEY_FILE,
 )
+from core.mcp.config import normalize_mcp_servers
 from core.model_cache import forget_model_names
 from core.provider_catalog import PROVIDERS
 
@@ -90,6 +91,9 @@ DEFAULT_SETTINGS = {
     # "always" requires user approval even in auto mode; "never" skips approval
     # even in manual mode; "default" (or missing) follows command_mode.
     "tool_approval_policies": {},
+    # External MCP servers: id -> validated server configuration. Secrets in
+    # env/headers are encrypted on disk and masked in API responses.
+    "mcp_servers": {},
 }
 # The provider ids, labels, endpoints and environment variables live in
 # core/provider_catalog.py; this module only needs the id list to normalize and
@@ -184,6 +188,19 @@ def _decrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> bool
                 plain, encrypted = _decrypt_secret(item.get("token"), fernet)
                 item["token"] = plain
                 changed = changed or encrypted
+    mcp_servers = settings.get("mcp_servers")
+    if isinstance(mcp_servers, dict):
+        for item in mcp_servers.values():
+            if not isinstance(item, dict):
+                continue
+            for field in ("env", "headers"):
+                mapping = item.get(field)
+                if not isinstance(mapping, dict):
+                    continue
+                for name, value in list(mapping.items()):
+                    plain, encrypted = _decrypt_secret(value, fernet)
+                    mapping[name] = plain
+                    changed = changed or encrypted
     return changed
 
 
@@ -215,6 +232,17 @@ def _encrypt_persisted_secrets(settings: dict[str, Any], fernet: Fernet) -> None
         for item in connectors.values():
             if isinstance(item, dict) and "token" in item:
                 item["token"] = encrypt(item.get("token"))
+    mcp_servers = settings.get("mcp_servers")
+    if isinstance(mcp_servers, dict):
+        for item in mcp_servers.values():
+            if not isinstance(item, dict):
+                continue
+            for field in ("env", "headers"):
+                mapping = item.get(field)
+                if isinstance(mapping, dict):
+                    item[field] = {
+                        name: encrypt(value) for name, value in mapping.items()
+                    }
 
 
 def normalize_update_settings(value: Any) -> dict[str, Any]:
@@ -499,6 +527,7 @@ def load_settings() -> dict[str, Any]:
             settings.get("visible_providers")
         )
         settings["update"] = normalize_update_settings(settings.get("update"))
+        settings["mcp_servers"] = normalize_mcp_servers(settings.get("mcp_servers"))
         # Validate tool_approval_policies on load: must be a mapping of tool name -> policy.
         raw_policies = settings.get("tool_approval_policies")
         if not isinstance(raw_policies, dict):
@@ -564,6 +593,14 @@ def secret_values(extra: list[str] | None = None) -> list[str]:
         item["token"]
         for item in normalize_connectors(settings.get("connectors")).values()
     )
+    for item in normalize_mcp_servers(settings.get("mcp_servers")).values():
+        for mapping in (item.get("env"), item.get("headers")):
+            if isinstance(mapping, dict):
+                values.update(
+                    value
+                    for value in mapping.values()
+                    if isinstance(value, str) and value
+                )
     if extra:
         values.update(value for value in extra if value)
     discord_token = get_discord_token(settings)

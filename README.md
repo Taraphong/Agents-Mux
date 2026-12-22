@@ -16,6 +16,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 - **Pairing**: the page is protected by single-use Pairing Keys and revocable device sessions.
 - **Conversation history** organized by date, with rename, pin, lock/unlock, and delete.
 - **Local tools**: the model can list, read, and write files and run shell commands on the server, with one approval per call.
+- **MCP servers**: connect external Model Context Protocol servers over stdio or Streamable HTTP from Settings; their tools appear as `mcp__<server>__<tool>` and need approval on every call by default.
 - **Cron-style scheduler**, **system/agent log viewer**, **in-page updater**, and **server start/stop/restart**.
 - **Memory consolidation**: nightly Light/REM/Deep phases turn chat history into `MEMORY.md` (and a readable `DREAMS.md`) while the machine is idle, with local scoring and optional model summaries.
 - **Gemini extras**: capability report, Decisions API, managed agents, and short-lived Live API tokens.
@@ -148,7 +149,7 @@ The Settings view is grouped into cards:
 - **Gemini** — capability report for the stored key (multimodal, Live, Decisions, agents), Decisions runner, managed-agent runner, and a Live API start button that mints a short-lived token in the browser.
 - **Agent** — agent name, role, system prompt, host `workspace/AGENTS.md` instructions with an on/off toggle and editor, the skills selected for every conversation, the command deadline, and the per-tool approval policy. Work mode is picked with the switch on a fresh conversation and keeps its own conversation list, separate from chat mode.
 - **Response** — response language (`auto`, Thai, English), response style, markdown, clarifying questions, temperature, top-p, max tokens, streaming, thinking level, and the fallback model.
-- **Integrations** — machine access and the Discord bot (token, prefix, allowlists).
+- **Integrations** — MCP servers (stdio or Streamable HTTP, env/header secrets, tool allowlist, test and refresh), machine access, and the Discord bot (token, prefix, allowlists).
 - **Security** — Pairing Keys and connected devices, with per-device revoke and sign-out.
 - **Update** — installed build, the release or branch to install (branch `main` by default, a specific release, or the latest release), a dry-run check, a real update, and the update log.
 - **Server** — start, stop, and restart through `start_web.sh`, plus PID and uptime.
@@ -177,6 +178,19 @@ In Manual mode every call that is not policy-`never` — reads included — need
 Turn **Settings → Machine access** off to restrict tools to the project folder and to the `pwd` / `ls` / `git status|diff|log` allowlist (no shell).
 
 > ⚠️ An approved command runs with the privileges of the user running the app — including `sudo` when that user may use it without a password. Read each command before approving it.
+
+## MCP servers
+
+Settings → Integrations → **MCP servers** connects external [Model Context Protocol](https://modelcontextprotocol.io) servers. Each server has an id (`[a-z0-9_-]`), a label, a transport (`stdio` or Streamable HTTP), an optional tool allowlist and a timeout (5–600 seconds).
+
+- **stdio** runs the configured command and arguments directly (no shell) with a minimal environment plus the server's own `env` map.
+- **Streamable HTTP** accepts HTTPS endpoints, or plain HTTP only on loopback, refuses redirects and keeps the `Mcp-Session-Id` header between requests.
+- `env` and `headers` values are encrypted in `.app-settings.json` (when a settings encryption key is in use) and are never returned by the API — only a `••••••••` mask; saving the mask keeps the stored value.
+- Discovered tools are exposed as `mcp__<server>__<tool>`, results are capped and redacted, and results are treated as untrusted external data.
+- MCP tools need approval on every call by default, even in Auto mode; set a per-tool policy to `never` only if you want to skip approval.
+- Scheduled jobs and the Discord bot never list or call MCP tools.
+- `GET /api/mcp/status`, `POST /api/mcp/<id>/test` and `POST /api/mcp/<id>/refresh` report and test servers without returning secrets.
+- The AI cannot change `mcp_servers` through `update_settings`; only the Settings page can.
 
 ## Scheduler
 

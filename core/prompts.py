@@ -12,9 +12,11 @@ from core.agents_md import agents_md_prompt
 from core.config import (
     CHAT_MODE_INSTRUCTIONS,
     CHAT_MODE_TEMPORARY_INSTRUCTIONS,
+    MCP_TOOL_INSTRUCTIONS,
     SCHEDULE_TOOL_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
 )
+from core.mcp.config import enabled_mcp_servers
 from core.settings import normalize_custom_key_name, stored_custom_api_keys
 from core.skills import skills_prompt
 
@@ -160,6 +162,9 @@ def build_system_prompt(
         memory_context_block(messages, settings),
         skills_prompt(settings),
         service_keys_prompt(settings) if tools_enabled and commands_enabled else "",
+        MCP_TOOL_INSTRUCTIONS
+        if tools_enabled and commands_enabled and enabled_mcp_servers(settings)
+        else "",
         mode_rules,
     )
     return "\n\n".join(part for part in parts if part)
