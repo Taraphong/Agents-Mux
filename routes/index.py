@@ -58,6 +58,10 @@ from core.config import (
     TOOL_MAX_WRITE_BYTES,
 )
 from core.env import env_int
+from core.eval import runner as eval_runner
+from core.eval import schema as eval_schema
+from core.eval import store as eval_store
+from core.eval.schema import EvalValidationError
 from core.connectors import (
     connector_payload,
     remove_connector,
@@ -86,6 +90,9 @@ from core.history import (
 )
 from core.http_cache import compress_response
 from core.log import APP_LOGS, APP_LOG_LOCK, last_seq, log_event
+from core.mcp.config import masked_mcp_servers, normalize_mcp_servers
+from core.mcp.manager import mcp_manager
+from core.mcp.protocol import McpError
 from core.messages import normalize_language, request_language, status_message
 from core.model_cache import MODEL_LIST_ERROR_LOGGED, forget_model_names
 from core.prompts import build_system_prompt
@@ -239,6 +246,149 @@ def normalize_command_mode(value: Any) -> str:
     return COMMAND_MODE_ALIASES.get(str(value or "").strip().lower(), "manual")
 
 
+@index_bp.get("/api/evals/suites")
+def evals_suites_get():
+    """List the local evaluation suites and their case counts."""
+    limited = rate_limit_response("eval")
+    if limited:
+        return limited
+    language = request_language()
+    try:
+        return jsonify({"items": eval_schema.list_suites()})
+    except OSError as exc:
+        log_event(
+            "eval.suites_failed",
+            "Could not list evaluation suites",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify({"error": status_message(language, "eval_run_failed")}), 500
+
+
+@index_bp.get("/api/evals/runs")
+def evals_runs_get():
+    """List saved evaluation run summaries, newest first."""
+    limited = rate_limit_response("eval")
+    if limited:
+        return limited
+    language = request_language()
+    try:
+        return jsonify({"items": eval_store.list_runs()})
+    except OSError as exc:
+        log_event(
+            "eval.runs_failed",
+            "Could not list evaluation runs",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify({"error": status_message(language, "eval_run_failed")}), 500
+
+
+@index_bp.get("/api/evals/runs/<run_id>")
+def evals_run_get(run_id):
+    """Return one saved evaluation run."""
+    limited = rate_limit_response("eval")
+    if limited:
+        return limited
+    try:
+        return jsonify(eval_store.load_run(run_id))
+    except (FileNotFoundError, ValueError):
+        return jsonify(
+            {"error": status_message(request_language(), "eval_run_not_found")}
+        ), 404
+    except OSError as exc:
+        log_event(
+            "eval.load_failed",
+            "Could not load an evaluation run",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify(
+            {"error": status_message(request_language(), "eval_run_failed")}
+        ), 500
+
+
+@index_bp.post("/api/evals/run")
+def evals_run_post():
+    """Run one evaluation suite with a bounded number of cases."""
+    # A run calls a provider and can cost money, so it uses the stricter
+    # provider-test budget instead of the read-only eval budget.
+    limited = rate_limit_response("test")
+    if limited:
+        return limited
+    language = request_language()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(
+            {
+                "error": status_message(
+                    language, "eval_invalid", detail="JSON object required"
+                )
+            }
+        ), 400
+    suite_ref = body.get("suite")
+    if not isinstance(suite_ref, str) or not suite_ref.strip():
+        return jsonify({"error": status_message(language, "eval_suite_required")}), 400
+    provider = body.get("provider")
+    if provider is not None:
+        if not isinstance(provider, str) or provider.strip() not in PROVIDERS:
+            return jsonify(
+                {"error": status_message(language, "eval_invalid", detail="provider")}
+            ), 400
+        provider = provider.strip() or None
+    model = body.get("model")
+    if model is not None:
+        if not isinstance(model, str) or len(model.strip()) > 200:
+            return jsonify(
+                {"error": status_message(language, "eval_invalid", detail="model")}
+            ), 400
+        model = model.strip() or None
+    try:
+        suite = eval_schema.load_suite(suite_ref)
+        result = eval_runner.run_suite(
+            suite,
+            provider=provider,
+            model=model,
+            max_cases=eval_schema.MAX_CASES_API,
+        )
+        result = eval_store.save_run(result)
+    except FileNotFoundError:
+        return jsonify({"error": status_message(language, "eval_suite_not_found")}), 404
+    except EvalValidationError as exc:
+        detail = redact_secrets(str(exc))[:200]
+        log_event(
+            "eval.invalid",
+            "Rejected an invalid evaluation request",
+            error=detail,
+        )
+        return jsonify(
+            {"error": status_message(language, "eval_invalid", detail=detail)}
+        ), 400
+    except Exception as exc:
+        log_event(
+            "eval.failed",
+            "Could not run the evaluation suite",
+            error=redact_secrets(str(exc))[:300],
+        )
+        return jsonify({"error": status_message(language, "eval_run_failed")}), 500
+    log_event(
+        "eval.run",
+        "Ran an evaluation suite",
+        suite=result.get("suite_id"),
+        run_id=result.get("run_id"),
+        status=result.get("status"),
+    )
+    response_result = dict(result)
+    generic_case_error = status_message(language, "eval_run_failed")
+    response_result["results"] = [
+        {
+            **item,
+            "error": (generic_case_error if item.get("error") else ""),
+        }
+        if isinstance(item, dict)
+        else item
+        for item in (result.get("results") or [])
+    ]
+    return jsonify(response_result)
+
+
 @index_bp.get("/api/tools")
 def tools_get():
     """List the local tools, their scope, and the approval policy of a mode.
@@ -262,6 +412,26 @@ def tools_get():
         for name in approval_required_tools(settings)
         if _tool_needs_approval(name, settings, command_mode)
     }
+    mcp_tool_rows: list[dict[str, Any]] = []
+    try:
+        for item in mcp_manager.tool_definitions(settings):
+            name = str(item.get("name") or "")
+            if name:
+                mcp_tool_rows.append(
+                    {
+                        "name": name,
+                        "mcp": True,
+                        "approval_required": _tool_needs_approval(
+                            name, settings, command_mode
+                        ),
+                    }
+                )
+    except Exception as exc:  # noqa: BLE001 - keep local tools listed
+        log_event(
+            "mcp.discovery_failed",
+            "Could not list MCP tools",
+            error=redact_secrets(str(exc))[:200],
+        )
     return jsonify(
         {
             "scope": "machine" if machine_access else str(PROJECT_ROOT),
@@ -308,6 +478,7 @@ def tools_get():
                     "alias_for": "run_command",
                     "approval_required": "run_command" in required,
                 },
+                *mcp_tool_rows,
             ],
         }
     )
@@ -323,9 +494,13 @@ def _tool_needs_approval(
     share this rule, so a request cannot pick the cheaper of two behaviours.
     """
     canonical_name = TOOL_ALIASES.get(name, name)
+    policies = settings.get("tool_approval_policies", {}) or {}
+    if canonical_name.startswith("mcp__"):
+        # External MCP tools ask for approval by default even in auto mode;
+        # only an explicit per-tool "never" policy lets one run without it.
+        return policies.get(canonical_name) != "never"
     if canonical_name not in approval_required_tools(settings):
         return False
-    policies = settings.get("tool_approval_policies", {}) or {}
     return command_mode == "manual" or policies.get(canonical_name) == "always"
 
 
@@ -345,17 +520,47 @@ def _gated_tool_call(
     )
 
 
+SENSITIVE_ARGUMENT_PARTS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "credential",
+)
+
+
+def _redacted_argument_value(
+    value: Any, secrets_found: list[str], key: str = ""
+) -> Any:
+    """Redact one nested tool argument value for the approval card."""
+    if isinstance(value, dict):
+        return {
+            str(name): _redacted_argument_value(item, secrets_found, str(name))
+            for name, item in list(value.items())[:100]
+        }
+    if isinstance(value, list):
+        return [_redacted_argument_value(item, secrets_found) for item in value[:100]]
+    if isinstance(value, str):
+        lowered = key.lower()
+        if any(part in lowered for part in SENSITIVE_ARGUMENT_PARTS):
+            return "••••••••"
+        redacted = redact_command_output(value, secrets_found)
+        if key == "command":
+            redacted = mask_url_credentials(redacted)
+        return redacted if len(redacted) <= 2000 else redacted[:2000] + "…"
+    return value
+
+
 def _redacted_arguments(arguments: Any, secrets_found: list[str]) -> dict[str, Any]:
-    """Copy tool arguments with the command masked, for display only."""
+    """Copy tool arguments with secrets masked, for display only."""
     if not isinstance(arguments, dict):
         return {}
-    display = dict(arguments)
-    command = display.get("command")
-    if isinstance(command, str) and command:
-        display["command"] = mask_url_credentials(
-            redact_command_output(command, secrets_found)
-        )
-    return display
+    display = _redacted_argument_value(arguments, secrets_found)
+    return display if isinstance(display, dict) else {}
 
 
 def _approval_response(
@@ -909,8 +1114,10 @@ def settings_get():
             "discord_token",
             "custom_api_keys",
             "connectors",
+            "mcp_servers",
         }
     }
+    safe["mcp_servers"] = masked_mcp_servers(settings)
     # A Base URL can carry credentials (https://user:token@host/v1); the page
     # only needs the endpoint, so the userinfo stays on the server.
     safe["base_url"] = mask_url_credentials(safe.get("base_url"))
@@ -989,6 +1196,80 @@ def connector_delete(service_id: str):
             {"error": status_message(request_language(), "connector_not_found")}
         ), 404
     return jsonify({"ok": True})
+
+
+@index_bp.get("/api/mcp/status")
+def mcp_status_get():
+    """Report configured MCP servers and their cached tool lists, masked."""
+    return jsonify(mcp_manager.status(load_settings()))
+
+
+@index_bp.post("/api/mcp/<server_id>/test")
+def mcp_test_post(server_id: str):
+    """Handshake with one MCP server and list its tools without saving."""
+    limited = rate_limit_response("test")
+    if limited:
+        return limited
+    settings = load_settings()
+    servers = normalize_mcp_servers(settings.get("mcp_servers"))
+    if server_id not in servers:
+        return jsonify(
+            {"error": status_message(request_language(), "mcp_not_found")}
+        ), 404
+    try:
+        result = mcp_manager.test_server(server_id, settings)
+        return jsonify({"ok": True, "server": result})
+    except McpError as exc:
+        safe_detail = redact_secrets(exc.message)[:200]
+        log_event(
+            "mcp.test_failed",
+            "MCP server test failed",
+            server=server_id,
+            category=exc.category,
+            error=safe_detail,
+        )
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(
+                    request_language(), "mcp_test_failed", detail=safe_detail
+                ),
+            }
+        ), 502
+
+
+@index_bp.post("/api/mcp/<server_id>/refresh")
+def mcp_refresh_post(server_id: str):
+    """Drop the cached tool list of one MCP server and fetch it again."""
+    limited = rate_limit_response("tools")
+    if limited:
+        return limited
+    settings = load_settings()
+    servers = normalize_mcp_servers(settings.get("mcp_servers"))
+    if server_id not in servers:
+        return jsonify(
+            {"error": status_message(request_language(), "mcp_not_found")}
+        ), 404
+    try:
+        result = mcp_manager.refresh_server(server_id, settings)
+        return jsonify({"ok": True, "server": result})
+    except McpError as exc:
+        safe_detail = redact_secrets(exc.message)[:200]
+        log_event(
+            "mcp.refresh_failed",
+            "MCP tool refresh failed",
+            server=server_id,
+            category=exc.category,
+            error=safe_detail,
+        )
+        return jsonify(
+            {
+                "ok": False,
+                "error": status_message(
+                    request_language(), "mcp_refresh_failed", detail=safe_detail
+                ),
+            }
+        ), 502
 
 
 def summarize_tool_activity(days: Any) -> list[dict[str, Any]]:
@@ -2451,6 +2732,7 @@ def settings_reset():
     """Delete the persisted settings file and clear the status cache."""
     if SETTINGS_FILE.exists():
         SETTINGS_FILE.unlink()
+    mcp_manager.settings_changed({})
     STATUS_CACHE.clear()
     forget_model_names()
     MODEL_LIST_ERROR_LOGGED.clear()
@@ -3236,6 +3518,14 @@ def _tool_call_detail(tool_request: dict[str, Any], secrets_found: list[str]) ->
     """
     arguments = tool_request.get("arguments")
     if not isinstance(arguments, dict):
+        return ""
+    if str(tool_request.get("name") or "").startswith("mcp__"):
+        try:
+            joined = json.dumps(arguments, ensure_ascii=False)
+        except (TypeError, ValueError):
+            joined = ""
+        if joined:
+            return redact_command_output(joined, secrets_found)[:200]
         return ""
     detail = ""
     for key in ("command", "path", "name"):

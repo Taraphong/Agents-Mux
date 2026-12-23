@@ -34,6 +34,7 @@ from core.settings import load_settings, normalize_provider
 from core.skills import skills_prompt
 from core.tools import (
     COMMAND_KEY_ALLOWLIST,
+    MCP_TOOLS_ALLOWED,
     has_tool_marker,
     parse_tool_requests,
     run_local_tool,
@@ -188,7 +189,9 @@ def run_schedule_turn(
     is bounded so a bad job cannot call tools forever.
     """
     job_details = job_log_details(job)
-    tools = tool_definitions()
+    # Scheduled jobs never use MCP tools in v1: an unattended run must not spend
+    # external server credentials without a person present.
+    tools = tool_definitions(include_mcp=False)
     reply = call_provider_reply(messages, settings, tools=tools)
     answer = reply.text
     usage = reply.usage
@@ -233,9 +236,13 @@ def run_schedule_turn(
                 }
             else:
                 try:
-                    result = run_local_tool(
-                        name, tool_request["arguments"], approved=True
-                    )
+                    mcp_token = MCP_TOOLS_ALLOWED.set(False)
+                    try:
+                        result = run_local_tool(
+                            name, tool_request["arguments"], approved=True
+                        )
+                    finally:
+                        MCP_TOOLS_ALLOWED.reset(mcp_token)
                 except (
                     FileNotFoundError,
                     PermissionError,

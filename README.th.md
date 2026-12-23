@@ -15,7 +15,9 @@
 - **การจับคู่อุปกรณ์**: หน้าเว็บป้องกันด้วย Pairing Key ที่ใช้ได้ครั้งเดียว และ session ของอุปกรณ์ที่ยกเลิกได้
 - **ประวัติการสนทนา** แยกตามวัน/เวลา เปลี่ยนชื่อ ปักหมุด ล็อก/ปลดล็อก และลบได้
 - **เครื่องมือบนเครื่อง**: โมเดลสามารถ list/read/write ไฟล์ และรันคำสั่ง shell บนเซิร์ฟเวอร์ โดยต้องอนุมัติทุกครั้ง
+- **MCP servers**: เชื่อม Model Context Protocol server ภายนอกผ่าน stdio หรือ Streamable HTTP จาก Settings โดย tool ปรากฏเป็น `mcp__<server>__<tool>` และต้องอนุมัติทุกครั้งเป็นค่าเริ่มต้น
 - **Scheduler แบบ cron**, **หน้า Log ระบบ/Agent**, **อัปเดตจากหน้าเว็บ** และ **สั่ง start/stop/restart เซิร์ฟเวอร์**
+- **ระบบ evaluation ในเครื่อง**: suite แบบ JSON ใน `evals/suites/` พร้อม check แบบกำหนดผลได้ (contains, regex, JSON, ความยาว, latency, secret leak, no tool claim) และ LLM judge แบบ strict JSON ตามต้องการ ใช้ CLI `python3 -m core.eval` และ endpoint `/api/evals/*` โดยเก็บผลไว้ที่ `logs/evals/` ในเครื่อง
 - **ระบบคัดกรองความจำ**: ระยะ Light/REM/Deep ทำงานตอนเครื่องว่าง เพื่อย่อยประวัติแชทเป็น `MEMORY.md` (และ `DREAMS.md` ที่อ่านเล่นได้) โดยคำนวณคะแนนในเครื่อง และให้โมเดลช่วยสรุปความหมายได้ตามต้องการ
 - **ฟีเจอร์เสริมของ Gemini**: รายงาน capabilities, Decisions API, managed agents และ Live API token อายุสั้น
 - **Discord bot** พร้อม allowlist ของช่องและผู้ใช้
@@ -147,7 +149,7 @@ Skill ที่เรียกผ่านคำสั่ง `/` มีผลเ
 - **Gemini** — รายงาน capabilities ของ key ที่เก็บไว้ (multimodal, Live, Decisions, agents), ตัวรัน Decisions, ตัวรัน managed agent และปุ่มเริ่ม Live API ที่สร้าง token อายุสั้นให้เบราว์เซอร์
 - **Agent** — ชื่อและบทบาทของ agent, system prompt, คำสั่งประจำ host ใน `workspace/AGENTS.md` พร้อมตัวเปิด/ปิดและช่องแก้ไข, คำสั่งทบทวนความจำ, Skill ที่ใช้กับการสนทนาทุกครั้ง, เวลาจำกัดของคำสั่ง และนโยบายอนุมัติรายเครื่องมือ ส่วนโหมดงานเลือกได้จากตัวสลับตอนเปิดแชทใหม่ และมีรายการบทสนทนาของตัวเองแยกจากโหมดแชท
 - **การตอบ** — ภาษาคำตอบ (`auto`, ไทย, อังกฤษ), สไตล์คำตอบ, Markdown, คำถามเพื่อความชัดเจน, temperature, top-p, max tokens, streaming, ระดับการคิด และ fallback model
-- **การเชื่อมต่อภายนอก** — สิทธิ์เข้าถึงเครื่อง และ Discord bot (token, prefix, allowlist)
+- **การเชื่อมต่อภายนอก** — MCP servers (stdio หรือ Streamable HTTP, env/header แบบเข้ารหัส, tool allowlist, ทดสอบและดึง tools ใหม่), สิทธิ์เข้าถึงเครื่อง และ Discord bot (token, prefix, allowlist)
 - **ความปลอดภัย** — Pairing Key และอุปกรณ์ที่เชื่อมต่อ พร้อมยกเลิกทีละเครื่องหรือออกจากระบบทั้งหมด
 - **อัปเดต** — เวอร์ชันที่ติดตั้ง, เลือก Release หรือ Branch ที่จะติดตั้ง (ค่าเริ่มต้นคือ branch `main`, Release ที่ระบุ, หรือ Releases ล่าสุด), ตรวจสอบแบบ dry run, อัปเดตจริง และ log ของการอัปเดต
 - **เซิร์ฟเวอร์** — start, stop, restart ผ่าน `start_web.sh` พร้อม PID และเวลาทำงาน
@@ -176,6 +178,36 @@ path แบบ relative ที่ส่งให้ `list_files`, `read_file`, `
 ปิด **Settings → สิทธิ์เข้าถึงเครื่อง** เพื่อจำกัดเครื่องมือให้อยู่ในโฟลเดอร์โปรเจกต์ และใช้ allowlist `pwd` / `ls` / `git status|diff|log` (ไม่มี shell)
 
 > ⚠️ คำสั่งที่อนุมัติแล้วจะรันด้วยสิทธิ์ของผู้ใช้ที่รันแอป รวมถึง `sudo` เมื่อผู้ใช้นั้นใช้ได้โดยไม่ต้องรหัสผ่าน โปรดอ่านคำสั่งก่อนอนุมัติทุกครั้ง
+
+## MCP servers
+
+Settings → การเชื่อมต่อภายนอก → **MCP servers** ใช้เชื่อม [Model Context Protocol](https://modelcontextprotocol.io) server ภายนอก แต่ละ server มี id (`[a-z0-9_-]`), ชื่อที่แสดง, transport (`stdio` หรือ Streamable HTTP), tool allowlist (ไม่บังคับ) และ timeout (5–600 วินาที)
+
+- **stdio** รันคำสั่งและ argument ที่ตั้งไว้โดยตรง (ไม่ผ่าน shell) ด้วย environment ขั้นต่ำบวก `env` ของ server เอง
+- **Streamable HTTP** รับเฉพาะ HTTPS หรือ HTTP บน loopback เท่านั้น ปฏิเสธ redirect และเก็บ header `Mcp-Session-Id` ระหว่างคำขอ
+- ค่า `command`/`args` ของ stdio ที่ดูเป็นข้อมูลลับ และค่า `env`/`headers` ทั้งหมด ถูกเข้ารหัสใน `.app-settings.json` (เมื่อเปิดใช้คีย์เข้ารหัสการตั้งค่า) และ API ไม่คืนค่าจริง — คืนเพียง `••••••••` และการบันทึกค่า mask กลับจะเก็บค่าเดิมไว้
+- tool ที่ค้นพบถูกเปิดเป็น `mcp__<server>__<tool>` ผลลัพธ์ถูกจำกัดขนาดและปิดบังข้อมูลลับ และถือเป็นข้อมูลภายนอกที่ไม่น่าเชื่อถือ
+- tool ของ MCP ต้องอนุมัติทุกครั้งเป็นค่าเริ่มต้น แม้อยู่ในโหมดอัตโนมัติ ตั้งนโยบายรายเครื่องมือเป็น `never` หากต้องการข้าม
+- งานตามเวลาและ Discord bot จะไม่แสดงหรือเรียก tool ของ MCP
+- `GET /api/mcp/status`, `POST /api/mcp/<id>/test` และ `POST /api/mcp/<id>/refresh` รายงานและทดสอบ server โดยไม่คืนข้อมูลลับ
+- AI แก้ `mcp_servers` ผ่าน `update_settings` ไม่ได้ ต้องแก้ในหน้า Settings เท่านั้น
+
+## ระบบ Evaluation
+
+รันชุดตรวจสอบ prompt และโมเดลซ้ำได้จาก terminal หรือ API ในเครื่อง:
+
+```bash
+python3 -m core.eval list
+python3 -m core.eval run evals/suites/guardrails.json --provider openai --model gpt-4.1-mini --json
+python3 -m core.eval show <run_id>
+```
+
+- suite คือไฟล์ JSON ใน `evals/suites/` (ไฟล์ตั้งต้น: `basic.json`, `guardrails.json`, `json-output.json`) แต่ละ suite มี `name`, `system_prompt` (ไม่บังคับ), `settings_overrides`, `judge` (ไม่บังคับ) และ `cases` สูงสุด 50 รายการ แต่ละ case มี `id` ไม่ซ้ำ, `messages` ของ user/assistant และ `checks` แบบกำหนดผลได้: `contains`, `not_contains`, `equals`, `regex`, `json_valid`, `json_path_equals`, `min_chars`, `max_chars`, `latency_ms_max`, `does_not_leak_secret`, `no_tool_claim`
+- การรันใช้สำเนาการตั้งค่าผู้ให้บริการแยกต่างหาก พร้อม `system_prompt` และ override ของ suite โดยปิด memory retrieval, `AGENTS.md`, ประวัติแชต และ fallback model คำตอบและข้อผิดพลาดถูกปิดบังข้อมูลลับและจำกัดขนาดก่อนบันทึก
+- judge (ถ้าเปิด) ถามโมเดลที่ temperature 0 ให้ตอบ JSON `{score, passed, reason}` แบบ strict ลองใหม่แบบจำกัดครั้งเมื่อรูปแบบผิด และถ้ายังผิดจะ mark case เป็น error (ไม่ถือว่าผ่าน)
+- ผลถูกเขียนแบบ atomic ลง `logs/evals/` ในเครื่อง (ถูก gitignore) เก็บ 50 run ล่าสุด พร้อม usage, latency และการเทียบกับ run ก่อนหน้าของ suite เดียวกัน (regression/improvement ต่อ case)
+- API: `GET /api/evals/suites`, `POST /api/evals/run` (`{"suite": "guardrails"}`, สูงสุด 10 case ต่อครั้ง), `GET /api/evals/runs` และ `GET /api/evals/runs/<run_id>` ใช้ auth ของอุปกรณ์ที่จับคู่และ CSRF ตามปกติ มี rate limit และรับเฉพาะไฟล์ suite ใต้ `evals/suites/` (ปฏิเสธ path traversal) และหน้า **Eval** ในแถบด้านข้างแสดง suites, รัน suite กับโมเดลที่ตั้งไว้ และดูผล run ล่าสุดกับผลของแต่ละ case ผ่าน endpoint เหล่านี้
+- ข้อจำกัดที่ทราบ: Python หยุด thread ที่กำลังรันอยู่ไม่ได้ หาก provider call หมดเวลาจะยังใช้ worker ของ shared pool ต่อจนกว่าจะคืนค่า shared daemon pool จำกัด worker ไว้ไม่เกิน 8 ต่อ process ไม่บล็อกการปิด process และ case ที่หมดเวลายังถูกบันทึกเป็น error พร้อม latency จริงที่รอ
 
 ## Scheduler
 

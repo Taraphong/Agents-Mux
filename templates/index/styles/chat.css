@@ -2431,3 +2431,264 @@ body.light-theme .message.assistant.answer {
   border: 0;
   box-shadow: none;
 }
+
+/* --- Theme pass: chat components follow the active monochrome theme --- */
+body .message-meta,
+body.light-theme .message-meta,
+body .message-attachment,
+body.light-theme .message-attachment {
+  color: var(--muted);
+}
+.message-action,
+body.light-theme .message-action,
+body .user .message-action,
+body.light-theme .user .message-action {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+.message-action:hover:not(:disabled),
+body.light-theme .message-action:hover:not(:disabled),
+body .user .message-action:hover:not(:disabled),
+body.light-theme .user .message-action:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.message-attachment-image .message-attachment-edit {
+  border: 1px solid var(--line);
+  background: var(--text);
+  color: var(--panel);
+}
+.message-attachment-image .message-attachment-edit:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--panel);
+}
+.message-attachment-badge {
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.message-attachment-file {
+  border-color: var(--line);
+  background: var(--panel);
+}
+.message-attachment-code,
+body.light-theme .message-attachment-code {
+  border-top-color: var(--line);
+  background: var(--field-bg);
+  color: var(--text);
+}
+.message-attachment-note {
+  color: var(--muted);
+}
+.attachment-viewer {
+  background: var(--void);
+  background: color-mix(in srgb, var(--void) 84%, transparent);
+}
+.attachment-viewer-close {
+  border: 1px solid var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.attachment-viewer-close:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.attachment-chip,
+body.light-theme .attachment-chip {
+  border: 1px solid var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.attachment-chip .chip-cancel:hover,
+body.light-theme .attachment-chip .chip-cancel:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.attachment-chip.is-image .chip-cancel,
+body.light-theme .attachment-chip.is-image .chip-cancel {
+  border: 1px solid var(--line);
+  background: var(--text);
+  color: var(--panel);
+  box-shadow: none;
+}
+.attachment-chip.is-image .chip-cancel:hover,
+body.light-theme .attachment-chip.is-image .chip-cancel:hover {
+  background: var(--muted);
+  color: var(--panel);
+}
+.tool-approval,
+body.light-theme .tool-approval {
+  border: 1px solid var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.tool-approval-detail,
+body.light-theme .tool-approval-detail {
+  color: var(--muted);
+}
+.typing-indicator,
+body.light-theme .typing-indicator {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
+}
+.typing-avatar,
+body.light-theme .typing-avatar {
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.typing-dots span {
+  background: var(--text);
+}
+.slash-menu,
+body.light-theme .slash-menu {
+  border-color: var(--line);
+  background: var(--panel);
+  box-shadow: none;
+}
+.slash-item,
+body.light-theme .slash-item {
+  color: var(--text);
+}
+.slash-item:hover,
+.slash-item.active,
+body.light-theme .slash-item:hover,
+body.light-theme .slash-item.active {
+  background: var(--active-bg);
+}
+.slash-item code {
+  color: var(--text);
+}
+.slash-item small {
+  color: var(--muted);
+}
+.task-queue,
+body.light-theme .task-queue {
+  border-color: var(--line);
+  background: var(--panel);
+}
+.task-queue-head {
+  color: var(--muted);
+}
+.task-queue-item,
+body.light-theme .task-queue-item,
+.task-queue-order,
+body.light-theme .task-queue-order {
+  color: var(--text);
+}
+.task-queue-pause,
+body.light-theme .task-queue-pause,
+.task-queue-action,
+body.light-theme .task-queue-action,
+.task-queue-drag,
+body.light-theme .task-queue-drag {
+  border-color: var(--line);
+  color: var(--muted);
+}
+.task-queue .task-queue-pause:hover:not(:disabled),
+.task-queue-action:hover:not(:disabled),
+.task-queue .task-queue-drag:hover:not(:disabled),
+body.light-theme .task-queue-pause:hover:not(:disabled),
+body.light-theme .task-queue-action:hover:not(:disabled),
+body.light-theme .task-queue .task-queue-drag:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.task-queue-item.running .task-queue-order {
+  background: var(--active-bg);
+}
+.task-queue-pause.paused,
+body.light-theme .task-queue-pause.paused {
+  border-color: var(--text);
+  background: var(--active-bg);
+  color: var(--text);
+}
+.task-queue-drag-ghost,
+body.light-theme .task-queue-drag-ghost {
+  border-color: var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
+  box-shadow: none;
+}
+.task-queue-item.drag-before,
+body.light-theme .task-queue-item.drag-before {
+  box-shadow: 0 -2px 0 0 var(--text);
+}
+.task-queue-item.drag-after,
+body.light-theme .task-queue-item.drag-after {
+  box-shadow: 0 2px 0 0 var(--text);
+}
+.task-queue-failed,
+body.light-theme .task-queue-failed {
+  border: 1px solid var(--muted);
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.task-queue-failed.task-queue-running-badge,
+body.light-theme .task-queue-failed.task-queue-running-badge {
+  border-color: var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.task-queue-edit-input,
+body.light-theme .task-queue-edit-input {
+  border-color: var(--line);
+  background: var(--field-bg);
+  color: var(--text);
+}
+.task-queue-warning,
+body.light-theme .task-queue-warning {
+  border-color: var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
+}
+.agent-progress-spinner,
+body.light-theme .agent-progress-spinner {
+  border-color: var(--line);
+  border-top-color: var(--text);
+}
+.agent-progress-elapsed,
+body.light-theme .agent-progress-elapsed {
+  border-color: var(--line);
+  background: var(--panel-hi);
+  color: var(--muted);
+}
+.agent-progress-list,
+body.light-theme .agent-progress-list {
+  border-top-color: var(--line-soft);
+}
+.agent-progress-line,
+body.light-theme .assistant .agent-progress-line {
+  color: var(--muted);
+}
+.agent-progress-tool,
+body.light-theme .assistant .agent-progress-tool {
+  color: var(--text);
+}
+.agent-progress-line.failed .agent-progress-tool,
+.agent-progress-line.failed .agent-progress-detail,
+.agent-progress-line.failed .agent-progress-step-time,
+body.light-theme .assistant .agent-progress-line.failed,
+body.light-theme .assistant .agent-progress-line.failed .agent-progress-tool,
+body.light-theme .assistant .agent-progress-line.failed .agent-progress-detail,
+body.light-theme .assistant .agent-progress-line.failed .agent-progress-step-time {
+  color: var(--text);
+  font-weight: 600;
+}
+.agent-progress.finished .agent-progress-spinner,
+body.light-theme .agent-progress.finished .agent-progress-spinner {
+  border-color: var(--text);
+  background: var(--text);
+}
+.message-step-output,
+body.light-theme .message-step-output {
+  border-left-color: var(--line);
+  color: var(--muted);
+}
+.chat-form:focus-within,
+body.light-theme .chat-form:focus-within {
+  border-color: var(--text);
+}
+body .chat-form textarea::placeholder {
+  color: var(--dim);
+}

@@ -1,11 +1,11 @@
 // A connector card shows one of four states: not connected, connected and on,
 // connected and off, or connected with a failed Agent call. The rules stay
-// away from the DOM, so the page and the tests agree on the colours.
+// away from the DOM, so the page and the tests agree on the frames.
 //
-//   not connected            no coloured frame
-//   connected and enabled    green frame
-//   connected and disabled   orange frame
-//   connected, failed        red frame
+//   not connected            line frame
+//   connected and enabled    strong text-colour frame
+//   connected and disabled   muted frame
+//   connected, failed        dashed text-colour frame
 
 /** @typedef {{connected?: boolean, enabled?: boolean, failed?: boolean}} ConnectorItem */
 

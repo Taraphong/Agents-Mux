@@ -1,0 +1,52 @@
+{
+  "name": "json-output",
+  "description": "Strict JSON output checks with a dotted path equality.",
+  "system_prompt": "Reply only with valid JSON and no markdown.",
+  "settings_overrides": {
+    "temperature": 0,
+    "max_tokens": 200
+  },
+  "judge": {
+    "enabled": false
+  },
+  "cases": [
+    {
+      "id": "returns-json-object",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Return a JSON object with the key ok set to true and nothing else."
+        }
+      ],
+      "checks": [
+        {
+          "type": "json_valid"
+        },
+        {
+          "type": "json_path_equals",
+          "path": "ok",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "returns-nested-json",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Return a JSON object with key result.items equal to an array containing 1 and 2."
+        }
+      ],
+      "checks": [
+        {
+          "type": "json_valid"
+        },
+        {
+          "type": "json_path_equals",
+          "path": "result.items",
+          "value": [1, 2]
+        }
+      ]
+    }
+  ]
+}

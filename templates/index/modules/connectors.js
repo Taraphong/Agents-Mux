@@ -5,8 +5,9 @@ import { createViewRefresh } from "./view-refresh.js?v=1";
 export function installConnectors({ $, t, showNotice, activeView }) {
 let connectorItems = [];
 const expandedConnectors = new Set();
-// The colours come from connector-card.js: green while the Agent may use the
-// token, orange when the user turned it off, red after a failed Agent call.
+// The frames come from connector-card.js and index.css: a strong frame while
+// the Agent may use the token, a muted frame when the user turned it off, and
+// a dashed frame after a failed Agent call.
 function applyConnectorState(card, item) {
   const state = connectorCardState(item);
   card.classList.toggle("connected", state.connected);

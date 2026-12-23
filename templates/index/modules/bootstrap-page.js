@@ -17,12 +17,14 @@ import { formatAgentStepSeconds, toolLabel } from "./agent-steps.js?v=1";
 import { installAttachmentHandlers } from "./attachments.js?v=2";
 import { installLogs } from "./logs.js?v=2";
 import { installSchedules } from "./schedules-page.js?v=1";
+import { installEval } from "./eval-page.js?v=1";
 import { $, escapeHtml } from "./dom.js?v=1";
 import { createTheme } from "./theme.js?v=1";
 import { createState } from "./state.js?v=1";
 import { installMemory } from "./memory.js?v=1";
 import { installUsage } from "./usage.js?v=1";
 import { installConnectors } from "./connectors.js?v=1";
+import { installMcpServers } from "./mcp-servers.js?v=1";
 import { installAuth } from "./auth.js?v=1";
 import { installServer } from "./server.js?v=1";
 import { installUpdate } from "./update.js?v=1";
@@ -360,6 +362,7 @@ const navigationPanel = installNavigation({
     schedules.start();
   },
   stopScheduleView: () => schedules.stop(),
+  loadEvalView: () => evalPanel.load(),
   loadMemoryView: () => memoryPanel.load(),
   loadUsageView: () => usagePanel.load(),
   startLogsView: () => {
@@ -651,6 +654,12 @@ const schedules = installSchedules({
   getChatModels: () => settingsPanel.chatModelsAll(),
   getModelOptions: (provider) => settingsPanel.modelOptions(provider),
 });
+const evalPanel = installEval({
+  $,
+  t,
+  escapeHtml,
+  showNotice,
+});
 const memoryPanel = installMemory({
   $,
   t,
@@ -675,6 +684,13 @@ $("memory_provider").addEventListener("change", (event) => {
 });
 const authPanel = installAuth({ $, t, showNotice });
 const connectorsPanel = installConnectors({ $, t, showNotice, activeView });
+const mcpPanel = installMcpServers({
+  $,
+  t,
+  showNotice,
+  confirmDialog,
+  onSaved: () => settingsPanel.loadSettings(),
+});
 const usagePanel = installUsage({
   $,
   t,
@@ -782,6 +798,7 @@ const settingsPanel = installSettings({
   confirmDialog,
   authPanel,
   memoryPanel,
+  mcpPanel,
   geminiLive,
   updatePanel,
   context,

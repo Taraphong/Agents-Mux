@@ -19,6 +19,12 @@ from typing import Any
 
 from core import memory
 from core.boolean import parse_bool
+from core.mcp.config import (
+    McpConfigError,
+    masked_mcp_servers,
+    normalize_mcp_servers,
+    validate_mcp_servers,
+)
 from core.providers import STATUS_CACHE
 from core.redaction import mask_url_credentials
 from core.settings import (
@@ -80,6 +86,7 @@ ALLOWED_SETTING_KEYS = {
     "tool_approval_policies",
     "agent_tool_timeout",
     "agent_tool_timeouts",
+    "mcp_servers",
 }
 # Settings that hold a credential. The page writes them; the agent only reads a
 # masked report.
@@ -91,6 +98,7 @@ SECRET_SETTING_KEYS = {
     "delete_custom_api_key",
     "discord_token",
     "connectors",
+    "mcp_servers",
 }
 # The endpoint a stored key travels to. get_base_url() hands the provider key to
 # whatever `base_url` names, so an agent-writable Base URL would turn one tool
@@ -211,6 +219,7 @@ def apply_settings_payload(
         _reject_locked_agent_keys(body)
     previous_provider = normalize_provider(current.get("provider"))
     previous_base_url = current.get("base_url")
+    previous_mcp_servers = current.get("mcp_servers")
     previous_memory = (
         current.get("memory") if isinstance(current.get("memory"), dict) else {}
     )
@@ -296,6 +305,17 @@ def apply_settings_payload(
         current.get("agents_md_enabled", True), True
     )
     current["update"] = normalize_update_settings(current.get("update"))
+    if "mcp_servers" in body:
+        try:
+            current["mcp_servers"] = validate_mcp_servers(
+                current.get("mcp_servers"), previous_mcp_servers
+            )
+        except McpConfigError as exc:
+            raise SettingsUpdateError(
+                "mcp_config_invalid", str(exc), detail=str(exc)
+            ) from exc
+    else:
+        current["mcp_servers"] = normalize_mcp_servers(current.get("mcp_servers"))
     current["temperature"] = _bounded_number(
         current.get("temperature"), 0.0, 2.0, DEFAULT_SETTINGS["temperature"]
     )
@@ -413,6 +433,7 @@ def settings_snapshot(settings: dict[str, Any] | None = None) -> dict[str, Any]:
     snapshot["provider"] = provider
     snapshot["has_api_key"] = bool(stored_api_keys(settings).get(provider))
     snapshot["custom_api_keys"] = sorted(stored_custom_api_keys(settings))
+    snapshot["mcp_servers"] = masked_mcp_servers(settings)
     snapshot["connectors"] = [
         {"id": name, "enabled": bool(item.get("enabled", True))}
         for name, item in normalize_connectors(settings.get("connectors")).items()

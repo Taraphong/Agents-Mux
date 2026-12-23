@@ -9,7 +9,7 @@
   overflow-y: visible;
 }
 .history-day {
-  color: #64748b;
+  color: var(--dim);
   font-size: 0.72rem;
   padding: 10px 10px 4px;
 }
@@ -26,7 +26,7 @@
   height: 7px;
   margin-right: 5px;
   border-radius: 50%;
-  background: #60a5fa;
+  background: var(--text);
   vertical-align: middle;
 }
 
@@ -36,18 +36,18 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #22c55e;
+  background: var(--text);
   vertical-align: middle;
 }
 .history-row:hover {
-  background: #202b49;
+  background: var(--hover-bg);
 }
 .history-item {
   flex: 1;
   min-width: 0;
   border: 0;
   background: transparent;
-  color: #cbd5e1;
+  color: var(--muted);
   padding: 9px 6px 9px 10px;
   text-align: left;
   cursor: pointer;
@@ -58,7 +58,7 @@
   white-space: nowrap;
 }
 .history-row:hover .history-item {
-  color: white;
+  color: var(--text);
 }
 .history-actions {
   display: flex;
@@ -74,7 +74,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #94a3b8;
+  color: var(--muted);
   cursor: pointer;
 }
 .history-action svg {
@@ -91,13 +91,11 @@
   stroke: none;
 }
 .history-action:hover {
-  color: white;
+  color: var(--text);
 }
-body.dark-theme .history-action {
-  color: #c6d1d8;
-}
+body.dark-theme .history-action,
 body.light-theme .history-action {
-  color: #40516a;
+  color: var(--muted);
 }
 /* The history dialog lives at page level: it must sit above the mobile
    sidebar (z-index 30) and be centred in the viewport, not in the sidebar. */
@@ -109,37 +107,37 @@ body.light-theme .history-action {
   background: transparent;
 }
 .history-row:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--hover-bg);
 }
 .history-item {
   color: var(--muted);
   padding: 8px 6px 8px 10px;
 }
 body.light-theme .history-day {
-  color: #607089;
+  color: var(--dim);
 }
 body.light-theme .history-item,
 body.light-theme .history-action {
-  color: #40516a;
+  color: var(--muted);
 }
 body.light-theme .history-row:hover {
-  background: #e9eaff;
+  background: var(--hover-bg);
 }
 body.light-theme .history-row:hover .history-item {
   background: transparent;
-  color: #1b2a4a;
+  color: var(--text);
 }
 body.light-theme .history-action:hover {
-  background: #e2e8f3;
-  color: #1b2a4a;
+  background: var(--hover-bg);
+  color: var(--text);
 }
 body:not(.light-theme) .history-row:hover .history-item {
   background: transparent;
-  color: #ffffff;
+  color: var(--text);
 }
 body:not(.light-theme) .history-actions .history-action:hover {
   background: transparent;
-  color: #ffffff;
+  color: var(--text);
 }
 body.light-theme .history-day {
   color: var(--dim);
