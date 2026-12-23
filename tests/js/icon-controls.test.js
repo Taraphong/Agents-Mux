@@ -33,9 +33,9 @@ test("navigation controls draw SVG icons instead of font glyphs", async () => {
   assert.ok(collapse.includes("<svg"));
   assert.ok(collapse.includes('aria-hidden="true"'));
   assert.ok(collapse.includes('aria-expanded="true"'));
-  // All eight sidebar destinations keep one 24px line icon.
-  assert.equal((sidebar.match(/class="nav-icon"/g) || []).length, 8);
-  assert.ok((sidebar.match(/<svg viewBox="0 0 24 24"/g) || []).length >= 9);
+  // All nine sidebar destinations keep one 24px line icon.
+  assert.equal((sidebar.match(/class="nav-icon"/g) || []).length, 9);
+  assert.ok((sidebar.match(/<svg viewBox="0 0 24 24"/g) || []).length >= 10);
   const menu = buttonMarkup(index, "mobile-menu-toggle");
   assert.ok(menu.includes("<svg"));
   assert.ok(menu.includes('aria-hidden="true"'));

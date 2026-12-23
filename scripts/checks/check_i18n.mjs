@@ -60,7 +60,7 @@ function checkPage(page, dictionaryFile, dictionaryName, scriptFiles) {
     // These are the dynamic key families used by view names, attachment types,
     // and the Gemini capability groups. Keep this list in sync with their enums.
     for (const key of [
-      ...["usage", "settings", "schedule", "memory", "logs", "about"].map((view) => `page.${view}`),
+      ...["usage", "settings", "schedule", "eval", "memory", "logs", "about"].map((view) => `page.${view}`),
       ...["image", "audio", "video", "pdf", "code", "text", "file"].map((kind) => `attachment.kind${kind[0].toUpperCase()}${kind.slice(1)}`),
       ...["multimodal", "live", "decisions", "agents", "other"].map((group) => `gemini.group.${group}`),
     ]) {

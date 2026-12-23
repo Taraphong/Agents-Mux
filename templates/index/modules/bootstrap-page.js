@@ -17,6 +17,7 @@ import { formatAgentStepSeconds, toolLabel } from "./agent-steps.js?v=1";
 import { installAttachmentHandlers } from "./attachments.js?v=2";
 import { installLogs } from "./logs.js?v=2";
 import { installSchedules } from "./schedules-page.js?v=1";
+import { installEval } from "./eval-page.js?v=1";
 import { $, escapeHtml } from "./dom.js?v=1";
 import { createTheme } from "./theme.js?v=1";
 import { createState } from "./state.js?v=1";
@@ -361,6 +362,7 @@ const navigationPanel = installNavigation({
     schedules.start();
   },
   stopScheduleView: () => schedules.stop(),
+  loadEvalView: () => evalPanel.load(),
   loadMemoryView: () => memoryPanel.load(),
   loadUsageView: () => usagePanel.load(),
   startLogsView: () => {
@@ -651,6 +653,12 @@ const schedules = installSchedules({
   schedulesSignature,
   getChatModels: () => settingsPanel.chatModelsAll(),
   getModelOptions: (provider) => settingsPanel.modelOptions(provider),
+});
+const evalPanel = installEval({
+  $,
+  t,
+  escapeHtml,
+  showNotice,
 });
 const memoryPanel = installMemory({
   $,

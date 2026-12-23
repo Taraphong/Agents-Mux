@@ -1,0 +1,58 @@
+<section id="eval-view" class="view">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 data-i18n="eval.title">ประเมินผล (Eval)</h2>
+                  <p class="hint" data-i18n="eval.hint">
+                    รันชุดทดสอบ (suite) กับโมเดลที่ตั้งไว้ แล้วดูผลแต่ละ case
+                    และประวัติการรันล่าสุด
+                  </p>
+                </div>
+                <div class="eval-actions">
+                  <button
+                    type="button"
+                    id="eval-refresh"
+                    class="secondary"
+                    data-i18n="eval.refresh"
+                  >
+                    รีเฟรช
+                  </button>
+                </div>
+              </div>
+              <p class="hint eval-credit" data-i18n="eval.creditHint">
+                การรันจะส่ง prompt ไปยังผู้ให้บริการที่ตั้งไว้และใช้ API credit
+                สูงสุด 10 cases ต่อครั้ง
+              </p>
+              <p
+                class="hint eval-run-status"
+                id="eval-run-status"
+                role="status"
+                aria-live="polite"
+              ></p>
+              <h3 data-i18n="eval.suitesTitle">Suites</h3>
+              <p class="hint" data-i18n="eval.suitesHint">
+                ชุดทดสอบจากโฟลเดอร์ evals/suites ในเครื่อง
+              </p>
+              <div id="eval-suites" class="eval-suites">
+                <p class="hint" data-i18n="eval.loading">กำลังโหลด...</p>
+              </div>
+            </div>
+            <div class="card">
+              <h2 data-i18n="eval.runsTitle">ผลการรันล่าสุด</h2>
+              <p class="hint" data-i18n="eval.runsHint">
+                เลือก run เพื่อดูคำตอบและผลของแต่ละ case
+              </p>
+              <div id="eval-runs" class="eval-runs">
+                <p class="hint" data-i18n="eval.loading">กำลังโหลด...</p>
+              </div>
+              <div
+                id="eval-run-detail"
+                class="eval-run-detail"
+                aria-live="polite"
+              >
+                <p class="hint" data-i18n="eval.noSelection">
+                  ยังไม่มี run ให้แสดง
+                </p>
+              </div>
+            </div>
+          </section>

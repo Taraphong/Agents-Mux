@@ -16,6 +16,7 @@ export function installNavigation(dependencies) {
     stopConnectorsView,
     startScheduleView,
     stopScheduleView,
+    loadEvalView,
     loadMemoryView,
     loadUsageView,
     startLogsView,
@@ -315,6 +316,7 @@ document.querySelectorAll("nav button").forEach((button) =>
     } else {
       stopScheduleView();
     }
+    if (button.dataset.view === "eval") loadEvalView();
     if (button.dataset.view === "memory") loadMemoryView();
     // The dashboard reads the ledger on every visit so the totals are current
     // after a chat turn or a scheduled job.

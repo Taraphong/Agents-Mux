@@ -22,6 +22,7 @@
     "templates/index/modules/live-state.js",
     "templates/index/modules/history-seen.js",
     "templates/index/modules/schedules.js",
+    "templates/index/modules/eval-page.js",
     "templates/index/modules/settings.js",
     "templates/index/modules/task-queue.js",
     "templates/index/modules/view-refresh.js",

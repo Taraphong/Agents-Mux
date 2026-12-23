@@ -1,5 +1,6 @@
 @import "./styles/image-editor.css";
 @import "./styles/logs.css";
+@import "./styles/eval.css?v=1";
 /* The version query only makes the URL distinct from the copies browsers
    cached before nested assets revalidated; the server keeps these no-cache
    because the value is not the file's mtime. */
