@@ -41,11 +41,13 @@ from core.settings import (
     normalize_visible_providers,
     save_settings,
 )
+from core.skills import list_skills
 from core.tools import parse_tool_request, run_local_tool
 
 
 DISCORD_CONTEXTS: dict[str, deque[dict[str, str]]] = {}
 DISCORD_CONVERSATION_IDS: dict[str, str] = {}
+DISCORD_PENDING_SKILLS: dict[str, str] = {}
 DISCORD_CONTEXT_LOCK = threading.Lock()
 DISCORD_BOT: Any = None
 DISCORD_THREAD: threading.Thread | None = None
@@ -395,11 +397,15 @@ def start_discord_bot() -> None:
                 )
                 return
 
+            context_key = str(message.channel.id)
+            with DISCORD_CONTEXT_LOCK:
+                pending_skill = DISCORD_PENDING_SKILLS.pop(context_key, "")
             answer = await ask_agent(
-                str(message.channel.id),
+                context_key,
                 content,
                 getattr(message.channel, "name", "Discord"),
                 allow_schedule_tools=member_is_admin(message.author),
+                skills=[pending_skill] if pending_skill else None,
             )
             for chunk in split_discord_message(answer):
                 await message.reply(chunk, mention_author=False)
@@ -444,11 +450,14 @@ def start_discord_bot() -> None:
         content: str,
         channel_title: str = "Discord",
         allow_schedule_tools: bool = False,
+        skills: list[str] | None = None,
     ) -> str:
         """Run one agent turn while keeping a short per-channel conversation.
 
         Schedule tools change what the server runs on a timer, so they are only
-        auto-approved for a member who can already administer the server.
+        auto-approved for a member who can already administer the server. A
+        skill passed for one turn overrides the saved selection for that turn
+        only, like the web page's /skill command.
         """
         with DISCORD_CONTEXT_LOCK:
             context = DISCORD_CONTEXTS.setdefault(context_key, deque(maxlen=12))
@@ -458,6 +467,11 @@ def start_discord_bot() -> None:
             messages = list(context)
         try:
             settings_for_chat = load_settings()
+            if skills:
+                available = {item["name"] for item in list_skills()}
+                settings_for_chat["skills"] = list(
+                    dict.fromkeys(name for name in skills if name in available)
+                )
             settings_for_chat["system_prompt"] = build_system_prompt(
                 settings_for_chat, messages, commands_enabled=False
             )
@@ -590,28 +604,15 @@ def start_discord_bot() -> None:
             return "Sorry, the AI could not be reached right now. Check the settings on the web page."
 
     @command_tree.command(
-        name="ai", description="Send a task to or chat with the AI agent"
-    )
-    async def ai_command(interaction: Any, prompt: str) -> None:
-        """Handle the /ai slash command."""
-        await interaction.response.defer()
-        answer = await ask_agent(
-            str(interaction.channel_id),
-            prompt,
-            getattr(interaction.channel, "name", "Discord"),
-            allow_schedule_tools=is_server_admin(interaction),
-        )
-        for chunk in split_discord_message(answer):
-            await interaction.followup.send(chunk)
-
-    @command_tree.command(
         name="clear", description="Clear this channel's conversation context"
     )
     async def clear_command(interaction: Any) -> None:
         """Handle the /clear slash command."""
+        context_key = str(interaction.channel_id)
         with DISCORD_CONTEXT_LOCK:
-            DISCORD_CONTEXTS.pop(str(interaction.channel_id), None)
-            DISCORD_CONVERSATION_IDS.pop(str(interaction.channel_id), None)
+            DISCORD_CONTEXTS.pop(context_key, None)
+            DISCORD_CONVERSATION_IDS.pop(context_key, None)
+            DISCORD_PENDING_SKILLS.pop(context_key, None)
         await interaction.response.send_message(
             "This channel's conversation context has been cleared."
         )
@@ -628,6 +629,7 @@ def start_discord_bot() -> None:
         with DISCORD_CONTEXT_LOCK:
             DISCORD_CONTEXTS.pop(context_key, None)
             DISCORD_CONVERSATION_IDS[context_key] = conversation_id
+            DISCORD_PENDING_SKILLS.pop(context_key, None)
         record = save_history(
             {
                 "id": conversation_id,
@@ -753,6 +755,56 @@ def start_discord_bot() -> None:
             f"Pong! Discord latency: `{latency_ms} ms`"
         )
 
+    @command_tree.command(name="skills", description="List available skills")
+    async def skills_command(interaction: Any) -> None:
+        """Handle the /skills slash command."""
+        names = [str(item["name"]) for item in list_skills()]
+        text = (
+            "Available skills:\n" + "\n".join(f"• `/skill {name}`" for name in names)
+            if names
+            else "No skills found in the skills folder."
+        )
+        await interaction.response.defer()
+        for chunk in split_discord_message(text):
+            await interaction.followup.send(chunk)
+
+    @command_tree.command(
+        name="skill", description="Apply a skill to the next message or a given prompt"
+    )
+    async def skill_command(
+        interaction: Any, name: str, prompt: str | None = None
+    ) -> None:
+        """Handle the /skill slash command."""
+        wanted = str(name or "").strip()
+        available = [str(item["name"]) for item in list_skills()]
+        resolved = next((item for item in available if item == wanted), "") or next(
+            (item for item in available if item.lower() == wanted.lower()), ""
+        )
+        if not resolved:
+            await interaction.response.send_message(
+                f"Skill `{wanted}` was not found. Use /skills to list available skills.",
+                ephemeral=True,
+            )
+            return
+        context_key = str(interaction.channel_id)
+        if prompt and prompt.strip():
+            await interaction.response.defer()
+            answer = await ask_agent(
+                context_key,
+                prompt.strip(),
+                getattr(interaction.channel, "name", "Discord"),
+                allow_schedule_tools=is_server_admin(interaction),
+                skills=[resolved],
+            )
+            for chunk in split_discord_message(answer):
+                await interaction.followup.send(chunk)
+            return
+        with DISCORD_CONTEXT_LOCK:
+            DISCORD_PENDING_SKILLS[context_key] = resolved
+        await interaction.response.send_message(
+            f"Skill `{resolved}` will apply to the next message in this channel."
+        )
+
     @command_tree.command(
         name="fallback", description="Set a fallback model for this Discord channel"
     )
@@ -844,29 +896,6 @@ def start_discord_bot() -> None:
             message += f" · {state}"
         await interaction.followup.send(message)
 
-    @command_tree.command(name="thread", description="Create a thread for a new topic")
-    async def thread_command(interaction: Any, name: str) -> None:
-        """Handle the /thread slash command."""
-        channel = interaction.channel
-        if not hasattr(channel, "create_thread"):
-            await interaction.response.send_message(
-                "This command only works in a server text channel.", ephemeral=True
-            )
-            return
-        try:
-            thread = await channel.create_thread(
-                name=name.strip()[:100] or "New topic",
-                type=discord.ChannelType.public_thread,
-                auto_archive_duration=1440,
-            )
-            await interaction.response.send_message(
-                f"Created the thread: {thread.mention}"
-            )
-        except Exception as exc:
-            await interaction.response.send_message(
-                f"Could not create the thread: {str(exc)[:300]}", ephemeral=True
-            )
-
     @command_tree.command(name="status", description="Check the AI agent status")
     async def status_command(interaction: Any) -> None:
         """Handle the /status slash command."""
@@ -934,42 +963,21 @@ def start_discord_bot() -> None:
             f"Model changed to `{latest['model']}` on `{PROVIDER_LABELS[provider]}` · {state}"
         )
 
-    @command_tree.command(
-        name="invite",
-        description="Create a bot invite link with Administrator permission",
-    )
-    async def invite_command(interaction: Any) -> None:
-        """Handle the /invite slash command."""
-        if not await require_server_admin(interaction):
-            return
-        permissions = discord.Permissions(administrator=True)
-        url = discord.utils.oauth_url(
-            client.user.id,
-            permissions=permissions,
-            scopes=("bot", "applications.commands"),
-        )
-        await interaction.response.send_message(
-            "This link invites or adds the bot to a new server with Administrator permission. "
-            "Whoever opens the link needs permission to manage that server:\n" + url,
-            ephemeral=True,
-        )
-
     @command_tree.command(name="help", description="Show the AI agent commands")
     async def help_command(interaction: Any) -> None:
         """Handle the /help slash command."""
         await interaction.response.send_message(
             "AI agent commands:\n"
-            "`/ai prompt` sends a task to or chats with the AI\n"
+            "`/help` shows this list\n"
             "`/new` starts a new chat and creates a history entry on the web\n"
             "`/clear` clears the channel context\n"
-            "`/models` changes the provider/model\n"
-            "`/ping` checks the bot latency\n"
-            "`/thread` creates a thread for a topic\n"
-            "`/fallback model` sets a per-channel fallback\n"
-            "`/invite` creates an invite link with Administrator permission (admins only)\n"
-            "`/status` checks the bot status\n"
             "`/model` shows the current model, or with a model changes only the model (admins only)\n"
-            "`/help` shows this list\n\n"
+            "`/models` changes the provider/model\n"
+            "`/status` checks the bot status\n"
+            "`/ping` checks the bot latency\n"
+            "`/fallback model` sets a per-channel fallback\n"
+            "`/skill name [prompt]` applies a skill to the next message or the given prompt\n"
+            "`/skills` lists available skills\n\n"
             f"You can also mention the bot or type `{prefix} message`."
         )
 

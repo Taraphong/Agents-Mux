@@ -29,7 +29,7 @@ class _FakeChoice:
         self.value = value
 
 
-def _fake_discord_module(commands):
+def _fake_discord_module(commands, clients):
     class FakeCommandTree:
         def __init__(self, client=None):
             self.client = client
@@ -48,6 +48,7 @@ def _fake_discord_module(commands):
         def __init__(self, intents=None):
             self.guilds = []
             self.user = types.SimpleNamespace(id=999)
+            clients.append(self)
 
         async def start(self, token):
             return None
@@ -75,8 +76,9 @@ def _fake_discord_module(commands):
 def bot_env(monkeypatch):
     """Start the bot against a fake discord module and capture its commands."""
     commands = {}
+    clients = []
     saved_turns = []
-    monkeypatch.setitem(sys.modules, "discord", _fake_discord_module(commands))
+    monkeypatch.setitem(sys.modules, "discord", _fake_discord_module(commands, clients))
     monkeypatch.setattr(
         discord_bot,
         "load_settings",
@@ -106,36 +108,31 @@ def bot_env(monkeypatch):
         discord_bot, "schedule_model_list_refresh", lambda *a, **k: None
     )
     monkeypatch.setattr(discord_bot, "DISCORD_CONTEXTS", {})
+    monkeypatch.setattr(discord_bot, "DISCORD_CONVERSATION_IDS", {})
+    monkeypatch.setattr(discord_bot, "DISCORD_PENDING_SKILLS", {})
     discord_bot.start_discord_bot()
-    return {"commands": commands, "saved_turns": saved_turns}
+    return {
+        "client": clients[-1],
+        "commands": commands,
+        "saved_turns": saved_turns,
+    }
 
 
-class _FakeResponse:
-    async def defer(self):
-        pass
+class _FakeMessage:
+    def __init__(self, content):
+        self.author = types.SimpleNamespace(
+            id=7,
+            bot=False,
+            guild_permissions=types.SimpleNamespace(administrator=True),
+        )
+        self.content = content
+        self.mentions = []
+        self.guild = None
+        self.channel = types.SimpleNamespace(id="42", name="general")
+        self.replies = []
 
-    async def send_message(self, *args, **kwargs):
-        pass
-
-
-class _FakeFollowup:
-    def __init__(self):
-        self.sent = []
-
-    async def send(self, content, **kwargs):
-        self.sent.append(content)
-
-
-class _FakeInteraction:
-    channel_id = "42"
-    channel = types.SimpleNamespace(name="general")
-    user = types.SimpleNamespace(
-        id=7, guild_permissions=types.SimpleNamespace(administrator=True)
-    )
-
-    def __init__(self):
-        self.response = _FakeResponse()
-        self.followup = _FakeFollowup()
+    async def reply(self, content, mention_author=False):
+        self.replies.append(content)
 
 
 def test_a_non_schedule_tool_call_is_not_sent_saved_or_kept(bot_env, monkeypatch):
@@ -147,11 +144,11 @@ def test_a_non_schedule_tool_call_is_not_sent_saved_or_kept(bot_env, monkeypatch
             {},
         ),
     )
-    interaction = _FakeInteraction()
+    message = _FakeMessage("run whoami")
 
-    asyncio.run(bot_env["commands"]["ai"](interaction, "run whoami"))
+    asyncio.run(bot_env["client"].on_message(message))
 
-    sent = "\n".join(interaction.followup.sent)
+    sent = "\n".join(message.replies)
     assert "<tool_call>" not in sent
     assert "Sorry, I could not reply in plain text" in sent
     context = [entry.get("content", "") for entry in discord_bot.DISCORD_CONTEXTS["42"]]
@@ -169,11 +166,11 @@ def test_text_around_a_tool_call_survives_the_strip(bot_env, monkeypatch):
             {},
         ),
     )
-    interaction = _FakeInteraction()
+    message = _FakeMessage("check it")
 
-    asyncio.run(bot_env["commands"]["ai"](interaction, "check it"))
+    asyncio.run(bot_env["client"].on_message(message))
 
-    sent = "\n".join(interaction.followup.sent)
+    sent = "\n".join(message.replies)
     assert "<tool_call>" not in sent
     assert "Let me check." in sent
 

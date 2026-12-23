@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { installSlashCommands } from "../../templates/index/modules/slash-commands.js";
+
+class FakeElement {
+  constructor() {
+    this.children = [];
+    this.hidden = true;
+    this.textContent = "";
+    this.value = "";
+    this.className = "";
+    this.dataset = {};
+    this.attributes = {};
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+    this._innerHTML = "";
+  }
+
+  set innerHTML(value) {
+    this._innerHTML = value;
+    if (!value) this.children = [];
+  }
+
+  get innerHTML() {
+    return this._innerHTML;
+  }
+
+  append(...children) {
+    this.children.push(...children);
+  }
+
+  appendChild(child) {
+    this.children.push(child);
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+  }
+
+  focus() {}
+
+  requestSubmit() {}
+}
+
+function makePanel() {
+  const elements = {
+    input: new FakeElement(),
+    "slash-menu": new FakeElement(),
+    messages: new FakeElement(),
+    "skill-chip": new FakeElement(),
+    "chat-form": new FakeElement(),
+  };
+  globalThis.document = {
+    createElement: () => new FakeElement(),
+  };
+  const calls = { newChat: [], compact: 0, resize: 0, sendState: 0 };
+  const panel = installSlashCommands({
+    $: (id) => elements[id],
+    t: (key, vars) =>
+      vars && Object.keys(vars).length
+        ? `${key}:${JSON.stringify(vars)}`
+        : key,
+    startNewChat: (mode) => calls.newChat.push(mode),
+    compactContext: async () => {
+      calls.compact += 1;
+      return true;
+    },
+    getCurrentLanguage: () => "en",
+    resizeInput: () => {
+      calls.resize += 1;
+    },
+    updateSendState: () => {
+      calls.sendState += 1;
+    },
+  });
+  return { panel, elements, calls };
+}
+
+function resultTexts(elements) {
+  return elements.messages.children.map(
+    (message) => message.children[1]?.textContent || "",
+  );
+}
+
+test("the web slash menu offers exactly the supported commands", () => {
+  const { panel, elements } = makePanel();
+
+  elements.input.value = "/";
+  panel.updateSlashMenu();
+
+  assert.equal(elements["slash-menu"].hidden, false);
+  const usages = elements["slash-menu"].children.map(
+    (item) => item.children[0].textContent,
+  );
+  assert.deepEqual(usages, [
+    "/clear",
+    "/compact",
+    "/ping",
+    "/skill <name> [prompt]",
+    "/skills",
+  ]);
+});
+
+test("removed slash commands are rejected as unknown commands", async () => {
+  const { panel, elements } = makePanel();
+
+  for (const command of [
+    "/help",
+    "/new",
+    "/temp",
+    "/model gpt-x",
+    "/models",
+    "/status",
+    "/fallback gpt-x",
+    "/context",
+    "/code-review",
+  ]) {
+    const result = await panel.runSlashCommand(command);
+    assert.equal(result.handled, true);
+    assert.equal(result.keepInput, true);
+  }
+  const texts = resultTexts(elements);
+  assert.equal(texts.length, 9);
+  assert.ok(texts.every((text) => text.startsWith("slash.unknown:")));
+});
+
+test("clear starts a new chat and reports the result", async () => {
+  const { panel, elements, calls } = makePanel();
+
+  const result = await panel.runSlashCommand("/clear");
+
+  assert.equal(result.handled, true);
+  assert.deepEqual(calls.newChat, ["new"]);
+  assert.deepEqual(resultTexts(elements), ["slash.clearDone"]);
+});
+
+test("compact delegates to the context compaction helper", async () => {
+  const { panel, calls } = makePanel();
+
+  const result = await panel.runSlashCommand("/compact");
+
+  assert.equal(result.handled, true);
+  assert.equal(calls.compact, 1);
+});
+
+test("ping measures the status endpoint", async () => {
+  const { panel, elements } = makePanel();
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return { ok: true, json: async () => ({ ready: true }) };
+  };
+  try {
+    const result = await panel.runSlashCommand("/ping");
+
+    assert.equal(result.handled, true);
+    assert.deepEqual(requests, ["/api/status?lang=en"]);
+    assert.ok(resultTexts(elements)[0].startsWith("slash.pingResult:"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("skills command lists the available skills", async () => {
+  const { panel, elements } = makePanel();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      available_skills: [{ name: "tester" }, { name: "reviewer" }],
+      skills: [],
+    }),
+  });
+  try {
+    const result = await panel.runSlashCommand("/skills");
+
+    assert.equal(result.handled, true);
+    const text = resultTexts(elements)[0];
+    assert.ok(text.includes("slash.skillsTitle"));
+    assert.ok(text.includes("/skill tester"));
+    assert.ok(text.includes("/skill reviewer"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("skill applies to the next message until the turn consumes it", async () => {
+  const { panel, elements } = makePanel();
+  panel.availableSkills = ["tester", "reviewer"];
+  panel.setDefaultSkills([]);
+
+  const missing = await panel.runSlashCommand("/skill missing");
+  assert.equal(missing.handled, true);
+  assert.ok(resultTexts(elements)[0].startsWith("slash.skillMissing:"));
+
+  const pending = await panel.runSlashCommand("/skill reviewer");
+  assert.equal(pending.handled, true);
+  assert.equal(panel.pendingSkill, "reviewer");
+  assert.equal(elements["skill-chip"].hidden, false);
+  assert.equal(elements["skill-chip"].textContent, "🧩 reviewer ×");
+
+  panel.clearPendingSkill();
+  assert.equal(panel.pendingSkill, null);
+  assert.equal(elements["skill-chip"].hidden, true);
+});
+
+test("skill with a prompt sends that skill for one turn", async () => {
+  const { panel, elements } = makePanel();
+  panel.availableSkills = ["tester", "reviewer"];
+  panel.setDefaultSkills([]);
+
+  const result = await panel.runSlashCommand("/skill TESTER hello world");
+
+  assert.deepEqual(result, {
+    send: true,
+    prompt: "hello world",
+    skills: ["tester"],
+    skill: "tester",
+  });
+  assert.equal(panel.pendingSkill, null);
+  assert.equal(resultTexts(elements).length, 0);
+
+  const usage = await panel.runSlashCommand("/skill");
+  assert.equal(usage.handled, true);
+  assert.deepEqual(resultTexts(elements), ["slash.skillUsage"]);
+});

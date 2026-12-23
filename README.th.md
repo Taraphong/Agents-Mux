@@ -74,7 +74,7 @@ python app.py
 - **Model ตอนเริ่มระบบ:** `OPENAI_MODEL` กำหนด model ที่บันทึกไว้ตอนเริ่มครั้งแรกของทุกผู้ให้บริการ เลือก model ใน **Settings** เมื่อมี key แล้ว
 - **Base URL:** ตั้ง endpoint เองได้ใน `.env` (`AI_BASE_URL`) หรือใน Settings ระบบจะส่ง API key ผ่าน HTTPS เท่านั้น และปฏิเสธ HTTP ปกติยกเว้น loopback (เซิร์ฟเวอร์ OpenAI-compatible ในเครื่อง) เว้นแต่ตั้ง `AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP=1`
 - **ระดับการคิด:** `off`, `low`, `medium`, `high` เลือกใน Settings หรือต่อข้อความจากแถบเครื่องมือในหน้าแชต
-- **Fallback:** เปิด fallback provider และ model ใน Settings คำขอแรกที่ล้มเหลวจะถูกลองใหม่หนึ่งครั้งด้วยค่านั้น `/fallback` ใช้ดูหรือเปลี่ยนค่า
+- **Fallback:** เปิด fallback provider และ model ใน Settings คำขอแรกที่ล้มเหลวจะถูกลองใหม่หนึ่งครั้งด้วยค่านั้น
 
 ### Settings กับ `.env`
 
@@ -120,16 +120,11 @@ python app.py
 
 | คำสั่ง | การทำงาน |
 | --- | --- |
-| `/help` | แสดงคำสั่งทั้งหมดและ Skill ที่ใช้ได้ |
-| `/new`, `/clear` | เริ่มบริบทการสนทนาใหม่ |
-| `/model` | แสดง provider และ model ที่ใช้งาน |
-| `/models [provider] [model]` | ดูรายการ model หรือสลับ provider/model |
-| `/status` | แสดง provider, model และสถานะความพร้อม |
+| `/clear` | ล้างบริบทการสนทนาปัจจุบัน |
+| `/compact` | บีบอัด context window ด้วยการสรุปข้อความเก่า |
 | `/ping` | วัดเวลาตอบกลับของเซิร์ฟเวอร์ |
-| `/fallback [model\|off]` | ดูหรือเปลี่ยน fallback model |
-| `/skills` | แสดงรายการ Skill |
 | `/skill <ชื่อ> [ข้อความ]` | ใช้ Skill กับข้อความถัดไป หรือกับข้อความที่ระบุทันที |
-| `/<ชื่อ-skill> [ข้อความ]` | ทางลัดของ `/skill <ชื่อ-skill> [ข้อความ]` |
+| `/skills` | แสดงรายการ Skill |
 
 Skill ที่เรียกผ่านคำสั่ง `/` มีผลเฉพาะคำขอนั้น และไม่เปลี่ยน Skill ที่เลือกไว้ใน Settings
 
@@ -253,7 +248,7 @@ python3 -m core.eval show <run_id>
 3. ใน Settings ใส่ bot token เปิดใช้งาน Discord แล้วบันทึก
 4. ใน Discord ให้ mention bot หรือพิมพ์ `!ai <ข้อความ>` (เปลี่ยน prefix ได้)
 
-คำสั่ง slash: `/ai` ส่งงานให้ agent, `/new` เปิดแชทใหม่พร้อมประวัติบนเว็บ, `/models` เปลี่ยน provider/model, `/model` ดู model และสถานะ, `/status` ดูความพร้อม, `/clear` ล้างบริบทของห้อง, `/thread` สร้างห้องย่อย, `/fallback` ตั้ง fallback ของห้อง, `/ping` ตรวจความหน่วง, `/invite` สร้างลิงก์เชิญแบบ Administrator และ `/help` แสดงคำสั่งทั้งหมด การเปลี่ยน model และการตั้ง fallback ต้องมีสิทธิ์ **Administrator** ใน Discord ส่วนลิงก์ `/invite` ต้องให้ผู้มีสิทธิ์จัดการ server เป็นคนเปิด เพราะ bot ไม่สามารถให้สิทธิ์ตัวเองได้
+คำสั่ง slash: `/help` แสดงคำสั่งทั้งหมด, `/new` เปิดแชทใหม่พร้อมประวัติบนเว็บ, `/clear` ล้างบริบทของห้อง, `/model` ดูหรือเปลี่ยน model ที่ใช้งาน, `/models` เปลี่ยน provider/model, `/status` ดูความพร้อม, `/ping` ตรวจความหน่วง, `/fallback` ตั้ง fallback ของห้อง, `/skill ชื่อ [ข้อความ]` ใช้ Skill กับข้อความถัดไปหรือข้อความที่ระบุ และ `/skills` แสดงรายการ Skill การเปลี่ยน model และการตั้ง fallback ต้องมีสิทธิ์ **Administrator** ใน Discord
 
 **จำกัดผู้ที่ใช้งาน bot ได้** ใน Settings มี allowlist สองช่อง: *จำกัดเฉพาะช่อง* และ *จำกัดเฉพาะผู้ใช้* ถ้าเว้นว่างจะไม่จำกัด เมื่อใส่รายการแล้ว ข้อความและ slash command จากช่องหรือผู้ใช้อื่นจะถูกเพิกเฉย ทำให้เฉพาะคนและห้องที่ระบุเท่านั้นใช้เครดิต API ได้ DM จะได้รับอนุญาตตาม Channel ID ของ DM เอง — เปิด **Developer Mode** ใน Discord แล้วใช้ *Copy ID* ค่าใน `.env` ที่เทียบเท่าคือ `DISCORD_ALLOWED_CHANNEL_IDS` และ `DISCORD_ALLOWED_USER_IDS` งานตามเวลาที่ส่งเข้า Discord ยังต้องมีสิทธิ์ Administrator
 
