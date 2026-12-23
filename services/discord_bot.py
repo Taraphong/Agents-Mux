@@ -768,9 +768,19 @@ def start_discord_bot() -> None:
         for chunk in split_discord_message(text):
             await interaction.followup.send(chunk)
 
+    async def skill_autocomplete(interaction: Any, current_text: str) -> list[Any]:
+        """Offer the skills found in the skills folder."""
+        query = str(current_text or "").strip().lower()
+        return [
+            discord.app_commands.Choice(name=name[:100], value=name[:100])
+            for name in (str(item["name"]) for item in list_skills())
+            if not query or query in name.lower()
+        ][:25]
+
     @command_tree.command(
         name="skill", description="Apply a skill to the next message or a given prompt"
     )
+    @discord.app_commands.autocomplete(name=skill_autocomplete)
     async def skill_command(
         interaction: Any, name: str, prompt: str | None = None
     ) -> None:

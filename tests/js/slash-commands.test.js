@@ -206,6 +206,101 @@ test("skill applies to the next message until the turn consumes it", async () =>
   assert.equal(elements["skill-chip"].hidden, true);
 });
 
+test("typing /skill suggests matching skills with their descriptions", async () => {
+  const { panel, elements } = makePanel();
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        available_skills: [
+          { name: "tester", description: "Runs the test suite" },
+          { name: "reviewer", description: "Reviews a change" },
+        ],
+        skills: [],
+      }),
+    };
+  };
+  try {
+    elements.input.value = "/skill ";
+    await panel.updateSlashMenu();
+
+    assert.equal(elements["slash-menu"].hidden, false);
+    assert.deepEqual(
+      elements["slash-menu"].children.map((item) => item.children[0].textContent),
+      ["/skill tester", "/skill reviewer"],
+    );
+    assert.equal(
+      elements["slash-menu"].children[0].children[1].textContent,
+      "Runs the test suite",
+    );
+
+    elements.input.value = "/skill rev";
+    await panel.updateSlashMenu();
+
+    assert.deepEqual(
+      elements["slash-menu"].children.map((item) => item.children[0].textContent),
+      ["/skill reviewer"],
+    );
+    assert.deepEqual(requests, ["/api/settings"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("selecting /skill and a skill suggestion fills the input", async () => {
+  const { panel, elements } = makePanel();
+  panel.availableSkills = ["tester", "reviewer"];
+
+  elements.input.value = "/skill";
+  await panel.updateSlashMenu();
+  const skillIndex = elements["slash-menu"].children.findIndex(
+    (item) => item.children[0].textContent === "/skill <name> [prompt]",
+  );
+  panel.applySlashSuggestion(skillIndex);
+  await Promise.resolve();
+
+  assert.equal(elements.input.value, "/skill ");
+  assert.deepEqual(
+    elements["slash-menu"].children.map((item) => item.children[0].textContent),
+    ["/skill tester", "/skill reviewer"],
+  );
+
+  elements.input.value = "/skill rev";
+  await panel.updateSlashMenu();
+  panel.applySlashSuggestion(0);
+
+  assert.equal(elements.input.value, "/skill reviewer ");
+  assert.equal(elements["slash-menu"].hidden, true);
+});
+
+test("an exact skill suggestion submits with Enter instead of adding a space", async () => {
+  const { panel, elements } = makePanel();
+  panel.availableSkills = ["tester", "reviewer"];
+  let submitted = 0;
+  elements["chat-form"].requestSubmit = () => {
+    submitted += 1;
+  };
+
+  elements.input.value = "/skill reviewer";
+  await panel.updateSlashMenu();
+  let prevented = false;
+  const handled = panel.handleSlashKeydown({
+    key: "Enter",
+    shiftKey: false,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+
+  assert.equal(handled, true);
+  assert.equal(prevented, true);
+  assert.equal(submitted, 1);
+  assert.equal(elements["slash-menu"].hidden, true);
+});
+
 test("skill with a prompt sends that skill for one turn", async () => {
   const { panel, elements } = makePanel();
   panel.availableSkills = ["tester", "reviewer"];

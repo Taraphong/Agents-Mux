@@ -23,7 +23,9 @@ EXPECTED_COMMANDS = {
 }
 
 
-def _fake_discord_module(commands: dict[str, Any], clients: list[Any]) -> Any:
+def _fake_discord_module(
+    commands: dict[str, Any], clients: list[Any], autocomplete_handlers: dict[str, Any]
+) -> Any:
     class FakeCommandTree:
         def __init__(self, client=None):
             self.client = client
@@ -53,6 +55,8 @@ def _fake_discord_module(commands: dict[str, Any], clients: list[Any]) -> Any:
             return None
 
     def autocomplete(*args, **kwargs):
+        autocomplete_handlers.update(kwargs)
+
         def decorator(fn):
             return fn
 
@@ -128,7 +132,12 @@ def build_bot(monkeypatch: Any) -> dict[str, Any]:
     }
     commands: dict[str, Any] = {}
     clients: list[Any] = []
-    monkeypatch.setitem(sys.modules, "discord", _fake_discord_module(commands, clients))
+    autocomplete_handlers: dict[str, Any] = {}
+    monkeypatch.setitem(
+        sys.modules,
+        "discord",
+        _fake_discord_module(commands, clients, autocomplete_handlers),
+    )
     monkeypatch.setattr(discord_bot, "load_settings", lambda: dict(settings))
     monkeypatch.setattr(discord_bot, "get_discord_token", lambda settings=None: "tok")
     monkeypatch.setattr(
@@ -159,6 +168,7 @@ def build_bot(monkeypatch: Any) -> dict[str, Any]:
     return {
         "client": clients[-1],
         "commands": commands,
+        "autocomplete": autocomplete_handlers,
         "settings": settings,
     }
 
@@ -169,6 +179,17 @@ def test_the_discord_slash_commands_are_exactly_the_supported_set(
     bot = build_bot(monkeypatch)
 
     assert set(bot["commands"]) == EXPECTED_COMMANDS
+
+
+def test_skill_autocomplete_suggests_matching_skills(monkeypatch: Any) -> None:
+    bot = build_bot(monkeypatch)
+    handler = bot["autocomplete"]["name"]
+
+    choices = asyncio.run(handler(Interaction(), "rev"))
+    assert [choice["value"] for choice in choices] == ["Reviewer"]
+
+    choices = asyncio.run(handler(Interaction(), ""))
+    assert [choice["value"] for choice in choices] == ["tester", "Reviewer"]
 
 
 def test_skills_command_lists_available_skills(monkeypatch: Any) -> None:
