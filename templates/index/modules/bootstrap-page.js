@@ -122,15 +122,8 @@ const ATTACHMENT_MAX_MB = Math.round(ATTACHMENT_MAX_BYTES / (1024 * 1024));
 const slashPanel = installSlashCommands({
   $,
   t,
-  PROVIDER_LABELS_WEB,
   startNewChat: (...args) => navigationPanel.startNewChat(...args),
-  refreshConnectionState: (...args) => connectionPanel.refreshConnectionState(...args),
-  loadChatMeta: () => settingsPanel.loadChatMeta(),
-  visibleModelIds: (provider) => settingsPanel.visibleModelIds(provider),
-  refreshContext: () => context.refresh(),
-  contextDetails: () => context.detailsText(),
   compactContext: () => context.compact(),
-  getConnectionState: () => runtime.connectionState,
   getCurrentLanguage: () => currentLanguage,
   resizeInput: (...args) => composerPanel.resizeInput(...args),
   updateSendState: () => composerPanel.updateSendState(),
@@ -498,8 +491,6 @@ const livePanel = installLiveUpdates({
 const {
   hideSettingsBanner,
   logsRefresh,
-  resetLiveTokens,
-  addLiveTokens,
   refreshLiveState,
 } = livePanel;
 const taskQueuePanel = installTaskQueue({
@@ -627,8 +618,6 @@ const chatSendPanel = installChatSend({
   updateSendState,
   updateSkillChip,
   setChatModelFallback,
-  resetLiveTokens,
-  addLiveTokens,
   rememberRunningTurn,
   forgetRunningTurn,
   savedActiveTurns,

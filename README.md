@@ -75,7 +75,7 @@ python app.py
 - **Startup model:** `OPENAI_MODEL` sets the model saved at first start for every provider; pick a provider model in **Settings** once its key is set.
 - **Base URL:** set a custom endpoint in `.env` (`AI_BASE_URL`) or in Settings. A key is only sent over HTTPS; plain HTTP is refused except for loopback addresses (a local OpenAI-compatible server), unless you set `AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP=1`.
 - **Reasoning:** `off`, `low`, `medium`, `high`, chosen in Settings or per message from the chat toolbar.
-- **Fallback:** enable a fallback provider and model in Settings; a failed first request is retried once with it. `/fallback` shows or changes it.
+- **Fallback:** enable a fallback provider and model in Settings; a failed first request is retried once with it.
 
 ### Settings versus `.env`
 
@@ -121,16 +121,11 @@ Type `/` in the chat box to open the command menu.
 
 | Command | Action |
 | --- | --- |
-| `/help` | List every command and available skill |
-| `/new`, `/clear` | Start a fresh conversation context |
-| `/model` | Show the active provider and model |
-| `/models [provider] [model]` | List models, or switch provider/model |
-| `/status` | Show the active provider, model, and readiness |
+| `/clear` | Clear the current conversation context |
+| `/compact` | Compress the context window by summarising older messages |
 | `/ping` | Measure the server response time |
-| `/fallback [model\|off]` | Show or change the fallback model |
-| `/skills` | List available skills |
 | `/skill <name> [prompt]` | Apply a skill to the next message, or to the given prompt now |
-| `/<skill-name> [prompt]` | Shortcut for `/skill <skill-name> [prompt]` |
+| `/skills` | List available skills |
 
 A skill invoked with a slash command applies to that request only and does not change the skills selected in Settings.
 
@@ -254,7 +249,7 @@ The app can run a Discord bot beside Flask and answer with the configured provid
 3. In Settings, enter the bot token, enable Discord, and save.
 4. Mention the bot or send `!ai <message>` (the prefix is configurable).
 
-Slash commands: `/ai` sends work to the agent, `/new` opens a new chat with web history, `/models` changes provider/model, `/model` shows the active model and status, `/status` shows readiness, `/clear` clears the channel context, `/thread` creates a topic thread, `/fallback` sets a channel fallback, `/ping` checks latency, `/invite` builds an Administrator invite link, and `/help` lists everything. Changing the model and setting a fallback require the Discord **Administrator** permission; only a user with server-management rights can open the `/invite` link, because a bot cannot grant permissions to itself.
+Slash commands: `/help` lists everything, `/new` opens a new chat with web history, `/clear` clears the channel context, `/model` shows or changes the active model, `/models` changes provider/model, `/status` shows readiness, `/ping` checks latency, `/fallback` sets a channel fallback, `/skill name [prompt]` applies a skill to the next message or the given prompt, and `/skills` lists available skills. Changing the model and setting a fallback require the Discord **Administrator** permission.
 
 **Limit who can use the bot.** Settings has two allowlists: *Allowed channels* and *Allowed users*. A blank list means no limit; when filled, messages and slash commands from any other channel or user are ignored, so only the listed people and rooms can spend your API credit. A DM is allowed by its own DM channel ID — enable Discord **Developer Mode** and use *Copy ID*. The `.env` equivalents are `DISCORD_ALLOWED_CHANNEL_IDS` and `DISCORD_ALLOWED_USER_IDS`. Schedules sent to Discord still need Administrator rights.
 

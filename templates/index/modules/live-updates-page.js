@@ -37,7 +37,6 @@ let liveWorkState = { turns: [], approvals: [] };
 let liveWorkRequest = 0;
 // A restored queue waits for the first live read before it starts a task.
 let liveStateLoaded = false;
-let liveTurnTokens = 0;
 // Another device or a background job can change what a view shows. A visible
 // page holds one change stream and refreshes the open view at once; the timed
 // refreshes above stay as a fallback for a network that cannot keep a stream.
@@ -61,31 +60,6 @@ $("live-settings-reload")?.addEventListener("click", () =>
 function hideSettingsBanner() {
   const banner = $("live-settings-banner");
   if (banner) banner.hidden = true;
-}
-// The tokens the running turn has spent so far, summed from the per-round
-// usage events the agent loop sends while it works.
-function renderLiveTokens() {
-  const element = $("live-tokens");
-  if (!element) return;
-  const show = liveTurnTokens > 0 && isChatBusy();
-  element.hidden = !show;
-  element.textContent = show
-    ? t("live.tokensTurn", { count: liveTurnTokens.toLocaleString() })
-    : "";
-}
-function resetLiveTokens() {
-  liveTurnTokens = 0;
-  renderLiveTokens();
-}
-function addLiveTokens(event) {
-  const usage = event && event.usage ? event.usage : event;
-  const total = Number(
-    usage?.total_tokens ??
-      Number(usage?.input_tokens || 0) + Number(usage?.output_tokens || 0),
-  );
-  if (!Number.isFinite(total) || total <= 0) return;
-  liveTurnTokens += total;
-  renderLiveTokens();
 }
 // Pull a saved conversation's messages again when the server worker finishes a
 // queued task in the background. Skip when this page is busy or has local
@@ -316,8 +290,6 @@ refreshLiveState();
     renderLiveIndicators,
     hideSettingsBanner,
     requestNotificationPermission,
-    resetLiveTokens,
-    addLiveTokens,
     logsRefresh,
     liveUpdates,
   };
