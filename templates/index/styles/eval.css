@@ -72,7 +72,7 @@
   box-shadow: none;
 }
 .eval-run-row:hover:not(:disabled) {
-  background: var(--hover-bg);
+  background: var(--hover-bg, var(--panel-hi));
   box-shadow: none;
 }
 .eval-run-row.selected {
@@ -115,7 +115,7 @@
 }
 .eval-badge.error {
   border-color: var(--text);
-  background: var(--active-bg);
+  background: var(--active-bg, var(--panel-hi));
 }
 .eval-run-detail {
   border-top: 1px solid var(--line-soft);
@@ -161,7 +161,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--field-bg);
+  background: var(--field-bg, var(--panel));
 }
 .eval-case summary {
   display: flex;
@@ -217,7 +217,7 @@
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--field-bg);
+  background: var(--field-bg, var(--panel));
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.8rem;

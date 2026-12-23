@@ -245,7 +245,18 @@ test("eval styles follow the active theme tokens", async () => {
   assert.ok(!/rgba?\(/i.test(css), "uses no fixed rgb colours");
   assert.ok(!css.includes("--panel-soft"), "does not use the stale panel token");
   assert.ok(css.includes("background: var(--panel-hi)"));
-  assert.ok(css.includes("background: var(--field-bg)"));
+  assert.ok(
+    css.includes("background: var(--hover-bg, var(--panel-hi))"),
+    "hover background falls back to a theme token",
+  );
+  assert.ok(
+    css.includes("background: var(--active-bg, var(--panel-hi))"),
+    "active background falls back to a theme token",
+  );
+  assert.ok(
+    css.includes("background: var(--field-bg, var(--panel))"),
+    "field background falls back to a theme token",
+  );
   for (const token of ["var(--text)", "var(--muted)", "var(--line)"]) {
     assert.ok(css.includes(token), `uses ${token}`);
   }
