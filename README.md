@@ -127,6 +127,8 @@ Type `/` in the chat box to open the command menu.
 | `/skill <name> [prompt]` | Apply a skill to the next message, or to the given prompt now |
 | `/skills` | List available skills |
 
+`/clear` and `/compact` appear in the command menu only after the conversation has started.
+
 A skill invoked with a slash command applies to that request only and does not change the skills selected in Settings.
 
 ## Conversation history

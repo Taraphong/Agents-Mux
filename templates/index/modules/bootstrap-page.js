@@ -34,7 +34,7 @@ import { installAgentProgress } from "./agent-progress.js?v=1";
 import { installChatCore, installChatSend } from "./chat-core.js?v=2";
 import { installHistory } from "./history.js?v=2";
 import { installUiUtils } from "./ui-utils.js?v=1";
-import { installSlashCommands } from "./slash-commands.js?v=2";
+import { installSlashCommands } from "./slash-commands.js?v=3";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=1";
 import { installComposer } from "./composer-page.js?v=1";
@@ -127,6 +127,8 @@ const slashPanel = installSlashCommands({
   getCurrentLanguage: () => currentLanguage,
   resizeInput: (...args) => composerPanel.resizeInput(...args),
   updateSendState: () => composerPanel.updateSendState(),
+  hasConversationStarted: () =>
+    runtime.messages.some((message) => message.role !== "divider"),
 });
 const {
   addCommandResult,

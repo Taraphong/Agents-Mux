@@ -9,10 +9,21 @@ export function installSlashCommands(dependencies) {
     getCurrentLanguage,
     resizeInput,
     updateSendState,
+    hasConversationStarted = () => true,
   } = dependencies;
 const SLASH_COMMANDS = [
-  { name: "clear", usage: "/clear", descKey: "slash.clearDesc" },
-  { name: "compact", usage: "/compact", descKey: "slash.compactDesc" },
+  {
+    name: "clear",
+    usage: "/clear",
+    descKey: "slash.clearDesc",
+    requiresConversation: true,
+  },
+  {
+    name: "compact",
+    usage: "/compact",
+    descKey: "slash.compactDesc",
+    requiresConversation: true,
+  },
   { name: "ping", usage: "/ping", descKey: "slash.pingDesc" },
   {
     name: "skill",
@@ -60,7 +71,10 @@ function clearPendingSkill() {
   updateSkillChip();
 }
 function slashCatalog() {
-  return SLASH_COMMANDS;
+  const started = Boolean(hasConversationStarted());
+  return SLASH_COMMANDS.filter(
+    (item) => !item.requiresConversation || started,
+  );
 }
 function hideSlashMenu() {
   $("slash-menu").hidden = true;

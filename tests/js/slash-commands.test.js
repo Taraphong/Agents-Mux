@@ -55,6 +55,7 @@ function makePanel() {
     createElement: () => new FakeElement(),
   };
   const calls = { newChat: [], compact: 0, resize: 0, sendState: 0 };
+  let conversationStarted = false;
   const panel = installSlashCommands({
     $: (id) => elements[id],
     t: (key, vars) =>
@@ -73,8 +74,16 @@ function makePanel() {
     updateSendState: () => {
       calls.sendState += 1;
     },
+    hasConversationStarted: () => conversationStarted,
   });
-  return { panel, elements, calls };
+  return {
+    panel,
+    elements,
+    calls,
+    setConversationStarted: (value) => {
+      conversationStarted = value;
+    },
+  };
 }
 
 function resultTexts(elements) {
@@ -83,17 +92,34 @@ function resultTexts(elements) {
   );
 }
 
-test("the web slash menu offers exactly the supported commands", () => {
+function slashUsages(elements) {
+  return elements["slash-menu"].children.map(
+    (item) => item.children[0].textContent,
+  );
+}
+
+test("a fresh chat offers the supported commands without /clear or /compact", () => {
   const { panel, elements } = makePanel();
 
   elements.input.value = "/";
   panel.updateSlashMenu();
 
   assert.equal(elements["slash-menu"].hidden, false);
-  const usages = elements["slash-menu"].children.map(
-    (item) => item.children[0].textContent,
-  );
-  assert.deepEqual(usages, [
+  assert.deepEqual(slashUsages(elements), [
+    "/ping",
+    "/skill <name> [prompt]",
+    "/skills",
+  ]);
+});
+
+test("the slash menu adds /clear and /compact once the chat has started", () => {
+  const { panel, elements, setConversationStarted } = makePanel();
+
+  setConversationStarted(true);
+  elements.input.value = "/";
+  panel.updateSlashMenu();
+
+  assert.deepEqual(slashUsages(elements), [
     "/clear",
     "/compact",
     "/ping",
