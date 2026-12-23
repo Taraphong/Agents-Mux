@@ -289,6 +289,7 @@ def test_run_suite_case_timeout_is_error_not_pass():
     assert result["status"] == "error"
     assert result["results"][0]["status"] == "error"
     assert "timed out" in result["results"][0]["error"]
+    assert result["results"][0]["latency_ms"] >= 40
 
 
 def test_timeouts_use_a_bounded_shared_daemon_pool():

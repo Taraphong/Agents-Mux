@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import core.mcp.manager as mcp_manager_module
 import core.settings as settings_module
 from core.mcp.config import MCP_SECRET_MASK, masked_mcp_servers, validate_mcp_servers
 from core.mcp.manager import mcp_manager
@@ -126,28 +127,25 @@ def test_masked_settings_payload_round_trip_keeps_secrets():
     assert updated["mcp_servers"]["fake"]["env"]["ECHO_TOKEN"] == secret
 
 
-def test_masked_settings_payload_keeps_plain_args_visible_and_restores_secret_args():
-    server = fake_server(
-        args=[FAKE_SERVER, "normal", "--token", "arg-secret-value", "server"]
-    )
+def test_masked_settings_payload_masks_all_args_and_round_trips():
+    args = [FAKE_SERVER, "normal", "--token", "arg-secret-value", "server"]
+    server = fake_server(args=args)
     current = active_settings(server=server)
     masked = masked_mcp_servers(current)
+    assert masked["fake"]["command"] == MCP_SECRET_MASK
     assert masked["fake"]["args"] == [
-        FAKE_SERVER,
-        "normal",
-        "--token",
+        f"{MCP_SECRET_MASK}#0",
+        f"{MCP_SECRET_MASK}#1",
+        f"{MCP_SECRET_MASK}#2",
         f"{MCP_SECRET_MASK}#3",
-        "server",
+        f"{MCP_SECRET_MASK}#4",
     ]
-    assert "arg-secret-value" not in json.dumps(masked)
+    text = json.dumps(masked)
+    assert "arg-secret-value" not in text
+    assert "normal" not in text
     updated = apply_settings_payload(current, {"mcp_servers": masked})
-    assert updated["mcp_servers"]["fake"]["args"] == [
-        FAKE_SERVER,
-        "normal",
-        "--token",
-        "arg-secret-value",
-        "server",
-    ]
+    assert updated["mcp_servers"]["fake"]["command"] == sys.executable
+    assert updated["mcp_servers"]["fake"]["args"] == args
 
 
 def test_invalid_mcp_save_is_rejected_with_a_localized_key():
@@ -278,3 +276,83 @@ def test_test_server_reports_errors_with_categories():
     with pytest.raises(McpError) as caught:
         mcp_manager.test_server("missing", settings)
     assert caught.value.category == "config"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError("disk"), TypeError("shape"), AttributeError("missing")],
+)
+def test_unexpected_client_errors_become_categorized_mcp_errors(monkeypatch, error):
+    class BrokenClient:
+        def initialize(self):
+            pass
+
+        def list_tools(self):
+            raise error
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        mcp_manager_module, "create_client", lambda server: BrokenClient()
+    )
+    settings = active_settings()
+    mcp_manager.settings_changed(settings)
+    names = {item["name"] for item in tool_definitions(settings)}
+    assert "mcp__fake__echo" not in names
+    server = mcp_manager.status(settings)["servers"][0]
+    assert server["error"]["category"] == "protocol"
+    assert type(error).__name__ in server["error"]["message"]
+
+
+def test_unexpected_tool_name_failures_become_categorized_mcp_errors(monkeypatch):
+    class BrokenToolsClient:
+        def initialize(self):
+            pass
+
+        def list_tools(self):
+            return [object()]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        mcp_manager_module, "create_client", lambda server: BrokenToolsClient()
+    )
+    settings = active_settings()
+    mcp_manager.settings_changed(settings)
+    assert mcp_manager.tool_definitions(settings) == []
+    server = mcp_manager.status(settings)["servers"][0]
+    assert server["error"]["category"] == "protocol"
+    assert "TypeError" in server["error"]["message"]
+
+
+def test_unexpected_call_tool_failures_become_categorized_mcp_errors(monkeypatch):
+    class BrokenCallClient:
+        def initialize(self):
+            pass
+
+        def list_tools(self):
+            return [
+                {
+                    "name": "echo",
+                    "description": "",
+                    "inputSchema": {"type": "object", "properties": {}},
+                }
+            ]
+
+        def call_tool(self, name, arguments):
+            raise OSError("pipe closed")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        mcp_manager_module, "create_client", lambda server: BrokenCallClient()
+    )
+    settings = active_settings()
+    mcp_manager.settings_changed(settings)
+    with pytest.raises(McpError) as caught:
+        mcp_manager.call_tool("mcp__fake__echo", {}, settings)
+    assert caught.value.category == "protocol"
+    assert "OSError" in caught.value.message

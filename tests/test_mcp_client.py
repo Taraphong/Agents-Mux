@@ -4,6 +4,7 @@ import io
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -299,6 +300,24 @@ def test_http_client_caps_response_body_size(http_server_url):
         assert "too large" in caught.value.message
     finally:
         client.close()
+
+
+def test_stdio_eof_is_reported_even_when_the_queue_is_full():
+    client = StdioMcpClient({"command": "python3", "args": [], "timeout_seconds": 5})
+    client._process = SimpleNamespace(stdout=io.BytesIO(b""), poll=lambda: None)
+    try:
+        for index in range(MAX_STDIO_QUEUE_SIZE):
+            client._messages.put_nowait(f"junk-{index}")
+        client._read_loop()
+        assert client._messages.full()
+        started = time.monotonic()
+        with pytest.raises(McpError) as caught:
+            client._wait_for_response(1)
+        assert caught.value.category == "protocol"
+        assert "closed" in caught.value.message.lower()
+        assert time.monotonic() - started < 1
+    finally:
+        client._process = None
 
 
 def test_stdio_reader_drops_oversized_lines_and_bounds_the_queue():

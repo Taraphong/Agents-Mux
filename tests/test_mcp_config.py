@@ -6,6 +6,7 @@ from core.mcp.config import (
     MAX_PUBLIC_TOOL_NAME_CHARS,
     MCP_SECRET_MASK,
     McpConfigError,
+    _arg_secret_indexes,
     masked_mcp_servers,
     mcp_config_hash,
     mcp_public_tool_name,
@@ -197,33 +198,72 @@ def test_tool_allowlist_empty_means_all_and_names_are_enforced():
     assert mcp_tool_allowlisted({"tool_allowlist": ["echo"]}, "other") is False
 
 
-def test_masked_servers_hide_secret_args_and_keep_plain_args_visible():
+def test_masked_servers_mask_every_stdio_arg_and_command():
     settings = {
         "mcp_servers": validate_mcp_servers(
             {
                 "local": stdio_server(
+                    command="mysql",
                     args=[
                         "-y",
                         "--token",
                         "secret-value",
                         "--token=inline-secret",
+                        "--pass",
+                        "hunter2",
+                        "-p",
+                        "short-secret",
+                        "-pAttachedSecret",
+                        "positional-token",
                         "server",
-                    ]
+                    ],
                 )
             }
         )
     }
     masked = masked_mcp_servers(settings)
+    assert masked["local"]["command"] == MCP_SECRET_MASK
     assert masked["local"]["args"] == [
-        "-y",
-        "--token",
+        f"{MCP_SECRET_MASK}#0",
+        f"{MCP_SECRET_MASK}#1",
         f"{MCP_SECRET_MASK}#2",
         f"--token={MCP_SECRET_MASK}#3",
-        "server",
+        f"{MCP_SECRET_MASK}#4",
+        f"{MCP_SECRET_MASK}#5",
+        f"{MCP_SECRET_MASK}#6",
+        f"{MCP_SECRET_MASK}#7",
+        f"{MCP_SECRET_MASK}#8",
+        f"{MCP_SECRET_MASK}#9",
+        f"{MCP_SECRET_MASK}#10",
     ]
-    assert "secret-value" not in str(masked)
-    assert "inline-secret" not in str(masked)
-    assert "-y" in masked["local"]["args"]
+    text = str(masked)
+    for secret in (
+        "mysql",
+        "-y",
+        "secret-value",
+        "inline-secret",
+        "hunter2",
+        "short-secret",
+        "AttachedSecret",
+        "positional-token",
+        "server",
+    ):
+        assert secret not in text
+
+
+def test_secret_detection_handles_dash_values_pass_short_flags_and_help():
+    args = [
+        "--token",
+        "-abc123",
+        "--pass",
+        "hunter2",
+        "-p",
+        "short",
+        "-pAttached",
+        "--help",
+    ]
+    assert _arg_secret_indexes(args) == {1, 3, 5, 6}
+    assert _arg_secret_indexes(["--token", "--help"]) == set()
 
 
 def test_saving_masked_args_keeps_the_stored_values():
@@ -232,16 +272,16 @@ def test_saving_masked_args_keeps_the_stored_values():
     )
     masked = masked_mcp_servers({"mcp_servers": previous})
     assert masked["local"]["args"] == [
-        "-y",
-        "--token",
+        f"{MCP_SECRET_MASK}#0",
+        f"{MCP_SECRET_MASK}#1",
         f"{MCP_SECRET_MASK}#2",
-        "server",
+        f"{MCP_SECRET_MASK}#3",
     ]
     updated = validate_mcp_servers(masked, previous)
     assert updated["local"]["args"] == ["-y", "--token", "real-secret", "server"]
 
 
-def test_masked_args_stay_bound_after_deleting_reordering_or_moving_them():
+def test_masked_args_stay_bound_after_deleting_reordering_or_editing_them():
     previous = validate_mcp_servers(
         {"local": stdio_server(args=["-y", "--token", "real-secret", "server"])}
     )
@@ -255,11 +295,27 @@ def test_masked_args_stay_bound_after_deleting_reordering_or_moving_them():
         previous,
     )
     assert reordered["local"]["args"] == ["server", "--token", "real-secret"]
-    moved = validate_mcp_servers(
-        {"local": stdio_server(args=[f"--url={MCP_SECRET_MASK}#2", "server"])},
+    edited = validate_mcp_servers(
+        {"local": stdio_server(args=[f"{MCP_SECRET_MASK}#0", "new-arg"])},
         previous,
     )
-    assert moved["local"]["args"] == ["server"]
+    assert edited["local"]["args"] == ["-y", "new-arg"]
+
+
+def test_a_mask_that_does_not_match_its_stored_argument_is_rejected():
+    previous = validate_mcp_servers(
+        {"local": stdio_server(args=["-y", "--token", "real-secret", "server"])}
+    )
+    with pytest.raises(McpConfigError):
+        validate_mcp_servers(
+            {"local": stdio_server(args=[f"--url={MCP_SECRET_MASK}#2"])},
+            previous,
+        )
+    with pytest.raises(McpConfigError):
+        validate_mcp_servers(
+            {"local": stdio_server(args=[f"{MCP_SECRET_MASK}#9"])},
+            previous,
+        )
 
 
 def test_masked_command_round_trips_and_secret_values_include_args_and_command():
@@ -290,4 +346,18 @@ def test_masked_command_round_trips_and_secret_values_include_args_and_command()
         "key-secret-value",
         "url-secret",
     ):
+        assert secret in values
+
+
+def test_secret_values_include_every_stdio_arg_and_command():
+    previous = validate_mcp_servers(
+        {
+            "local": stdio_server(
+                command="mysql",
+                args=["-y", "-u", "root", "--pass", "hunter2", "-p", "short"],
+            )
+        }
+    )
+    values = mcp_secret_values({"mcp_servers": previous})
+    for secret in ("mysql", "-y", "-u", "root", "--pass", "hunter2", "-p", "short"):
         assert secret in values

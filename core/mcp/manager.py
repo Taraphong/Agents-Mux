@@ -201,7 +201,20 @@ class McpManager:
                     error=type(exc).__name__,
                 )
                 return [], categorized
-            tools = self._public_names(server_id, raw_tools)
+            try:
+                tools = self._public_names(server_id, raw_tools)
+            except Exception as exc:
+                categorized = self._client_error(exc)
+                self._close_state(state)
+                state["error"] = categorized
+                state["error_at"] = time.monotonic()
+                log_event(
+                    "mcp.list_failed",
+                    "Could not list tools from an MCP server",
+                    server=server_id,
+                    error=type(exc).__name__,
+                )
+                return [], categorized
             state["tools"] = tools
             state["fetched_at"] = time.monotonic()
             state["error"] = None

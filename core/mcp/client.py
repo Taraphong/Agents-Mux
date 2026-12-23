@@ -97,6 +97,7 @@ class StdioMcpClient:
         self._request_lock = threading.RLock()
         self._next_id = 0
         self._closed = False
+        self._eof = threading.Event()
 
     def start(self) -> None:
         """Start the child process once if it is not running."""
@@ -120,6 +121,7 @@ class StdioMcpClient:
             ) from exc
         self._closed = False
         self._messages = queue.Queue(maxsize=MAX_STDIO_QUEUE_SIZE)
+        self._eof = threading.Event()
         self._reader = threading.Thread(
             target=self._read_loop, name="mcp-stdio-reader", daemon=True
         )
@@ -141,7 +143,9 @@ class StdioMcpClient:
     def _read_loop(self) -> None:
         process = self._process
         messages = self._messages
+        eof = self._eof
         if process is None or process.stdout is None:
+            eof.set()
             self._enqueue(messages, None)
             return
         try:
@@ -160,6 +164,9 @@ class StdioMcpClient:
         except (OSError, ValueError):
             pass
         finally:
+            # A bounded queue can be full at EOF and drop the None sentinel,
+            # so the event is the reliable end-of-stream signal for waiters.
+            eof.set()
             self._enqueue(messages, None)
 
     def _write(self, payload: dict[str, Any]) -> None:
@@ -185,6 +192,8 @@ class StdioMcpClient:
             try:
                 raw = self._messages.get(timeout=min(0.2, remaining))
             except queue.Empty:
+                if self._eof.is_set():
+                    raise McpError("protocol", "The MCP server closed the connection")
                 if self._process is not None and self._process.poll() is not None:
                     raise McpError("protocol", "The MCP server exited unexpectedly")
                 continue
