@@ -250,6 +250,27 @@ test("typing /skill suggests matching skills with their descriptions", async () 
   }
 });
 
+test("settings-loaded skills keep short descriptions in the /skill menu", async () => {
+  const { panel, elements } = makePanel();
+  const longText =
+    "This description keeps going and going without a period ".repeat(4).trim();
+
+  panel.availableSkills = [
+    { name: "tester", description: "Runs the test suite. Use before merging." },
+    { name: "long-skill", description: longText },
+  ];
+  elements.input.value = "/skill ";
+  await panel.updateSlashMenu();
+
+  const descriptions = elements["slash-menu"].children.map(
+    (item) => item.children[1].textContent,
+  );
+  assert.deepEqual(descriptions[0], "Runs the test suite.");
+  assert.ok(descriptions[1].endsWith("…"));
+  assert.ok(descriptions[1].length <= 120);
+  assert.deepEqual(panel.availableSkills, ["tester", "long-skill"]);
+});
+
 test("selecting /skill and a skill suggestion fills the input", async () => {
   const { panel, elements } = makePanel();
   panel.availableSkills = ["tester", "reviewer"];

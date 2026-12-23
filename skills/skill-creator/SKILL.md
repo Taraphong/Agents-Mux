@@ -15,10 +15,13 @@ follow in this project.
    when a missing choice changes the result.
 2. Choose a short lowercase name with hyphens, such as `log-triage`. The folder
    is `skills/<name>/` and its `SKILL.md` is the entrypoint.
-3. Write a catalog description for frontmatter: what the skill does plus the
-   trigger conditions, keywords, and phrases that mean it should be used. Keep
-   it under 600 characters and include Thai trigger phrases when users may ask
-   in Thai. The catalog shows only `name` and `description`.
+3. Write a catalog description for frontmatter. Start with one short sentence
+   that says what the skill does: that sentence is shown under `/skill <name>`
+   in the chat suggestion menu. Then add the trigger conditions, keywords, and
+   phrases that mean the skill should be used. Keep the whole description under
+   600 characters and include Thai trigger phrases when users may ask in Thai.
+   The catalog shows only `name` and `description`; never create a skill
+   without a description.
 4. Draft the `SKILL.md` body starting with a title, then these sections in order:
    - `## Step-by-Step Workflow` — numbered steps with exact commands or tool
      calls and the relative path of any resource each step needs.
@@ -63,6 +66,10 @@ follow in this project.
 - Keep one job per skill. If a workflow grows into separate domains, create
   separate skills and name the handoff between them instead of making one giant
   guide.
+- Every new or updated skill must have a concise description in the `SKILL.md`
+  frontmatter. The first sentence is the short summary shown in `/skill`
+  suggestions, so describe what the skill does instead of repeating a generic
+  usage label.
 - Skills are plain instruction text for the model. They do not grant new tools,
   permissions, network access, or secrets; use the tools the app already
   provides and state when approval or user input is required.

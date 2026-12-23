@@ -90,6 +90,30 @@ function renderSlashMenu() {
   });
   menu.hidden = false;
 }
+function setSkillCatalog(details) {
+  const names = [];
+  const descriptions = {};
+  for (const item of Array.isArray(details) ? details : []) {
+    if (typeof item === "string") {
+      if (item) names.push(item);
+      continue;
+    }
+    if (!item || !item.name) continue;
+    const name = String(item.name);
+    names.push(name);
+    if (item.description) descriptions[name] = String(item.description);
+  }
+  availableSkills = names;
+  skillDescriptions = descriptions;
+}
+function shortSkillDescription(text, limit = 120) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const sentence = clean.match(/^(.+?[.!?])(?:\s|$)/)?.[1] || clean;
+  return sentence.length > limit
+    ? `${sentence.slice(0, limit - 1).trimEnd()}…`
+    : sentence;
+}
 function skillMenuQuery(value) {
   const match = value.match(/^\/skill[ \t]+(\S*)$/i);
   return match ? match[1].toLowerCase() : null;
@@ -107,7 +131,7 @@ function skillMenuItems(query) {
     kind: "skill",
     name,
     usage: `/skill ${name}`,
-    description: skillDescriptions[name] || "",
+    description: shortSkillDescription(skillDescriptions[name]),
     descKey: "slash.skillDesc",
   }));
 }
@@ -222,19 +246,7 @@ async function refreshAvailableSkills() {
       const response = await fetch("/api/settings");
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const settings = await response.json();
-      const details = Array.isArray(settings.available_skills)
-        ? settings.available_skills
-        : [];
-      availableSkills = details
-        .map((item) => (typeof item === "string" ? item : item?.name))
-        .filter(Boolean)
-        .map(String);
-      skillDescriptions = {};
-      for (const item of details) {
-        if (item && typeof item === "object" && item.name && item.description) {
-          skillDescriptions[String(item.name)] = String(item.description);
-        }
-      }
+      setSkillCatalog(settings.available_skills || []);
       defaultSkills = Array.isArray(settings.skills)
         ? settings.skills.map(String)
         : defaultSkills;
@@ -344,8 +356,7 @@ async function runSlashCommand(raw) {
       return availableSkills;
     },
     set availableSkills(value) {
-      availableSkills = value;
-      skillDescriptions = {};
+      setSkillCatalog(value);
     },
     setDefaultSkills(value) {
       defaultSkills = value;

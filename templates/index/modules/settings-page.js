@@ -706,7 +706,7 @@ function applyChatMeta(settings) {
     updateChatModelButton();
   }
   if (Array.isArray(settings.available_skills)) {
-    setAvailableSkills(settings.available_skills.map((item) => item.name));
+    setAvailableSkills(settings.available_skills);
   }
   if (Array.isArray(settings.skills)) {
     setDefaultSkills(settings.skills.map(String));
@@ -799,7 +799,7 @@ async function loadSettings() {
   // The provider selectors and Base URL defaults come from the catalog, so
   // they must be in place before the saved provider is selected below.
   applyProviderCatalog(s.providers);
-  setAvailableSkills((s.available_skills || []).map((skill) => skill.name));
+  setAvailableSkills(s.available_skills || []);
   setDefaultSkills(Array.isArray(s.skills) ? s.skills.map(String) : []);
   const connection = getConnectionState();
   connection.provider = s.provider ?? connection.provider;
