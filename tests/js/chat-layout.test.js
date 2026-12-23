@@ -45,6 +45,35 @@ test("a fresh chat centers the composer and keeps the mode switch above it", asy
   assert.ok(css.includes("chat-brand-spin"));
 });
 
+test("the running-turn token counter is gone from the page", async () => {
+  const index = await readFile(
+    new URL("../../templates/index/index.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/index.css", import.meta.url),
+    "utf8",
+  );
+  const live = await readFile(
+    new URL("../../templates/index/modules/live-updates-page.js", import.meta.url),
+    "utf8",
+  );
+  const chatSend = await readFile(
+    new URL("../../templates/index/modules/chat-send.js", import.meta.url),
+    "utf8",
+  );
+  const dictionary = await readFile(
+    new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!index.includes("live-tokens"));
+  assert.ok(!css.includes(".live-tokens"));
+  assert.ok(!live.includes("liveTurnTokens"));
+  assert.ok(!live.includes("addLiveTokens"));
+  assert.ok(!chatSend.includes("addLiveTokens"));
+  assert.ok(!dictionary.includes('"live.tokensTurn"'));
+});
+
 test("sending the first message returns the composer to the bottom with motion", async () => {
   const source = await readFile(
     new URL("../../templates/index/modules/chat-core.js", import.meta.url),

@@ -491,8 +491,6 @@ const livePanel = installLiveUpdates({
 const {
   hideSettingsBanner,
   logsRefresh,
-  resetLiveTokens,
-  addLiveTokens,
   refreshLiveState,
 } = livePanel;
 const taskQueuePanel = installTaskQueue({
@@ -620,8 +618,6 @@ const chatSendPanel = installChatSend({
   updateSendState,
   updateSkillChip,
   setChatModelFallback,
-  resetLiveTokens,
-  addLiveTokens,
   rememberRunningTurn,
   forgetRunningTurn,
   savedActiveTurns,

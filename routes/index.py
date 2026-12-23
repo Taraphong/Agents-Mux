@@ -3555,9 +3555,6 @@ def _execute_tool_batch(
     calls ran. Each finished call is reported through ``emit`` (SSE) and logged
     with the turn id, round, call id and duration so a chain is traceable.
     """
-    if usage:
-        # The page shows the tokens this turn has spent so far while it works.
-        context.emit("usage", {"turn_id": context.turn_id, "usage": usage})
     gated_call = _gated_tool_call(tool_requests, context.settings, context.command_mode)
     if gated_call is not None:
         return "halt", (
