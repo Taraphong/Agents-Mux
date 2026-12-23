@@ -54,6 +54,112 @@ export function evalComparisonSummary(comparison, t) {
 }
 
 /**
+ * Render one saved run: summary stats, comparison with the previous run and
+ * one details block per case with its checks, judge verdict and answer.
+ *
+ * @param {Record<string, any>} run
+ * @param {(key: string, vars?: Record<string, unknown>) => string} t
+ * @param {(value: unknown) => string} escapeHtml
+ */
+export function evalRunDetailHtml(run, t, escapeHtml) {
+  const results = Array.isArray(run.results) ? run.results : [];
+  const provider = String(run.provider || "");
+  const model = String(run.model || "");
+  const meta = [String(run.run_id || ""), String(run.created_at || "")];
+  if (provider || model) {
+    meta.push(
+      t("eval.providerModel", {
+        provider: provider || "-",
+        model: model || "-",
+      }),
+    );
+  }
+  const stats = [
+    { label: t("eval.statPassed"), value: String(Number(run.passed) || 0) },
+    { label: t("eval.statFailed"), value: String(Number(run.failed) || 0) },
+    { label: t("eval.statErrors"), value: String(Number(run.errored) || 0) },
+    {
+      label: t("eval.statDuration"),
+      value: t("eval.durationValue", { ms: Number(run.duration_ms) || 0 }),
+    },
+  ];
+  const comparison = evalComparisonSummary(run.comparison, t);
+  const casesHtml = results
+    .map((/** @type {any} */ item) => {
+      const status = String((item && item.status) || "");
+      const open = status !== "passed" ? " open" : "";
+      const checks = Array.isArray(item && item.checks) ? item.checks : [];
+      const checksHtml = checks.length
+        ? `<div class="eval-checks"><strong>${escapeHtml(t("eval.caseChecks"))}</strong>${checks
+            .map((/** @type {any} */ check) => {
+              const passed = Boolean(check && check.passed);
+              const type = String((check && check.type) || "");
+              const detail = String((check && check.detail) || "");
+              return `<div class="eval-check ${passed ? "passed" : "failed"}">
+                  <span class="eval-badge ${passed ? "passed" : "failed"}">${escapeHtml(
+                    passed ? t("eval.checkPassed") : t("eval.checkFailed"),
+                  )}</span>
+                  <code>${escapeHtml(type)}</code>
+                  <span>${escapeHtml(detail)}</span>
+                </div>`;
+            })
+            .join("")}</div>`
+        : "";
+      const judge =
+        item && item.judge && typeof item.judge === "object"
+          ? item.judge
+          : null;
+      let judgeHtml = "";
+      if (judge) {
+        const parts = [];
+        if (typeof judge.score === "number") {
+          parts.push(t("eval.judgeScore", { score: judge.score }));
+        }
+        if (judge.reason) parts.push(String(judge.reason));
+        if (judge.error) {
+          parts.push(t("eval.judgeError", { error: String(judge.error) }));
+        }
+        if (judge.detail && !judge.reason) parts.push(String(judge.detail));
+        judgeHtml = `<div class="eval-judge"><strong>${escapeHtml(t("eval.caseJudge"))}</strong><span>${escapeHtml(parts.join(" · "))}</span></div>`;
+      }
+      const answer = String((item && item.answer) || "");
+      const error = String((item && item.error) || "");
+      return `<details class="eval-case"${open}>
+          <summary>
+            <span class="eval-case-id">${escapeHtml(String((item && item.id) || ""))}</span>
+            <span class="eval-badge ${evalStatusClass(status)}">${escapeHtml(evalStatusLabel(status, t))}</span>
+            <small>${escapeHtml(t("eval.caseLatency", { ms: Number(item && item.latency_ms) || 0 }))}</small>
+          </summary>
+          <div class="eval-case-body">
+            ${error ? `<p class="eval-case-error"><strong>${escapeHtml(t("eval.caseError"))}</strong> ${escapeHtml(error)}</p>` : ""}
+            ${checksHtml}
+            ${judgeHtml}
+            <div class="eval-answer">
+              <strong>${escapeHtml(t("eval.caseAnswer"))}</strong>
+              ${answer ? `<pre>${escapeHtml(answer)}</pre>` : `<p class="hint">${escapeHtml(t("eval.noAnswer"))}</p>`}
+            </div>
+          </div>
+        </details>`;
+    })
+    .join("");
+  return `
+      <div class="eval-detail-head">
+        <h3>${escapeHtml(String(run.suite_name || run.suite_id || t("eval.detailTitle")))}</h3>
+        <span class="eval-badge ${evalStatusClass(run.status)}">${escapeHtml(evalStatusLabel(run.status, t))}</span>
+      </div>
+      <p class="hint eval-detail-meta">${escapeHtml(meta.filter(Boolean).join(" · "))}</p>
+      <div class="eval-stats">${stats
+        .map(
+          (stat) =>
+            `<span><strong>${escapeHtml(stat.label)}</strong> ${escapeHtml(stat.value)}</span>`,
+        )
+        .join("")}</div>
+      ${comparison ? `<p class="hint eval-comparison"><strong>${escapeHtml(t("eval.comparisonTitle"))}</strong> ${escapeHtml(comparison)}</p>` : ""}
+      <div class="eval-cases">${casesHtml || `<p class="hint">${escapeHtml(t("eval.noCases"))}</p>`}</div>
+    `;
+}
+
+/**
  * @param {{ $: (id: string) => HTMLElement | null, t: (key: string, vars?: Record<string, unknown>) => string, escapeHtml: (value: unknown) => string, showNotice: (text: string, error?: boolean) => void }} dependencies
  */
 export function installEval({ $, t, escapeHtml, showNotice }) {
@@ -217,101 +323,7 @@ export function installEval({ $, t, escapeHtml, showNotice }) {
       container.innerHTML = `<p class="hint">${escapeHtml(t("eval.noSelection"))}</p>`;
       return;
     }
-    const results = Array.isArray(run.results) ? run.results : [];
-    const provider = String(run.provider || "");
-    const model = String(run.model || "");
-    const meta = [String(run.run_id || ""), String(run.created_at || "")];
-    if (provider || model) {
-      meta.push(
-        t("eval.providerModel", {
-          provider: provider || "-",
-          model: model || "-",
-        }),
-      );
-    }
-    const stats = [
-      { label: t("eval.statPassed"), value: String(Number(run.passed) || 0) },
-      { label: t("eval.statFailed"), value: String(Number(run.failed) || 0) },
-      { label: t("eval.statErrors"), value: String(Number(run.errored) || 0) },
-      {
-        label: t("eval.statDuration"),
-        value: t("eval.durationValue", { ms: Number(run.duration_ms) || 0 }),
-      },
-    ];
-    const comparison = evalComparisonSummary(run.comparison, t);
-    const casesHtml = results
-      .map((/** @type {any} */ item) => {
-        const status = String((item && item.status) || "");
-        const open = status !== "passed" ? " open" : "";
-        const checks = Array.isArray(item && item.checks) ? item.checks : [];
-        const checksHtml = checks.length
-          ? `<div class="eval-checks"><strong>${escapeHtml(t("eval.caseChecks"))}</strong>${checks
-              .map((/** @type {any} */ check) => {
-                const passed = Boolean(check && check.passed);
-                const type = String((check && check.type) || "");
-                const detail = String((check && check.detail) || "");
-                return `<div class="eval-check ${passed ? "passed" : "failed"}">
-                  <span class="eval-badge ${passed ? "passed" : "failed"}">${escapeHtml(
-                    passed ? t("eval.checkPassed") : t("eval.checkFailed"),
-                  )}</span>
-                  <code>${escapeHtml(type)}</code>
-                  <span>${escapeHtml(detail)}</span>
-                </div>`;
-              })
-              .join("")}</div>`
-          : "";
-        const judge =
-          item && item.judge && typeof item.judge === "object"
-            ? item.judge
-            : null;
-        let judgeHtml = "";
-        if (judge) {
-          const parts = [];
-          if (typeof judge.score === "number") {
-            parts.push(t("eval.judgeScore", { score: judge.score }));
-          }
-          if (judge.reason) parts.push(String(judge.reason));
-          if (judge.error) {
-            parts.push(t("eval.judgeError", { error: String(judge.error) }));
-          }
-          if (judge.detail && !judge.reason) parts.push(String(judge.detail));
-          judgeHtml = `<div class="eval-judge"><strong>${escapeHtml(t("eval.caseJudge"))}</strong><span>${escapeHtml(parts.join(" · "))}</span></div>`;
-        }
-        const answer = String((item && item.answer) || "");
-        const error = String((item && item.error) || "");
-        return `<details class="eval-case"${open}>
-          <summary>
-            <span class="eval-case-id">${escapeHtml(String((item && item.id) || ""))}</span>
-            <span class="eval-badge ${evalStatusClass(status)}">${escapeHtml(evalStatusLabel(status, t))}</span>
-            <small>${escapeHtml(t("eval.caseLatency", { ms: Number(item && item.latency_ms) || 0 }))}</small>
-          </summary>
-          <div class="eval-case-body">
-            ${error ? `<p class="eval-case-error"><strong>${escapeHtml(t("eval.caseError"))}</strong> ${escapeHtml(error)}</p>` : ""}
-            ${checksHtml}
-            ${judgeHtml}
-            <div class="eval-answer">
-              <strong>${escapeHtml(t("eval.caseAnswer"))}</strong>
-              ${answer ? `<pre>${escapeHtml(answer)}</pre>` : `<p class="hint">${escapeHtml(t("eval.noAnswer"))}</p>`}
-            </div>
-          </div>
-        </details>`;
-      })
-      .join("");
-    container.innerHTML = `
-      <div class="eval-detail-head">
-        <h3>${escapeHtml(String(run.suite_name || run.suite_id || t("eval.detailTitle")))}</h3>
-        <span class="eval-badge ${evalStatusClass(run.status)}">${escapeHtml(evalStatusLabel(run.status, t))}</span>
-      </div>
-      <p class="hint eval-detail-meta">${escapeHtml(meta.filter(Boolean).join(" · "))}</p>
-      <div class="eval-stats">${stats
-        .map(
-          (stat) =>
-            `<span><strong>${escapeHtml(stat.label)}</strong> ${escapeHtml(stat.value)}</span>`,
-        )
-        .join("")}</div>
-      ${comparison ? `<p class="hint eval-comparison"><strong>${escapeHtml(t("eval.comparisonTitle"))}</strong> ${escapeHtml(comparison)}</p>` : ""}
-      <div class="eval-cases">${casesHtml || `<p class="hint">${escapeHtml(t("eval.noCases"))}</p>`}</div>
-    `;
+    container.innerHTML = evalRunDetailHtml(run, t, escapeHtml);
   }
 
   async function loadSuites() {
