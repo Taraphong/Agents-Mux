@@ -1,12 +1,12 @@
 @import "./styles/image-editor.css";
-@import "./styles/logs.css";
+@import "./styles/logs.css?v=1";
 @import "./styles/eval.css?v=2";
 /* The version query only makes the URL distinct from the copies browsers
    cached before nested assets revalidated; the server keeps these no-cache
    because the value is not the file's mtime. */
-@import "./styles/chat.css?v=4";
-@import "./styles/settings.css?v=1";
-@import "./styles/history.css?v=1";
+@import "./styles/chat.css?v=5";
+@import "./styles/settings.css?v=2";
+@import "./styles/history.css?v=2";
 
 :root {
   color-scheme: dark;
@@ -145,9 +145,10 @@ aside {
   display: inline-block;
   margin-left: 6px;
   padding: 2px 8px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(34, 197, 94, 0.18);
-  color: #4ade80;
+  background: var(--panel-hi);
+  color: var(--text);
   font-size: 0.72rem;
   vertical-align: middle;
 }
@@ -380,12 +381,12 @@ label span.label-inline {
   align-items: center;
 }
 input[type="range"] {
-  accent-color: #6366f1;
+  accent-color: var(--text);
   padding: 0;
 }
 .range-value {
   width: 45px;
-  color: #a5b4fc;
+  color: var(--text);
 }
 .actions {
   display: flex;
@@ -742,10 +743,7 @@ textarea::placeholder {
     overflow-wrap: anywhere;
   }
   .log-row + .log-row {
-    border-top: 1px solid rgba(148, 163, 184, 0.12);
-  }
-  body.light-theme .log-row + .log-row {
-    border-top-color: rgba(51, 65, 85, 0.14);
+    border-top: 1px solid var(--line-soft);
   }
   .log-command,
   .log-message,
@@ -760,10 +758,7 @@ textarea::placeholder {
   .log-details {
     margin-top: 2px;
     padding-left: 8px;
-    border-left: 2px solid rgba(148, 163, 184, 0.25);
-  }
-  body.light-theme .log-details {
-    border-left-color: rgba(51, 65, 85, 0.25);
+    border-left: 2px solid var(--line);
   }
   .layout {
     /* Phones have no visible header: reserve a band for the menu button so it
@@ -1134,7 +1129,7 @@ body.light-theme .schedule-item {
 body.light-theme .assistant,
 body.light-theme .assistant strong,
 body.light-theme .assistant div {
-  color: #172033;
+  color: var(--text);
 }
 body.light-theme .assistant-shell .assistant {
   background: #ffffff;
@@ -1225,49 +1220,41 @@ body.light-theme .header-icon:hover {
   color: #172033;
 }
 body.light-theme .log-row strong {
-  color: #1d4ed8;
+  color: var(--text);
 }
 body.light-theme .logs-list {
-  --log-bg: #f8fafc;
-  --log-border: #cbd5e1;
-  --log-text: #334155;
-  --log-accent: #1d4ed8;
-  --log-muted: #64748b;
-  --log-number: #94a3b8;
-  --log-message: #1e293b;
-  --log-details: #475569;
-  box-shadow: inset 0 1px 14px rgba(51, 65, 85, 0.08);
+  box-shadow: none;
 }
 body.light-theme .log-prompt {
-  color: #15803d;
+  color: var(--text);
 }
 body.light-theme .cron-help summary {
-  color: #1d4ed8;
+  color: var(--muted);
 }
 body.light-theme .cron-help code {
-  color: #0a6b52;
-  background: #e8f6f0;
+  color: var(--text);
+  background: var(--field-bg);
 }
 body.light-theme .range-value {
-  color: #27327f;
+  color: var(--text);
 }
 body.light-theme .notice {
-  background: #e7f8f0;
-  color: #0a6b52;
-  border: 1px solid #9fdcc4;
+  background: var(--panel-hi);
+  color: var(--text);
+  border: 1px solid var(--line);
 }
 body.light-theme .assistant-mark {
-  color: #4338ca;
-  background: #eef0ff;
-  border-color: #c2c9f5;
+  color: var(--text);
+  background: var(--panel-hi);
+  border-color: var(--line);
   box-shadow: none;
 }
 body.light-theme .session-divider {
-  color: #4a5768;
+  color: var(--muted);
 }
 body.light-theme .session-divider::before,
 body.light-theme .session-divider::after {
-  background: #d9e1eb;
+  background: var(--line);
 }
 body.light-theme select option {
   background: #ffffff;
@@ -1500,8 +1487,8 @@ body.light-theme .command-result {
   white-space: nowrap;
 }
 .auth-key-output {
-  background: #0b1020;
-  border: 1px solid #2b3a5e;
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px 14px;
   display: grid;
@@ -1511,13 +1498,13 @@ body.light-theme .command-result {
 .auth-key-output code {
   font-size: 1.1rem;
   letter-spacing: 0.12em;
-  color: #7dd3fc;
+  color: var(--text);
   word-break: break-all;
 }
 .auth-subtitle {
   font-size: 0.92rem;
   margin: 14px 0 6px;
-  color: #cbd5e1;
+  color: var(--muted);
 }
 .auth-session-row {
   display: flex;
@@ -1525,7 +1512,7 @@ body.light-theme .command-result {
   align-items: center;
   justify-content: space-between;
   padding: 10px 0;
-  border-top: 1px solid #24304a;
+  border-top: 1px solid var(--line);
 }
 .auth-session-info {
   display: grid;
@@ -1533,24 +1520,24 @@ body.light-theme .command-result {
   min-width: 0;
 }
 .auth-session-info small {
-  color: #94a3b8;
+  color: var(--muted);
 }
 .auth-session-row button {
   padding: 6px 10px;
   font-size: 0.8rem;
 }
 body.light-theme .auth-key-output {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: var(--panel);
+  border-color: var(--line);
 }
 body.light-theme .auth-key-output code {
-  color: #0369a1;
+  color: var(--text);
 }
 body.light-theme .auth-subtitle {
-  color: #334155;
+  color: var(--muted);
 }
 body.light-theme .auth-session-row {
-  border-color: #e2e8f0;
+  border-color: var(--line);
 }
 .custom-key-list {
   margin-top: 12px;
@@ -1564,7 +1551,7 @@ body.light-theme .auth-session-row {
   align-items: center;
   justify-content: space-between;
   padding: 10px 0;
-  border-top: 1px solid #24304a;
+  border-top: 1px solid var(--line);
 }
 .custom-key-row strong {
   word-break: break-all;
@@ -1574,7 +1561,7 @@ body.light-theme .auth-session-row {
   font-size: 0.8rem;
 }
 body.light-theme .custom-key-row {
-  border-color: #e2e8f0;
+  border-color: var(--line);
 }
 /* Connectors: collapsible service cards in the sidebar view */
 .connector-grid {
@@ -1596,22 +1583,22 @@ body.light-theme .custom-key-row {
 }
 .connector-card {
   padding: 8px;
-  border: 1px solid #24304a;
+  border: 1px solid var(--line);
   border-radius: 12px;
   transition: border-color 0.18s ease;
 }
-/* Only a connected service that the Agent may use gets a green frame. */
+/* A connected service the Agent may use gets the strong theme frame. */
 .connector-card.connected.enabled:not(.failed) {
-  border: 2px solid #22c55e;
+  border: 2px solid var(--text);
 }
-/* A connected service the user turned off gets an orange frame. */
+/* A connected service the user turned off gets a muted frame. */
 .connector-card.connected:not(.enabled) {
-  border: 2px solid #f59e0b;
+  border: 2px solid var(--muted);
 }
-/* A failed Agent call draws a 2px red frame. It follows the orange rule, so
-   an equal specificity keeps the failure colour when both classes are set. */
+/* A failed Agent call draws a dashed frame. It follows the muted rule, so
+   an equal specificity keeps the failure style when both classes are set. */
 .connector-card.connected.failed {
-  border: 2px solid #ef4444;
+  border: 2px dashed var(--text);
 }
 .connector-card .connector-toggle {
   display: flex;
@@ -1650,16 +1637,17 @@ body.light-theme .custom-key-row {
   flex: 0 0 auto;
   font-size: 0.72rem;
   font-weight: 500;
-  color: #94a3b8;
+  color: var(--muted);
 }
 .connector-status.connected {
-  color: #34d399;
+  color: var(--text);
 }
 .connector-status.disabled {
-  color: #fbbf24;
+  color: var(--muted);
 }
 .connector-status.failed {
-  color: #f87171;
+  color: var(--text);
+  font-weight: 700;
 }
 .connector-chevron {
   width: 16px;
@@ -1690,7 +1678,9 @@ body.light-theme .custom-key-row {
 .connector-docs {
   align-self: flex-start;
   font-size: 0.78rem;
-  color: #7dd3fc;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .connector-form {
   display: flex;
@@ -1699,33 +1689,6 @@ body.light-theme .custom-key-row {
 }
 .connector-form .actions {
   margin: 0;
-}
-body.light-theme .connector-card {
-  border-color: #e2e8f0;
-}
-body.light-theme .connector-card.connected.enabled:not(.failed) {
-  border-color: #15803d;
-}
-body.light-theme .connector-card.connected:not(.enabled) {
-  border-color: #b45309;
-}
-body.light-theme .connector-card.connected.failed {
-  border-color: #b91c1c;
-}
-body.light-theme .connector-status {
-  color: #64748b;
-}
-body.light-theme .connector-status.connected {
-  color: #15803d;
-}
-body.light-theme .connector-status.disabled {
-  color: #b45309;
-}
-body.light-theme .connector-status.failed {
-  color: #b91c1c;
-}
-body.light-theme .connector-docs {
-  color: #0369a1;
 }
 /* Settings: model shortlist (provider, search, checked rows) */
 .models-controls {
@@ -1741,7 +1704,7 @@ body.light-theme .connector-docs {
 .models-controls label > span {
   margin-bottom: 5px;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--muted);
 }
 .models-controls select,
 .models-controls input {
@@ -1765,10 +1728,10 @@ body.light-theme .connector-docs {
   align-items: center;
   gap: 7px;
   padding: 4px 11px;
-  border: 1px solid rgba(126, 226, 168, 0.35);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(126, 226, 168, 0.1);
-  color: #a7f3c9;
+  background: var(--panel-hi);
+  color: var(--text);
   font-size: 0.76rem;
   font-weight: 600;
   white-space: nowrap;
@@ -1778,19 +1741,19 @@ body.light-theme .connector-docs {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #7ee2a8;
+  background: var(--text);
 }
 .models-count.restricted {
-  border-color: rgba(252, 211, 77, 0.4);
-  background: rgba(252, 211, 77, 0.1);
-  color: #fde68a;
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
 }
 .models-count.restricted::before {
-  background: #fcd34d;
+  background: var(--muted);
 }
 .models-empty {
   padding: 18px 14px;
-  border: 1px dashed #2c3a57;
+  border: 1px dashed var(--line);
   border-radius: 10px;
   text-align: center;
   margin: 0;
@@ -1803,20 +1766,20 @@ body.light-theme .connector-docs {
   content: "💡 ";
 }
 body.light-theme .models-controls label > span {
-  color: #64748b;
+  color: var(--muted);
 }
 body.light-theme .models-count {
-  border-color: #86efac;
-  background: #dcfce7;
-  color: #166534;
+  border-color: var(--line);
+  background: var(--panel-hi);
+  color: var(--text);
 }
 body.light-theme .models-count.restricted {
-  border-color: #fcd34d;
-  background: #fef3c7;
-  color: #92400e;
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
 }
 body.light-theme .models-empty {
-  border-color: #dbe3ef;
+  border-color: var(--line);
 }
 @media (max-width: 560px) {
   .models-controls {
@@ -2059,10 +2022,7 @@ body.light-theme .attach-button:hover {
     overflow-wrap: anywhere;
   }
   .log-row + .log-row {
-    border-top: 1px solid rgba(148, 163, 184, 0.12);
-  }
-  body.light-theme .log-row + .log-row {
-    border-top-color: rgba(51, 65, 85, 0.14);
+    border-top: 1px solid var(--line-soft);
   }
   .log-command,
   .log-message,
