@@ -51,8 +51,6 @@ export function installChatSend(dependencies) {
     updateSendState,
     updateSkillChip,
     setChatModelFallback,
-    resetLiveTokens,
-    addLiveTokens,
     rememberRunningTurn,
     forgetRunningTurn,
     savedActiveTurns,
@@ -298,7 +296,6 @@ async function sendChatMessage(
   const busyOwner = nextSendSequence();
   setChatBusyOwner(busyOwner);
   setChatBusy(true);
-  resetLiveTokens();
   // The same button is the Stop control now, so it stays enabled and switches
   // its icon/label until the turn ends.
   updateSendState();
@@ -399,10 +396,6 @@ async function sendChatMessage(
       "/api/chat",
       payload,
       (name, event) => {
-        if (name === "usage") {
-          addLiveTokens(event);
-          return;
-        }
         if (!agentMode || !agentProgressCard) return;
         if (name === "tool_start")
           agentProgress.toolStart(agentProgressCard, event);
@@ -607,7 +600,6 @@ async function sendChatMessage(
       activeTurn = null;
       setChatBusy(false);
       setChatBusyOwner(0);
-      resetLiveTokens();
       if (!queued) {
         setPendingSkill(null);
         updateSkillChip();
@@ -642,7 +634,6 @@ async function resumeActiveTurn() {
   const busyOwner = nextSendSequence();
   setChatBusyOwner(busyOwner);
   setChatBusy(true);
-  resetLiveTokens();
   const turn = { id: entry.turn_id, abort: new AbortController() };
   activeTurn = turn;
   addTypingIndicator(entry.started_at);
@@ -679,10 +670,6 @@ async function resumeActiveTurn() {
       throw new Error(data.error || t("chat.error"));
     }
     const final = await readAgentEventStream(response, (name, event) => {
-      if (name === "usage") {
-        addLiveTokens(event);
-        return;
-      }
       if (!agentMode || !agentProgressCard) return;
       if (name === "tool_start")
         agentProgress.toolStart(agentProgressCard, event);
@@ -857,7 +844,6 @@ async function resumeActiveTurn() {
       activeTurn = null;
       setChatBusy(false);
       setChatBusyOwner(0);
-      resetLiveTokens();
       updateSendState();
       $("input").focus();
       context.refresh();
