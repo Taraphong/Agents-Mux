@@ -31,16 +31,16 @@ import { installUpdate } from "./update.js?v=1";
 import { installGeminiLive } from "./gemini-live.js?v=1";
 import { installContext } from "./context.js?v=2";
 import { installAgentProgress } from "./agent-progress.js?v=1";
-import { installChatCore, installChatSend } from "./chat-core.js?v=2";
+import { hasConversationContent, installChatCore, installChatSend } from "./chat-core.js?v=3";
 import { installHistory } from "./history.js?v=2";
 import { installUiUtils } from "./ui-utils.js?v=1";
 import { installSlashCommands } from "./slash-commands.js?v=3";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=1";
 import { installComposer } from "./composer-page.js?v=1";
-import { installNavigation } from "./navigation-page.js?v=1";
+import { installNavigation } from "./navigation-page.js?v=2";
 import { installRuntimeState } from "./runtime-state.js?v=1";
-import { installStartup } from "./startup-page.js?v=1";
+import { installStartup } from "./startup-page.js?v=2";
 import { installWorkOffer } from "./work-offer-page.js?v=1";
 import { installConnection } from "./connection-page.js?v=1";
 
@@ -128,7 +128,7 @@ const slashPanel = installSlashCommands({
   resizeInput: (...args) => composerPanel.resizeInput(...args),
   updateSendState: () => composerPanel.updateSendState(),
   hasConversationStarted: () =>
-    runtime.messages.some((message) => message.role !== "divider"),
+    hasConversationContent(runtime.messages, $("messages")),
 });
 const {
   addCommandResult,
@@ -248,8 +248,13 @@ const chatCore = installChatCore({
     refreshTitleAfterPromptEdit(...args),
   sendChatMessage: (...args) => chatSendPanel.sendChatMessage(...args),
 });
-const { renderMessages, addMessage, addTypingIndicator, removeTypingIndicator } =
-  chatCore;
+const {
+  renderMessages,
+  addMessage,
+  addTypingIndicator,
+  removeTypingIndicator,
+  syncEmptyChatLayout,
+} = chatCore;
 // The two tabs are exclusive: anything an agent did (chat turn, tool call,
 // provider request, scheduled run, Discord reply) belongs to the agent log and
 // never appears in the system log.
@@ -837,6 +842,7 @@ const startupPanel = installStartup({
   updateAttachmentChip,
   renderTaskQueue,
   renderMessages,
+  syncEmptyChatLayout,
   context,
   historyPanel,
   updatePanel,

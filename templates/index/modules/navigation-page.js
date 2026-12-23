@@ -1,5 +1,7 @@
 // @ts-nocheck
 // Sidebar controls, chat session reset, view/settings navigation and listeners.
+import { hasConversationContent } from "./chat-core.js?v=3";
+
 export function installNavigation(dependencies) {
   const {
     $,
@@ -52,6 +54,9 @@ function activeView() {
     document.querySelector("nav button.active")?.dataset.view || "chat"
   );
 }
+function hasChatContent() {
+  return hasConversationContent(messages, $("messages"));
+}
 function updatePageTitle() {
   const view = activeView();
   // The chat and work modes share the chat view, so both name the conversation;
@@ -69,7 +74,7 @@ function updateModeSwitch() {
   // The mode belongs to a conversation: the switch is offered on a fresh chat
   // and goes away once the conversation starts, so a turn cannot change modes
   // halfway through.
-  switcher.hidden = view !== "chat" || messages.length > 0;
+  switcher.hidden = view !== "chat" || hasChatContent();
   document.querySelectorAll("[data-chat-mode]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
@@ -100,7 +105,7 @@ function updateTemporaryIndicator() {
   // The shortcut is only an entry point: the other views never show it, and
   // it goes away once the conversation has its first message.
   const view = activeView();
-  button.hidden = view !== "chat" || messages.length > 0;
+  button.hidden = view !== "chat" || hasChatContent();
   updateModeSwitch();
 }
 function invalidateChatSession() {
@@ -396,7 +401,7 @@ document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
     // The switch only exists on a fresh chat; a started conversation keeps the
     // mode it was created with and reaches work mode through the offer card.
-    if (messages.length) return;
+    if (hasChatContent()) return;
     applyPageMode(button.dataset.chatMode);
     $("input").focus();
   }),

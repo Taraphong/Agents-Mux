@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { hasConversationContent } from "../../templates/index/modules/chat-core.js";
+
 test("a fresh chat centers the composer and keeps the mode switch above it", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/chat.html", import.meta.url),
@@ -90,4 +92,36 @@ test("sending the first message returns the composer to the bottom with motion",
   assert.ok(source.includes("syncEmptyChatLayout({ animate: true })"));
   assert.ok(source.includes("prefers-reduced-motion: reduce"));
   assert.ok(source.includes("stack.animate("));
+});
+
+test("a slash command result starts the conversation layout", async () => {
+  const messages = [];
+  assert.equal(hasConversationContent(messages, null), false);
+  assert.equal(
+    hasConversationContent([{ role: "divider" }], {
+      querySelector: () => null,
+    }),
+    false,
+  );
+  assert.equal(hasConversationContent([{ role: "user" }], null), true);
+  assert.equal(
+    hasConversationContent(messages, {
+      querySelector: (selector) =>
+        selector === ".command-result" ? { className: "command-result" } : null,
+    }),
+    true,
+  );
+  const startup = await readFile(
+    new URL("../../templates/index/modules/startup-page.js", import.meta.url),
+    "utf8",
+  );
+  const navigation = await readFile(
+    new URL("../../templates/index/modules/navigation-page.js", import.meta.url),
+    "utf8",
+  );
+  // Command results are appended to #messages, so the observer must update
+  // both the empty-chat layout and the fresh-chat controls.
+  assert.ok(startup.includes("syncEmptyChatLayout({ animate: true })"));
+  assert.ok(navigation.includes("hasChatContent()"));
+  assert.ok(!navigation.includes("messages.length > 0"));
 });
