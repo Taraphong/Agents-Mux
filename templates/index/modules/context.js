@@ -80,7 +80,11 @@ function renderContextMeter() {
         windows: windows.toFixed(2),
       })
     : t("context.empty");
-  meter.hidden = !limit;
+  // A stopped-turn divider is page text, not the start of a conversation.
+  const hasMessages = getMessages().some(
+    (message) => message.role !== "divider",
+  );
+  meter.hidden = !limit || !hasMessages;
   meter.title = title;
   meter.setAttribute("aria-label", title);
   meter.classList.toggle(
