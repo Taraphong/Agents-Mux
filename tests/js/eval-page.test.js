@@ -235,3 +235,18 @@ test("eval page wires the view, markup and existing eval API endpoints", async (
   );
   assert.ok(sidebar.includes('data-view="eval"'));
 });
+
+test("eval styles follow the active theme tokens", async () => {
+  const css = await readFile(
+    new URL("../../templates/index/styles/eval.css", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!/#[0-9a-f]{3,8}\b/i.test(css), "uses no fixed hex colours");
+  assert.ok(!/rgba?\(/i.test(css), "uses no fixed rgb colours");
+  assert.ok(!css.includes("--panel-soft"), "does not use the stale panel token");
+  assert.ok(css.includes("background: var(--panel-hi)"));
+  assert.ok(css.includes("background: var(--field-bg)"));
+  for (const token of ["var(--text)", "var(--muted)", "var(--line)"]) {
+    assert.ok(css.includes(token), `uses ${token}`);
+  }
+});
