@@ -132,7 +132,11 @@ def test_run_suite_redacts_answer_and_error_secrets():
     assert leak_case["status"] == "failed"
     assert leak_case["checks"][0]["passed"] is False
     assert result["results"][1]["status"] == "error"
-    assert "provider rejected" in result["results"][1]["error"]
+    assert (
+        result["results"][1]["error"]
+        == "An internal error occurred while running this case."
+    )
+    assert "provider rejected" not in result["results"][1]["error"]
     assert result["errored"] == 1 and result["failed"] == 1
     assert result["status"] == "failed"
 
