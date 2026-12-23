@@ -207,6 +207,7 @@ python3 -m core.eval show <run_id>
 - judge (ถ้าเปิด) ถามโมเดลที่ temperature 0 ให้ตอบ JSON `{score, passed, reason}` แบบ strict ลองใหม่แบบจำกัดครั้งเมื่อรูปแบบผิด และถ้ายังผิดจะ mark case เป็น error (ไม่ถือว่าผ่าน)
 - ผลถูกเขียนแบบ atomic ลง `logs/evals/` ในเครื่อง (ถูก gitignore) เก็บ 50 run ล่าสุด พร้อม usage, latency และการเทียบกับ run ก่อนหน้าของ suite เดียวกัน (regression/improvement ต่อ case)
 - API: `GET /api/evals/suites`, `POST /api/evals/run` (`{"suite": "guardrails"}`, สูงสุด 10 case ต่อครั้ง), `GET /api/evals/runs` และ `GET /api/evals/runs/<run_id>` ใช้ auth ของอุปกรณ์ที่จับคู่และ CSRF ตามปกติ มี rate limit และรับเฉพาะไฟล์ suite ใต้ `evals/suites/` (ปฏิเสธ path traversal) ยังไม่มีหน้า Eval ใน UI
+- ข้อจำกัดที่ทราบ: Python หยุด thread ที่กำลังรันอยู่ไม่ได้ หาก provider call หมดเวลาจะยังใช้ worker ของ shared pool ต่อจนกว่าจะคืนค่า shared daemon pool จำกัด worker ไว้ไม่เกิน 8 ต่อ process ไม่บล็อกการปิด process และ case ที่หมดเวลายังถูกบันทึกเป็น error พร้อม latency จริงที่รอ
 
 ## Scheduler
 

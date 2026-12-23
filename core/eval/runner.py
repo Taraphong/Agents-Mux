@@ -326,11 +326,13 @@ def run_suite(
         try:
             results.append(future.result(timeout=case_timeout))
         except FutureTimeout:
-            # CPython cannot forcibly terminate a running thread, so a call
-            # already in flight keeps its shared-pool worker until the
-            # provider returns. Queued cases are cancelled, and the shared
-            # pool bounds abandoned calls across requests; its daemon workers
-            # never block process shutdown.
+            # Known limitation: CPython cannot forcibly terminate a running
+            # thread, so a call already in flight keeps its shared-pool worker
+            # until the provider returns. Queued cases are cancelled, and the
+            # shared daemon pool bounds abandoned calls to MAX_SHARED_WORKERS
+            # across requests and never blocks process shutdown. Result
+            # correctness is unaffected: the case is recorded as an error with
+            # its real elapsed latency.
             future.cancel()
             elapsed_ms = round((time.perf_counter() - wait_started) * 1000)
             detail = f"case timed out after {case_timeout:g} seconds"

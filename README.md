@@ -208,6 +208,7 @@ python3 -m core.eval show <run_id>
 - The optional judge asks a model at temperature 0 for strict JSON `{score, passed, reason}`, retries a bounded number of times on malformed output, and marks the case errored (never passed) if it still fails.
 - Results are written atomically to local `logs/evals/` (gitignored), keep the newest 50 runs, and include usage, latency and a comparison with the previous run of the same suite (regressions and improvements per case).
 - API: `GET /api/evals/suites`, `POST /api/evals/run` (`{"suite": "guardrails"}`, at most 10 cases per call), `GET /api/evals/runs` and `GET /api/evals/runs/<run_id>`. Endpoints use the normal paired-device auth and CSRF checks, a rate limit, and accept only suite files inside `evals/suites/` (path traversal is rejected). There is no eval page in the UI.
+- Known limitation: Python cannot stop a thread that is already running, so a provider call that times out keeps its shared-pool worker until the call returns. The shared daemon pool limits these workers to 8 per process, never blocks process shutdown, and the timed-out case is still recorded as an error with its real elapsed latency.
 
 ## Scheduler
 
