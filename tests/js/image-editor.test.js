@@ -48,6 +48,25 @@ test("image editor dialog has labeled actions and a compact two-row toolbar", as
   assert.ok(css.includes("@media (max-width: 700px)"));
 });
 
+test("the image editor fits small, short and large screens and refits on resize", async () => {
+  const source = await read("../../templates/index/modules/image-editor.js");
+  const css = await read("../../templates/index/styles/image-editor.css");
+  // The dialog grows on large screens and compacts on short landscape ones.
+  assert.ok(css.includes("width: min(1080px, 100%)"));
+  assert.ok(css.includes("@media (max-height: 420px)"));
+  assert.ok(css.includes("env(safe-area-inset-top)"));
+  // Mobile toolbars wrap instead of scrolling controls off the screen.
+  assert.ok(!css.includes("flex-wrap: nowrap"));
+  assert.ok(!css.includes("overflow-x: auto"));
+  assert.ok(css.includes("width: clamp(32px, 9.2vw, 36px)"));
+  assert.ok(css.includes("min-height: 48px"));
+  assert.ok(css.includes("width: 100%;\n  min-width: 0;"));
+  // A rotate or resize event measures the picture again.
+  assert.ok(source.includes("function imageEditRefit()"));
+  assert.ok(source.includes('window.addEventListener("resize", imageEditRefit)'));
+  assert.ok(source.includes("new ResizeObserver(imageEditRefit)"));
+});
+
 test("the pan tool drags the zoomed picture with the mouse", async () => {
   const source = await read("../../templates/index/modules/image-editor.js");
   const html = await read("../../templates/index/index.html");
