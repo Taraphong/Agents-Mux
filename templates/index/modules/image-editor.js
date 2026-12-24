@@ -435,10 +435,29 @@ function setImageEditPressed(selector, dataKey, value) {
     );
   });
 }
+function imageEditStartPan(clientX, clientY, pointerId, mode) {
+  const viewport = $("image-edit-viewport");
+  imageEdit.draft = null;
+  imageEdit.move = null;
+  imageEdit.pan = {
+    mode,
+    pointerId,
+    x: clientX,
+    y: clientY,
+    left: viewport.scrollLeft,
+    top: viewport.scrollTop,
+  };
+  if (mode === "pointer") imageEditCanvas().classList.add("is-panning");
+}
+function imageEditEndPan() {
+  imageEdit.pan = null;
+  imageEditCanvas().classList.remove("is-panning");
+}
 function setImageEditTool(tool) {
   imageEdit.tool = tool;
   imageEdit.move = null;
   if (tool !== "select") imageEdit.selected = -1;
+  imageEditCanvas().dataset.tool = imageEdit.tool;
   setImageEditPressed("[data-image-tool]", "imageTool", imageEdit.tool);
   $("image-edit-text-row").hidden = imageEdit.tool !== "text";
   if (imageEdit.tool === "text") $("image-edit-text").focus();
@@ -475,7 +494,7 @@ function closeImageEditor() {
   imageEdit.open = false;
   imageEdit.draft = null;
   imageEdit.move = null;
-  imageEdit.pan = null;
+  imageEditEndPan();
   imageEdit.image = null;
   imageEdit.attachment = null;
   imageEditTouch.clear();
@@ -505,7 +524,7 @@ async function openImageEditor(
   imageEdit.crops = [];
   imageEdit.draft = null;
   imageEdit.move = null;
-  imageEdit.pan = null;
+  imageEditEndPan();
   imageEditTouch.clear();
   imageEdit.selected = -1;
   imageEdit.zoom = 1;
@@ -689,22 +708,28 @@ imageEditCanvas().addEventListener("pointerdown", (event) => {
     imageEditTouch.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (imageEditTouch.size >= 2 && imageEdit.zoom > IMAGE_EDIT_ZOOMS[0]) {
       // Two fingers pan the zoomed picture instead of drawing with both.
-      imageEdit.draft = null;
-      imageEdit.move = null;
       const [first, second] = [...imageEditTouch.values()];
-      const viewport = $("image-edit-viewport");
-      imageEdit.pan = {
-        x: (first.x + second.x) / 2,
-        y: (first.y + second.y) / 2,
-        left: viewport.scrollLeft,
-        top: viewport.scrollTop,
-      };
+      imageEditStartPan(
+        (first.x + second.x) / 2,
+        (first.y + second.y) / 2,
+        null,
+        "touch",
+      );
       imageEditTouch.forEach((_, id) =>
         imageEditCanvas().setPointerCapture?.(id),
       );
       imageEditRedraw();
       return;
     }
+  }
+  // The hand tool pans with the main button, and the middle mouse button pans
+  // from any drawing tool so the pointer does not have to switch tools.
+  if (imageEdit.tool === "pan" || event.button === 1) {
+    if (event.button === 0 || event.button === 1) {
+      imageEditStartPan(event.clientX, event.clientY, event.pointerId, "pointer");
+      imageEditCanvas().setPointerCapture?.(event.pointerId);
+    }
+    return;
   }
   const point = imageEditPoint(event);
   if (imageEdit.tool === "select") {
@@ -740,7 +765,7 @@ imageEditCanvas().addEventListener("pointerdown", (event) => {
 imageEditCanvas().addEventListener("pointermove", (event) => {
   if (event.pointerType === "touch" && imageEditTouch.has(event.pointerId)) {
     imageEditTouch.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (imageEdit.pan) {
+    if (imageEdit.pan?.mode === "touch") {
       const points = [...imageEditTouch.values()];
       if (points.length >= 2) {
         const viewport = $("image-edit-viewport");
@@ -752,6 +777,13 @@ imageEditCanvas().addEventListener("pointermove", (event) => {
       return;
     }
     if (imageEditTouch.size >= 2) return;
+  }
+  if (imageEdit.pan?.mode === "pointer") {
+    if (event.pointerId !== imageEdit.pan.pointerId) return;
+    const viewport = $("image-edit-viewport");
+    viewport.scrollLeft = imageEdit.pan.left - (event.clientX - imageEdit.pan.x);
+    viewport.scrollTop = imageEdit.pan.top - (event.clientY - imageEdit.pan.y);
+    return;
   }
   const point = imageEditPoint(event);
   if (imageEdit.move) {
@@ -772,7 +804,11 @@ function finishImageEditStroke(event) {
     imageEditCanvas().releasePointerCapture(event.pointerId);
   }
   if (imageEdit.pan) {
-    if (imageEditTouch.size < 2) imageEdit.pan = null;
+    if (imageEdit.pan.mode === "touch") {
+      if (imageEditTouch.size < 2) imageEditEndPan();
+    } else if (imageEdit.pan.pointerId === event.pointerId) {
+      imageEditEndPan();
+    }
     return;
   }
   if (imageEdit.move) {
@@ -877,6 +913,7 @@ document.addEventListener("keydown", (event) => {
     n: "number",
     b: "blur",
     x: "crop",
+    m: "pan",
   };
   if (!event.ctrlKey && !event.metaKey && tools[key]) {
     event.preventDefault();

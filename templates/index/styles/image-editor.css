@@ -231,6 +231,12 @@ body.light-theme .image-edit-viewport {
   cursor: crosshair;
   touch-action: none;
 }
+#image-edit-canvas[data-tool="pan"] {
+  cursor: grab;
+}
+#image-edit-canvas.is-panning {
+  cursor: grabbing;
+}
 /* A white picture needs a dark edge on the light screen. */
 body.light-theme #image-edit-canvas {
   border-color: rgba(15, 23, 42, 0.18);

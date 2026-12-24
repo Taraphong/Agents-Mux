@@ -48,6 +48,22 @@ test("image editor dialog has labeled actions and a compact two-row toolbar", as
   assert.ok(css.includes("@media (max-width: 700px)"));
 });
 
+test("the pan tool drags the zoomed picture with the mouse", async () => {
+  const source = await read("../../templates/index/modules/image-editor.js");
+  const html = await read("../../templates/index/index.html");
+  const css = await read("../../templates/index/styles/image-editor.css");
+  const dictionary = await read("../../templates/index/modules/i18n-dictionary.js");
+  assert.ok(html.includes('data-image-tool="pan"'));
+  assert.ok(html.includes('data-i18n-aria-label="imageEdit.pan"'));
+  assert.ok(dictionary.includes('"imageEdit.pan"'));
+  // A pointer drag updates the scroll offsets and the button drag works too.
+  assert.ok(source.includes("imageEditStartPan("));
+  assert.ok(source.includes('imageEdit.pan?.mode === "pointer"'));
+  assert.ok(source.includes("event.button === 1"));
+  assert.ok(css.includes('#image-edit-canvas[data-tool="pan"]'));
+  assert.ok(css.includes("#image-edit-canvas.is-panning"));
+});
+
 test("a sent picture can be reopened in the image editor from its viewer", async () => {
   const source = await read(
     "../../templates/index/modules/message-rendering-page.js",
