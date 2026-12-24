@@ -1,6 +1,11 @@
 // @ts-nocheck
 // Message attachment, usage, approval and question rendering and actions.
 import { attachmentKind, attachmentSize } from "./chat.js?v=1";
+import {
+  createMarkdownViewElement,
+  isMarkdownAttachment,
+  loadMarkdownDisplay,
+} from "./markdown.js?v=1";
 
 export function installMessageRendering(dependencies) {
   const {
@@ -8,7 +13,6 @@ export function installMessageRendering(dependencies) {
     t,
     ICONS,
     showNotice,
-    openImageEditor,
     getModelLabel,
     getConversationId,
     getChatSessionToken,
@@ -125,7 +129,8 @@ async function clearStoredApproval(id, messageId) {
 function modelDisplayName(id) {
   return getModelLabel(id);
 }
-function addModelDivider(model) {
+function addModelDivider(model, beforeNode = null) {
+  const list = $("messages");
   const divider = document.createElement("div");
   divider.className = "session-divider model-divider";
   divider.dataset.model = model;
@@ -134,7 +139,11 @@ function addModelDivider(model) {
     model: modelDisplayName(model),
   });
   divider.appendChild(span);
-  $("messages").appendChild(divider);
+  if (beforeNode && beforeNode.parentNode === list) {
+    list.insertBefore(divider, beforeNode);
+  } else {
+    list.appendChild(divider);
+  }
 }
 function refreshModelDividers() {
   // The model list can arrive after the conversation is drawn (a reload, or a
@@ -241,7 +250,10 @@ function renderMessageAttachment(attachment) {
     : "";
   if (kind === "image") {
     // The picture is the message, so it carries no file name or size line.
-    const preview = attachment.thumbnail || dataUrl;
+    // Keep the original image for the sent message. The thumbnail is only for
+    // the composer chip and for saved records where the original bytes are no
+    // longer available in the browser.
+    const preview = dataUrl || attachment.thumbnail;
     if (!preview) return attachmentFallbackCard(attachment, name, sizeBytes);
     const figure = document.createElement("figure");
     figure.className = "message-attachment-card message-attachment-image";
@@ -265,14 +277,6 @@ function renderMessageAttachment(attachment) {
     );
     button.appendChild(image);
     figure.appendChild(button);
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "message-attachment-edit";
-    edit.setAttribute("aria-label", t("imageEdit.editSent"));
-    edit.title = t("imageEdit.editSent");
-    edit.innerHTML = ICONS.edit;
-    edit.addEventListener("click", () => void openImageEditor(attachment, "composer"));
-    figure.appendChild(edit);
     return figure;
   }
   if (kind === "audio" || kind === "video") {
@@ -307,12 +311,22 @@ function renderMessageAttachment(attachment) {
     }
     details.appendChild(summary);
     if (content) {
-      const code = document.createElement("pre");
-      code.className = "message-attachment-code";
       const limit = 8000;
-      code.textContent =
-        content.length > limit ? content.slice(0, limit) : content;
-      details.appendChild(code);
+      const preview = content.length > limit ? content.slice(0, limit) : content;
+      if (isMarkdownAttachment(attachment)) {
+        const view = createMarkdownViewElement({
+          text: preview,
+          view: loadMarkdownDisplay(),
+          t,
+          className: "message-attachment-markdown",
+        });
+        details.appendChild(view);
+      } else {
+        const code = document.createElement("pre");
+        code.className = "message-attachment-code";
+        code.textContent = preview;
+        details.appendChild(code);
+      }
       if (content.length > limit) {
         const note = document.createElement("span");
         note.className = "message-attachment-note";

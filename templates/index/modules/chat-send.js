@@ -2,7 +2,7 @@
 // Chat turn execution: send, resume after reload, stop and stream helpers.
 import { WORK_OFFER_SECONDS } from "./work-offer.js?v=1";
 import { resumeCandidate } from "./active-turn.js?v=1";
-import { historyMessagePayload, isSavedAnswer } from "./history.js?v=2";
+import { historyMessagePayload, isSavedAnswer } from "./history.js?v=4";
 import { stepsFromPayload, stepsFromProgress } from "./agent-steps.js?v=1";
 
 export function installChatSend(dependencies) {
@@ -223,6 +223,9 @@ async function sendChatMessage(
     if (queued && queuedTask) restoreFailedQueuedTask(queuedTask);
     return;
   }
+  // Freeze the model chosen for this turn so the divider shown above the
+  // prompt always names the model the request is actually sent to.
+  const selectedModel = String($("chat-model-select").value || "");
   const sessionToken = getChatSessionToken();
   userStopTurnId = null;
   // A new turn starts from the configured model; the previous answer's fallback
@@ -260,6 +263,9 @@ async function sendChatMessage(
     content: content || t("chat.defaultAttachmentPrompt"),
     message_id: newMessageId(),
   };
+  // Kept on the prompt so a reload can place the model-switch divider above it
+  // without waiting for the reply.
+  if (selectedModel) userMessage.model = selectedModel;
   if (turnAttachment) userMessage.attachment = turnAttachment;
   const currentPendingSkill = queued ? null : getPendingSkill();
   const appliedSkill =
@@ -369,7 +375,7 @@ async function sendChatMessage(
       messages: context.activeMessages(),
       thinking_level: $("chat-thinking-level").value,
       command_mode: $("chat-command-mode").value,
-      model: $("chat-model-select").value,
+      model: selectedModel,
       lang: getCurrentLanguage(),
     };
     if (skills?.length) payload.skills = skills;

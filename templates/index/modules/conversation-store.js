@@ -4,7 +4,7 @@ import {
   createHistoryTitleActions,
   historyMessagePayload,
   normalizeConversationTitle,
-} from "./history.js?v=2";
+} from "./history.js?v=4";
 
 export function installConversationStore(dependencies) {
   const {

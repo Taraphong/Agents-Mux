@@ -1,7 +1,15 @@
 import { renderMessageSteps, stepsCopyText } from "./agent-steps.js?v=1";
-import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=2";
+import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=4";
+import { I18N } from "./i18n-dictionary.js";
+import {
+  createMarkdownSwitch,
+  loadMarkdownDisplay,
+  looksLikeMarkdown,
+  renderMarkdownInto,
+  saveMarkdownDisplay,
+} from "./markdown.js?v=1";
 
-export { installChatSend } from "./chat-send.js";
+export { installChatSend } from "./chat-send.js?v=1";
 
 // A conversation counts as started for the page layout once it has a real
 // message or a visible slash-command result, which lives only in the DOM.
@@ -46,6 +54,11 @@ export function installChatCore(dependencies) {
   // Model of the last reply shown in the open chat. It resets on every full
   // re-render so the divider is rebuilt from the saved messages in order.
   let lastRenderedModel = null;
+  // The latest visible user turn, kept so a saved conversation that predates
+  // the user-turn model can still place a switch divider above its prompt.
+  let lastUserTurnAnchor = null;
+  let lastUserTurnHasDivider = false;
+  let lastUserTurnModel = null;
   let typingIndicator = null;
   let typingTicker = null;
   let composerMotion = null;
@@ -130,15 +143,53 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     $("messages").appendChild(userStopDivider());
     return;
   }
-  // A reply from another model is a boundary in the conversation: mark it once
-  // so a new model is never mistaken for the previous one. An approval prompt
-  // is page text, not a reply, so it does not open a section of its own.
+  // A new model is a boundary in the conversation. A sent prompt carries the
+  // model it was addressed to, so the divider appears at once above that
+  // prompt; an answer can still add one for saved turns without that field.
+  // An approval prompt is page text, not a reply, so it opens no section.
   const approvalPrompt = Boolean(meta?.approval_id && meta?.tool_request);
+  const userTurnModel =
+    role === "user" && meta?.model ? String(meta.model) : "";
+  if (role === "user") {
+    lastUserTurnAnchor = null;
+    lastUserTurnHasDivider = false;
+    lastUserTurnModel = userTurnModel || null;
+    if (userTurnModel) {
+      if (lastRenderedModel && userTurnModel !== lastRenderedModel) {
+        // Appended before the prompt and its attachment card are added below.
+        addModelDivider(userTurnModel);
+        lastUserTurnHasDivider = true;
+      }
+      lastRenderedModel = userTurnModel;
+    }
+  }
   if (role === "assistant" && meta?.model && !approvalPrompt) {
     const model = String(meta.model);
-    if (lastRenderedModel && model !== lastRenderedModel) addModelDivider(model);
+    if (lastRenderedModel && model !== lastRenderedModel) {
+      if (
+        lastUserTurnAnchor &&
+        !lastUserTurnHasDivider &&
+        !lastUserTurnModel
+      ) {
+        // Older saved prompts did not store the requested model, so infer the
+        // switch from the reply and move the divider above the prompt that was
+        // sent to it instead of leaving it under the user's command.
+        addModelDivider(model, lastUserTurnAnchor);
+        lastUserTurnHasDivider = true;
+      } else if (!lastUserTurnHasDivider) {
+        addModelDivider(model);
+      }
+    }
     lastRenderedModel = model;
   }
+  const hideDefaultAttachmentPrompt =
+    role === "user" &&
+    Boolean(meta?.attachment?.name) &&
+    Object.values(I18N).some(
+      (language) =>
+        String(language?.["chat.defaultAttachmentPrompt"] || "").trim() ===
+        String(content ?? "").trim(),
+    );
   const el = document.createElement("div");
   el.className = `message ${role}`;
   // A reply drawn here is the answer itself, so it gets no bubble. The helper
@@ -148,10 +199,29 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   if (role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length) {
     el.appendChild(renderMessageSteps(meta.steps, t));
   }
+  const displayText = messageDisplayText(role, content);
   const text = document.createElement("div");
   text.className = "message-text";
-  text.textContent = messageDisplayText(role, content);
-  el.appendChild(text);
+  const markdownDetected =
+    (role === "assistant" || role === "user") &&
+    !approvalPrompt &&
+    looksLikeMarkdown(displayText);
+  let markdownControl = null;
+  if (markdownDetected) {
+    let view = loadMarkdownDisplay();
+    markdownControl = createMarkdownSwitch({
+      view,
+      t,
+      onChange: (next) => {
+        view = saveMarkdownDisplay(next);
+        renderMarkdownInto(text, displayText, view);
+      },
+    });
+    renderMarkdownInto(text, displayText, view);
+  } else {
+    text.textContent = displayText;
+  }
+  if (!hideDefaultAttachmentPrompt) el.appendChild(text);
   if (role === "assistant" && String(meta?.reasoning || "").trim()) {
     // A thinking model can return its reasoning. Keep it above the answer in a
     // collapsed block, so the reply is still the first thing the eye finds.
@@ -164,6 +234,9 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     reasoning.textContent = String(meta.reasoning).trim();
     thinking.append(summary, reasoning);
     el.insertBefore(thinking, text);
+  }
+  if (markdownControl) {
+    el.insertBefore(markdownControl.element, text);
   }
   // A sent file is its own block above the bubble, so the text bubble holds
   // only the words and the file (picture, player or card) keeps its own size.
@@ -244,7 +317,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     details.textContent = `${formatUsage(meta.duration_ms, meta.usage, meta.model, meta.steps)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
     el.appendChild(details);
   }
-  if (role === "user" || role === "assistant") {
+  if (!hideDefaultAttachmentPrompt && (role === "user" || role === "assistant")) {
     const actions = document.createElement("div");
     actions.className = "message-actions";
     const copyButton = document.createElement("button");
@@ -281,7 +354,8 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   const list = $("messages");
   if (attachmentCard) list.appendChild(attachmentCard);
-  list.appendChild(el);
+  if (!hideDefaultAttachmentPrompt || el.childElementCount) list.appendChild(el);
+  if (role === "user") lastUserTurnAnchor = attachmentCard || el;
   list.scrollTop = list.scrollHeight;
 }
 async function copyMessageText(text) {
@@ -475,6 +549,9 @@ function renderMessages(keepTyping = false) {
   const container = $("messages");
   container.innerHTML = "";
   lastRenderedModel = null;
+  lastUserTurnAnchor = null;
+  lastUserTurnHasDivider = false;
+  lastUserTurnModel = null;
   syncEmptyChatLayout();
   const ctx = getContext();
   const restoreIndicator = () => {

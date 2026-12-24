@@ -21,6 +21,7 @@
     "templates/index/modules/live.js",
     "templates/index/modules/live-state.js",
     "templates/index/modules/history-seen.js",
+    "templates/index/modules/markdown.js",
     "templates/index/modules/schedules.js",
     "templates/index/modules/eval-page.js",
     "templates/index/modules/settings.js",
