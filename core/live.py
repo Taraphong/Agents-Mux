@@ -29,7 +29,6 @@ TOPICS = frozenset(
         "queue",
         "logs",
         "presence",
-        "settings",
     }
 )
 

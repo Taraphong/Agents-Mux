@@ -305,8 +305,7 @@ document.querySelectorAll("nav button").forEach((button) =>
     $(`${surface}-view`).classList.add("active");
     updatePageTitle();
     if (button.dataset.view === "settings") {
-      // The form is about to reload with fresh values, so the notice that
-      // settings changed elsewhere is no longer useful here.
+      // The form reloads with fresh saved values when the view opens.
       openSettingsView();
     }
     if (button.dataset.view === "connectors") {

@@ -126,6 +126,32 @@ test("a slash command result starts the conversation layout", async () => {
   assert.ok(!navigation.includes("messages.length > 0"));
 });
 
+test("the settings-changed banner is gone from the page", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/index.html", import.meta.url),
+    "utf8",
+  );
+  const live = await readFile(
+    new URL("../../templates/index/modules/live-updates-page.js", import.meta.url),
+    "utf8",
+  );
+  const bootstrap = await readFile(
+    new URL("../../templates/index/modules/bootstrap-page.js", import.meta.url),
+    "utf8",
+  );
+  const dictionary = await readFile(
+    new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!html.includes("live-settings-banner"));
+  assert.ok(!html.includes("live-settings-reload"));
+  assert.ok(!live.includes("hideSettingsBanner"));
+  assert.ok(!live.includes("live-settings-banner"));
+  assert.ok(!bootstrap.includes("hideSettingsBanner"));
+  assert.ok(!dictionary.includes('"live.settingsChanged"'));
+  assert.ok(!dictionary.includes('"live.reload"'));
+});
+
 test("deleting the open conversation leaves a clean empty chat", async () => {
   const chatCore = await readFile(
     new URL("../../templates/index/modules/chat-core.js", import.meta.url),

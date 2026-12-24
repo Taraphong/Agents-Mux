@@ -10,7 +10,7 @@ import { createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAn
 import { createSelectedModels, installSettings, resolveSettingsProvider, resolveSettingsBaseUrl, visibleChatProviders } from "./settings.js?v=4";
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
-import { createLiveUpdates, installLiveUpdates } from "./live.js?v=2";
+import { createLiveUpdates, installLiveUpdates } from "./live.js?v=3";
 import { liveTransition, pendingApprovalPrompt, pendingApprovals, runningTurnFor } from "./live-state.js?v=1";
 import { TASK_QUEUE_LIMIT, createTaskQueue, installTaskQueue } from "./task-queue.js?v=5";
 import { formatAgentStepSeconds, toolLabel } from "./agent-steps.js?v=1";
@@ -38,7 +38,7 @@ import { installSlashCommands } from "./slash-commands.js?v=3";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=1";
 import { installComposer } from "./composer-page.js?v=2";
-import { installNavigation } from "./navigation-page.js?v=3";
+import { installNavigation } from "./navigation-page.js?v=4";
 import { installRuntimeState } from "./runtime-state.js?v=2";
 import { installStartup } from "./startup-page.js?v=2";
 import { installWorkOffer } from "./work-offer-page.js?v=2";
@@ -353,7 +353,6 @@ const navigationPanel = installNavigation({
   loadHistoryList: (...args) => historyPanel.loadList(...args),
   updateGeminiToolsVisibility,
   openSettingsView: () => {
-    hideSettingsBanner();
     settingsPanel.loadSettings();
     authPanel.loadSessions();
     serverControl.load();
@@ -498,11 +497,7 @@ const livePanel = installLiveUpdates({
     runtime.persistedMessageCount = value;
   },
 });
-const {
-  hideSettingsBanner,
-  logsRefresh,
-  refreshLiveState,
-} = livePanel;
+const { logsRefresh, refreshLiveState } = livePanel;
 const taskQueuePanel = installTaskQueue({
   $,
   t,
