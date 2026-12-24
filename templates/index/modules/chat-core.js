@@ -1,5 +1,6 @@
 import { renderMessageSteps, stepsCopyText } from "./agent-steps.js?v=1";
 import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=2";
+import { I18N } from "./i18n-dictionary.js";
 import {
   createMarkdownSwitch,
   loadMarkdownDisplay,
@@ -181,6 +182,14 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     }
     lastRenderedModel = model;
   }
+  const hideDefaultAttachmentPrompt =
+    role === "user" &&
+    Boolean(meta?.attachment?.name) &&
+    Object.values(I18N).some(
+      (language) =>
+        String(language?.["chat.defaultAttachmentPrompt"] || "").trim() ===
+        String(content ?? "").trim(),
+    );
   const el = document.createElement("div");
   el.className = `message ${role}`;
   // A reply drawn here is the answer itself, so it gets no bubble. The helper
@@ -212,7 +221,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   } else {
     text.textContent = displayText;
   }
-  el.appendChild(text);
+  if (!hideDefaultAttachmentPrompt) el.appendChild(text);
   if (role === "assistant" && String(meta?.reasoning || "").trim()) {
     // A thinking model can return its reasoning. Keep it above the answer in a
     // collapsed block, so the reply is still the first thing the eye finds.
@@ -308,7 +317,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     details.textContent = `${formatUsage(meta.duration_ms, meta.usage, meta.model, meta.steps)}${meta.fallback_used ? t("chat.fallbackUsed", { model: meta.fallback_used }) : ""}`;
     el.appendChild(details);
   }
-  if (role === "user" || role === "assistant") {
+  if (!hideDefaultAttachmentPrompt && (role === "user" || role === "assistant")) {
     const actions = document.createElement("div");
     actions.className = "message-actions";
     const copyButton = document.createElement("button");
@@ -345,7 +354,7 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   }
   const list = $("messages");
   if (attachmentCard) list.appendChild(attachmentCard);
-  list.appendChild(el);
+  if (!hideDefaultAttachmentPrompt || el.childElementCount) list.appendChild(el);
   if (role === "user") lastUserTurnAnchor = attachmentCard || el;
   list.scrollTop = list.scrollHeight;
 }

@@ -105,37 +105,6 @@
   position: relative;
   margin: 0;
 }
-/* A sent picture opens in the viewer on click; the pencil sends it back to the
-   editor, and the result waits in the composer. */
-.message-attachment-image .message-attachment-edit {
-  position: absolute;
-  top: -8px;
-  right: -8px;
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
-  color: #fff;
-  cursor: pointer;
-}
-.message-attachment-edit svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.message-attachment-image .message-attachment-edit:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.98);
-  box-shadow: none;
-  transform: none;
-}
 .message-attachment-image img {
   display: block;
   max-width: min(320px, 100%);
@@ -2453,15 +2422,6 @@ body .user .message-action:hover:not(:disabled),
 body.light-theme .user .message-action:hover:not(:disabled) {
   background: var(--hover-bg);
   color: var(--text);
-}
-.message-attachment-image .message-attachment-edit {
-  border: 1px solid var(--line);
-  background: var(--text);
-  color: var(--panel);
-}
-.message-attachment-image .message-attachment-edit:hover:not(:disabled) {
-  background: var(--muted);
-  color: var(--panel);
 }
 .message-attachment-badge {
   background: var(--panel-hi);

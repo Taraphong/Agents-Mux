@@ -13,7 +13,6 @@ export function installMessageRendering(dependencies) {
     t,
     ICONS,
     showNotice,
-    openImageEditor,
     getModelLabel,
     getConversationId,
     getChatSessionToken,
@@ -251,7 +250,10 @@ function renderMessageAttachment(attachment) {
     : "";
   if (kind === "image") {
     // The picture is the message, so it carries no file name or size line.
-    const preview = attachment.thumbnail || dataUrl;
+    // Keep the original image for the sent message. The thumbnail is only for
+    // the composer chip and for saved records where the original bytes are no
+    // longer available in the browser.
+    const preview = dataUrl || attachment.thumbnail;
     if (!preview) return attachmentFallbackCard(attachment, name, sizeBytes);
     const figure = document.createElement("figure");
     figure.className = "message-attachment-card message-attachment-image";
@@ -275,14 +277,6 @@ function renderMessageAttachment(attachment) {
     );
     button.appendChild(image);
     figure.appendChild(button);
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "message-attachment-edit";
-    edit.setAttribute("aria-label", t("imageEdit.editSent"));
-    edit.title = t("imageEdit.editSent");
-    edit.innerHTML = ICONS.edit;
-    edit.addEventListener("click", () => void openImageEditor(attachment, "composer"));
-    figure.appendChild(edit);
     return figure;
   }
   if (kind === "audio" || kind === "video") {
