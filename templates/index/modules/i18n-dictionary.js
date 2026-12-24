@@ -776,6 +776,7 @@ export const I18N = {
     "imageEdit.open": "แก้ไขรูปภาพ",
     "imageEdit.title": "แก้ไขรูปภาพ",
     "imageEdit.toolsGroup": "เครื่องมือแก้ไขรูป",
+    "imageEdit.viewGroup": "ประวัติและมุมมองรูป",
     "imageEdit.pen": "ปากกา",
     "imageEdit.circle": "วงกลม",
     "imageEdit.rect": "สี่เหลี่ยม",
@@ -797,7 +798,7 @@ export const I18N = {
     "imageEdit.redo": "ทำซ้ำ",
     "imageEdit.clearMarks": "ล้างเครื่องหมาย",
     "imageEdit.hint":
-      "เลือกเครื่องมือ ลากหรือคลิกบนรูป แล้วกดปุ่มถูกเพื่อใช้รูปที่แก้ไข",
+      "เลือกเครื่องมือ ลากหรือคลิกบนรูป แล้วกดปุ่มใช้รูปที่แก้ไข",
     "imageEdit.apply": "ใช้รูปที่แก้ไข",
     "imageEdit.cancel": "ยกเลิก",
     "imageEdit.select": "เลือกเครื่องหมาย",
@@ -1900,6 +1901,7 @@ export const I18N = {
     "imageEdit.open": "Edit image",
     "imageEdit.title": "Edit image",
     "imageEdit.toolsGroup": "Image tools",
+    "imageEdit.viewGroup": "Picture history and view",
     "imageEdit.pen": "Pen",
     "imageEdit.circle": "Circle",
     "imageEdit.rect": "Rectangle",
@@ -1921,7 +1923,7 @@ export const I18N = {
     "imageEdit.redo": "Redo",
     "imageEdit.clearMarks": "Clear marks",
     "imageEdit.hint":
-      "Pick a tool, drag or click on the picture, then press the check to apply the edit.",
+      "Pick a tool, drag or click on the picture, then press Apply edit.",
     "imageEdit.apply": "Apply edit",
     "imageEdit.cancel": "Cancel",
     "imageEdit.select": "Select a mark",

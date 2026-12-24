@@ -13,6 +13,7 @@ export function installMessageRendering(dependencies) {
     t,
     ICONS,
     showNotice,
+    openImageEditor,
     getModelLabel,
     getConversationId,
     getChatSessionToken,
@@ -187,7 +188,7 @@ function attachmentMetaParts(attachment, name, sizeBytes) {
   }
   return parts;
 }
-function openAttachmentPreview(src, name) {
+function openAttachmentPreview(src, name, onEdit = null) {
   const opener = document.activeElement;
   const viewer = document.createElement("div");
   viewer.className = "attachment-viewer";
@@ -197,12 +198,22 @@ function openAttachmentPreview(src, name) {
   const image = document.createElement("img");
   image.src = src;
   image.alt = name;
+  const actions = document.createElement("div");
+  actions.className = "attachment-viewer-actions";
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "attachment-viewer-edit";
+  edit.setAttribute("aria-label", t("imageEdit.editSent"));
+  edit.title = t("imageEdit.editSent");
+  edit.innerHTML = `${ICONS.edit}<span></span>`;
+  edit.querySelector("span").textContent = t("imageEdit.editSent");
   const close = document.createElement("button");
   close.type = "button";
   close.className = "attachment-viewer-close";
   close.textContent = "×";
   close.setAttribute("aria-label", t("common.close"));
   close.title = t("common.close");
+  const controls = onEdit ? [edit, close] : [close];
   const dismiss = () => {
     viewer.remove();
     document.removeEventListener("keydown", onKey);
@@ -214,18 +225,31 @@ function openAttachmentPreview(src, name) {
       dismiss();
     }
     if (event.key === "Tab") {
-      // Keep Tab navigation inside the viewer: the close button is the only
-      // focusable element, so cycle focus back to it.
+      // Keep Tab navigation inside the viewer's own buttons.
       event.preventDefault();
-      close.focus();
+      const index = controls.indexOf(document.activeElement);
+      const next = event.shiftKey
+        ? index <= 0
+          ? controls.length - 1
+          : index - 1
+        : (index + 1) % controls.length;
+      controls[next].focus();
     }
   };
+  const startEdit = () => {
+    if (!onEdit) return;
+    dismiss();
+    onEdit();
+  };
+  edit.addEventListener("click", startEdit);
   close.addEventListener("click", dismiss);
   viewer.addEventListener("click", (event) => {
     if (event.target === viewer) dismiss();
   });
   document.addEventListener("keydown", onKey);
-  viewer.append(image, close);
+  if (onEdit) actions.appendChild(edit);
+  actions.appendChild(close);
+  viewer.append(image, actions);
   document.body.appendChild(viewer);
   close.focus();
 }
@@ -272,8 +296,14 @@ function renderMessageAttachment(attachment) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("aria-label", name);
+    const canEdit =
+      Boolean(dataUrl) && typeof openImageEditor === "function";
     button.addEventListener("click", () =>
-      openAttachmentPreview(dataUrl || preview, name),
+      openAttachmentPreview(
+        dataUrl || preview,
+        name,
+        canEdit ? () => void openImageEditor(attachment, "composer") : null,
+      ),
     );
     button.appendChild(image);
     figure.appendChild(button);

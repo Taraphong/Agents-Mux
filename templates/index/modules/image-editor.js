@@ -26,6 +26,8 @@ const imageEdit = {
   image: null,
   baseUrl: "",
   zoom: 1,
+  pan: null,
+  opener: null,
   showOriginal: false,
   // "pending" edits the attachment in the composer, "composer" copies a sent
   // picture back into the composer as a new attachment.
@@ -34,6 +36,7 @@ const imageEdit = {
 };
 const IMAGE_EDIT_MAX_SIDE = 1600;
 const IMAGE_EDIT_ZOOMS = [1, 2, 4];
+const imageEditTouch = new Map();
 // Browsers that cannot blur a canvas region get a blocky pixelate instead.
 const IMAGE_EDIT_FILTER = (() => {
   const context = document.createElement("canvas").getContext("2d");
@@ -260,23 +263,57 @@ function imageEditUpdateSize() {
   const canvas = imageEditCanvas();
   $("image-edit-size").textContent = `${canvas.width} × ${canvas.height} px`;
 }
-function imageEditApplyZoom() {
+function imageEditZoomAnchor() {
   const canvas = imageEditCanvas();
   const viewport = $("image-edit-viewport");
+  if (imageEdit.zoom <= IMAGE_EDIT_ZOOMS[0]) return null;
+  const canvasRect = canvas.getBoundingClientRect();
+  if (!canvasRect.width || !canvasRect.height) return null;
+  const viewRect = viewport.getBoundingClientRect();
+  const centerX = viewRect.left + viewport.clientWidth / 2;
+  const centerY = viewRect.top + viewport.clientHeight / 2;
+  return {
+    x: Math.min(1, Math.max(0, (centerX - canvasRect.left) / canvasRect.width)),
+    y: Math.min(1, Math.max(0, (centerY - canvasRect.top) / canvasRect.height)),
+  };
+}
+function imageEditApplyZoom(anchor = null) {
+  const canvas = imageEditCanvas();
+  const viewport = $("image-edit-viewport");
+  // Measure the picture as the CSS fits it at 1× so 2× and 4× stay relative
+  // to the visible picture, not to its hidden pixel size.
+  canvas.style.width = "";
+  canvas.style.height = "";
+  canvas.style.maxWidth = "";
+  canvas.style.maxHeight = "";
+  viewport.classList.remove("is-zoomed");
   $("image-edit-zoom").textContent = `${imageEdit.zoom}×`;
-  if (imageEdit.zoom === 1) {
-    canvas.style.width = "";
-    canvas.style.height = "";
-    canvas.style.maxWidth = "";
-    canvas.style.maxHeight = "";
+  if (imageEdit.zoom <= IMAGE_EDIT_ZOOMS[0]) {
     viewport.scrollTop = 0;
     viewport.scrollLeft = 0;
-  } else {
-    canvas.style.width = `${canvas.width * imageEdit.zoom}px`;
-    canvas.style.height = `${canvas.height * imageEdit.zoom}px`;
-    canvas.style.maxWidth = "none";
-    canvas.style.maxHeight = "none";
+    return;
   }
+  const baseRect = canvas.getBoundingClientRect();
+  const baseWidth = baseRect.width || canvas.width || 1;
+  const baseHeight = baseRect.height || canvas.height || 1;
+  const width = Math.round(baseWidth * imageEdit.zoom);
+  const height = Math.round(baseHeight * imageEdit.zoom);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  canvas.style.maxWidth = "none";
+  canvas.style.maxHeight = "none";
+  viewport.classList.add("is-zoomed");
+  // Put the same point of the picture back at the center of the viewport.
+  const point = anchor || { x: 0.5, y: 0.5 };
+  void viewport.scrollWidth;
+  viewport.scrollLeft = Math.max(
+    0,
+    Math.round(point.x * width - viewport.clientWidth / 2),
+  );
+  viewport.scrollTop = Math.max(
+    0,
+    Math.round(point.y * height - viewport.clientHeight / 2),
+  );
 }
 function imageEditStepZoom(direction) {
   const index = IMAGE_EDIT_ZOOMS.indexOf(imageEdit.zoom);
@@ -284,8 +321,10 @@ function imageEditStepZoom(direction) {
     IMAGE_EDIT_ZOOMS.length - 1,
     Math.max(0, (index < 0 ? 0 : index) + direction),
   );
+  if (IMAGE_EDIT_ZOOMS[next] === imageEdit.zoom) return;
+  const anchor = imageEditZoomAnchor();
   imageEdit.zoom = IMAGE_EDIT_ZOOMS[next];
-  imageEditApplyZoom();
+  imageEditApplyZoom(anchor);
   imageEditRedraw();
 }
 async function imageEditCrop(shape) {
@@ -319,6 +358,7 @@ async function imageEditCrop(shape) {
   imageEdit.shapes = [];
   imageEdit.undone = [];
   imageEdit.selected = -1;
+  imageEdit.zoom = 1;
   canvas.width = width;
   canvas.height = height;
   imageEditApplyZoom();
@@ -336,6 +376,7 @@ async function imageEditUndoCrop() {
   imageEdit.shapes = entry.shapes;
   imageEdit.undone = [];
   imageEdit.selected = -1;
+  imageEdit.zoom = 1;
   const canvas = imageEditCanvas();
   canvas.width = entry.width;
   canvas.height = entry.height;
@@ -433,18 +474,28 @@ function setImageEditWidth(width) {
 function closeImageEditor() {
   imageEdit.open = false;
   imageEdit.draft = null;
+  imageEdit.move = null;
+  imageEdit.pan = null;
   imageEdit.image = null;
   imageEdit.attachment = null;
+  imageEditTouch.clear();
   $("image-edit-modal").classList.remove("open");
+  const opener = imageEdit.opener;
+  imageEdit.opener = null;
+  if (opener && opener.isConnected && typeof opener.focus === "function") {
+    opener.focus();
+  }
 }
 async function openImageEditor(
   attachment = getPendingAttachment(),
   source = "pending",
 ) {
   if (!attachment || attachmentKind(attachment) !== "image") return;
+  const opener = document.activeElement;
   const dataUrl = imageEditSourceUrl(attachment);
   const image = dataUrl ? await imageEditLoad(dataUrl) : null;
   if (!image) return;
+  imageEdit.opener = opener;
   imageEdit.image = image;
   imageEdit.attachment = attachment;
   imageEdit.source = source;
@@ -454,6 +505,8 @@ async function openImageEditor(
   imageEdit.crops = [];
   imageEdit.draft = null;
   imageEdit.move = null;
+  imageEdit.pan = null;
+  imageEditTouch.clear();
   imageEdit.selected = -1;
   imageEdit.zoom = 1;
   imageEdit.showOriginal = false;
@@ -471,12 +524,13 @@ async function openImageEditor(
   canvas.height = Math.max(1, Math.round(naturalHeight * scale));
   $("image-edit-text").value = "";
   $("image-edit-caption").value = "";
+  // Show the modal first so the zoom code can measure the fitted picture.
+  $("image-edit-modal").classList.add("open");
+  imageEdit.open = true;
   imageEditApplyZoom();
   imageEditUpdateSize();
   setImageEditTool(imageEdit.tool);
   imageEditRedraw();
-  $("image-edit-modal").classList.add("open");
-  imageEdit.open = true;
   $("image-edit-modal").querySelector("[data-image-tool]").focus();
 }
 // PNG keeps text crisp; JPEG keeps a large screenshot under the size limit.
@@ -500,12 +554,15 @@ async function applyImageEdit() {
   if (!hasImageChanges && attachment.data) {
     // Opening the editor and applying without drawing or cropping must not
     // silently recompress the user's file. Keep the exact original bytes.
+    const thumbnail =
+      attachment.thumbnail ||
+      (await imageThumbnail(imageEditSourceUrl(attachment)));
     edited = {
       name: attachment.name,
       mime_type: attachment.mime_type,
       data: attachment.data,
       size: attachment.size,
-      thumbnail: attachment.thumbnail,
+      thumbnail,
     };
   } else {
     const preferPng = /png/i.test(attachment.mime_type || "");
@@ -628,6 +685,27 @@ function imageEditAddNumber(point) {
 imageEditCanvas().addEventListener("pointerdown", (event) => {
   if (!imageEdit.open || !imageEdit.image || imageEdit.showOriginal) return;
   event.preventDefault();
+  if (event.pointerType === "touch") {
+    imageEditTouch.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (imageEditTouch.size >= 2 && imageEdit.zoom > IMAGE_EDIT_ZOOMS[0]) {
+      // Two fingers pan the zoomed picture instead of drawing with both.
+      imageEdit.draft = null;
+      imageEdit.move = null;
+      const [first, second] = [...imageEditTouch.values()];
+      const viewport = $("image-edit-viewport");
+      imageEdit.pan = {
+        x: (first.x + second.x) / 2,
+        y: (first.y + second.y) / 2,
+        left: viewport.scrollLeft,
+        top: viewport.scrollTop,
+      };
+      imageEditTouch.forEach((_, id) =>
+        imageEditCanvas().setPointerCapture?.(id),
+      );
+      imageEditRedraw();
+      return;
+    }
+  }
   const point = imageEditPoint(event);
   if (imageEdit.tool === "select") {
     const index = imageEditHitTest(point);
@@ -660,6 +738,21 @@ imageEditCanvas().addEventListener("pointerdown", (event) => {
   imageEditRedraw();
 });
 imageEditCanvas().addEventListener("pointermove", (event) => {
+  if (event.pointerType === "touch" && imageEditTouch.has(event.pointerId)) {
+    imageEditTouch.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (imageEdit.pan) {
+      const points = [...imageEditTouch.values()];
+      if (points.length >= 2) {
+        const viewport = $("image-edit-viewport");
+        const centerX = (points[0].x + points[1].x) / 2;
+        const centerY = (points[0].y + points[1].y) / 2;
+        viewport.scrollLeft = imageEdit.pan.left - (centerX - imageEdit.pan.x);
+        viewport.scrollTop = imageEdit.pan.top - (centerY - imageEdit.pan.y);
+      }
+      return;
+    }
+    if (imageEditTouch.size >= 2) return;
+  }
   const point = imageEditPoint(event);
   if (imageEdit.move) {
     imageEditDragMove(point);
@@ -672,8 +765,15 @@ imageEditCanvas().addEventListener("pointermove", (event) => {
   imageEditRedraw();
 });
 function finishImageEditStroke(event) {
+  if (event.pointerType === "touch") {
+    imageEditTouch.delete(event.pointerId);
+  }
   if (imageEditCanvas().hasPointerCapture?.(event.pointerId)) {
     imageEditCanvas().releasePointerCapture(event.pointerId);
+  }
+  if (imageEdit.pan) {
+    if (imageEditTouch.size < 2) imageEdit.pan = null;
+    return;
   }
   if (imageEdit.move) {
     imageEdit.move = null;
@@ -722,6 +822,16 @@ $("image-edit-clear").addEventListener("click", () => {
 });
 $("image-edit-zoom-out").addEventListener("click", () => imageEditStepZoom(-1));
 $("image-edit-zoom-in").addEventListener("click", () => imageEditStepZoom(1));
+// Ctrl+wheel is a trackpad pinch on most browsers.
+$("image-edit-viewport").addEventListener(
+  "wheel",
+  (event) => {
+    if (!imageEdit.open || !event.ctrlKey) return;
+    event.preventDefault();
+    imageEditStepZoom(event.deltaY < 0 ? 1 : -1);
+  },
+  { passive: false },
+);
 $("image-edit-compare").addEventListener("click", () => {
   imageEdit.showOriginal = !imageEdit.showOriginal;
   $("image-edit-compare").setAttribute(
@@ -736,6 +846,17 @@ $("image-edit-cancel").addEventListener("click", closeImageEditor);
 $("image-edit-modal").addEventListener("click", (event) => {
   if (event.target === $("image-edit-modal")) closeImageEditor();
 });
+// Icon-only controls show the same name on hover as their accessible label.
+document
+  .querySelectorAll("#image-edit-modal button[data-i18n-aria-label]")
+  .forEach((button) => {
+    if (!button.dataset.i18nTitle) {
+      button.dataset.i18nTitle = button.dataset.i18nAriaLabel;
+    }
+    if (!button.title) {
+      button.title = button.getAttribute("aria-label") || "";
+    }
+  });
 // Shortcut keys act only while the editor is open, and never while the user
 // types in the text or caption box.
 document.addEventListener("keydown", (event) => {

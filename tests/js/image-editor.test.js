@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+function read(relativePath) {
+  return readFile(new URL(relativePath, import.meta.url), "utf8");
+}
+
+test("image zoom steps stay relative to the fitted picture and keep its center", async () => {
+  const source = await read("../../templates/index/modules/image-editor.js");
+  // 2x and 4x apply to the size the CSS fits on screen, not to the hidden
+  // pixel size of the canvas.
+  assert.ok(source.includes("baseWidth * imageEdit.zoom"));
+  assert.ok(source.includes("baseHeight * imageEdit.zoom"));
+  assert.ok(!source.includes("canvas.width * imageEdit.zoom"));
+  // The point at the viewport center stays in place through a zoom change.
+  assert.ok(source.includes("function imageEditZoomAnchor()"));
+  assert.ok(source.includes("point.x * width - viewport.clientWidth / 2"));
+  assert.ok(source.includes("point.y * height - viewport.clientHeight / 2"));
+  // Zoomed pictures align to the start so the top-left edge can be scrolled
+  // into view, and two fingers pan instead of drawing with both.
+  assert.ok(source.includes("viewport.classList.add(\"is-zoomed\")"));
+  assert.ok(source.includes("imageEditTouch"));
+  assert.ok(source.includes("imageEdit.pan"));
+});
+
+test("image editor dialog has labeled actions and a compact two-row toolbar", async () => {
+  const html = await read("../../templates/index/index.html");
+  const css = await read("../../templates/index/styles/image-editor.css");
+  const dictionary = await read("../../templates/index/modules/i18n-dictionary.js");
+  const modal = html.slice(
+    html.indexOf('id="image-edit-modal"'),
+    html.indexOf('id="message-modal"'),
+  );
+  // Cancel and apply carry visible words now, not only icons.
+  const actions = modal.slice(modal.indexOf("image-edit-actions"));
+  assert.ok(actions.includes('id="image-edit-cancel"'));
+  assert.ok(actions.includes('data-i18n="imageEdit.cancel"'));
+  assert.ok(actions.includes('id="image-edit-apply"'));
+  assert.ok(actions.includes('data-i18n="imageEdit.apply"'));
+  assert.ok(!actions.includes("<svg"));
+  // The toolbar splits into drawing tools and history/view controls.
+  assert.equal((modal.match(/class="image-edit-tools"/g) || []).length, 2);
+  assert.ok(modal.includes('data-i18n-aria-label="imageEdit.viewGroup"'));
+  assert.ok(dictionary.includes('"imageEdit.viewGroup"'));
+  assert.ok(css.includes(".image-edit-viewport.is-zoomed"));
+  assert.ok(css.includes("flex-direction: column"));
+  assert.ok(css.includes("@media (max-width: 700px)"));
+});
+
+test("a sent picture can be reopened in the image editor from its viewer", async () => {
+  const source = await read(
+    "../../templates/index/modules/message-rendering-page.js",
+  );
+  assert.ok(source.includes("openImageEditor(attachment, \"composer\")"));
+  assert.ok(source.includes('t("imageEdit.editSent")'));
+  assert.ok(source.includes("attachment-viewer-actions"));
+});

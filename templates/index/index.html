@@ -200,12 +200,13 @@
           </h3>
           <span class="image-edit-size" id="image-edit-size"></span>
         </div>
-        <div
-          class="image-edit-tools"
-          role="toolbar"
-          aria-label="เครื่องมือแก้ไขรูป"
-          data-i18n-aria-label="imageEdit.toolsGroup"
-        >
+        <div class="image-edit-bar">
+          <div
+            class="image-edit-tools"
+            role="toolbar"
+            aria-label="เครื่องมือแก้ไขรูป"
+            data-i18n-aria-label="imageEdit.toolsGroup"
+          >
           <button
             class="image-edit-icon"
             type="button"
@@ -436,7 +437,13 @@
               </svg>
             </button>
           </span>
-          <span class="image-edit-sep" aria-hidden="true"></span>
+          </div>
+          <div
+            class="image-edit-tools"
+            role="toolbar"
+            aria-label="ประวัติและมุมมองรูป"
+            data-i18n-aria-label="imageEdit.viewGroup"
+          >
           <button
             class="image-edit-icon"
             id="image-edit-undo"
@@ -533,6 +540,7 @@
               <path d="M5 19h14" />
             </svg>
           </button>
+          </div>
         </div>
         <div class="image-edit-text-row" id="image-edit-text-row" hidden>
           <input
@@ -546,7 +554,7 @@
           />
         </div>
         <p class="hint" data-i18n="imageEdit.hint">
-          เลือกเครื่องมือ ลากหรือคลิกบนรูป แล้วกดถูกเพื่อใช้รูปที่แก้ไข
+          เลือกเครื่องมือ ลากหรือคลิกบนรูป แล้วกดปุ่มใช้รูปที่แก้ไข
         </p>
         <div class="image-edit-viewport" id="image-edit-viewport">
           <canvas id="image-edit-canvas"></canvas>
@@ -569,27 +577,18 @@
         ></span>
         <div class="modal-actions image-edit-actions">
           <button
-            class="image-edit-icon"
             id="image-edit-cancel"
             type="button"
-            aria-label="ยกเลิก"
-            data-i18n-aria-label="imageEdit.cancel"
+            data-i18n="imageEdit.cancel"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12" />
-              <path d="M18 6L6 18" />
-            </svg>
+            ยกเลิก
           </button>
           <button
-            class="image-edit-icon"
             id="image-edit-apply"
             type="button"
-            aria-label="ใช้รูปที่แก้ไข"
-            data-i18n-aria-label="imageEdit.apply"
+            data-i18n="imageEdit.apply"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 13l4 4L19 7" />
-            </svg>
+            ใช้รูปที่แก้ไข
           </button>
         </div>
       </div>

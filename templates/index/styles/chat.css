@@ -252,6 +252,17 @@ body.light-theme .message-attachment-code {
   max-height: 88vh;
   border-radius: 12px;
 }
+.attachment-viewer-actions {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.attachment-viewer-actions .attachment-viewer-close {
+  position: static;
+}
 .attachment-viewer-close {
   position: fixed;
   top: 14px;
@@ -263,6 +274,34 @@ body.light-theme .message-attachment-code {
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
   font-size: 1.2rem;
+}
+.attachment-viewer-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.attachment-viewer-edit svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.attachment-viewer-edit:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+  box-shadow: none;
+  transform: none;
 }
 .message-reasoning {
   margin: 0 0 10px;
@@ -2444,14 +2483,18 @@ body.light-theme .message-attachment-code {
   background: var(--void);
   background: color-mix(in srgb, var(--void) 84%, transparent);
 }
-.attachment-viewer-close {
+.attachment-viewer-close,
+.attachment-viewer-edit {
   border: 1px solid var(--line);
   background: var(--panel-hi);
   color: var(--text);
 }
-.attachment-viewer-close:hover:not(:disabled) {
+.attachment-viewer-close:hover:not(:disabled),
+.attachment-viewer-edit:hover:not(:disabled) {
   background: var(--hover-bg);
   color: var(--text);
+  box-shadow: none;
+  transform: none;
 }
 .attachment-chip,
 body.light-theme .attachment-chip {
