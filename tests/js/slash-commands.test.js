@@ -277,6 +277,38 @@ test("typing /skill suggests matching skills with their descriptions", async () 
   }
 });
 
+test("dismissing a pending skill refresh does not reopen the slash menu", async () => {
+  const { panel, elements } = makePanel();
+  const originalFetch = globalThis.fetch;
+  let release;
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => {
+      release = resolve;
+    });
+    return {
+      ok: true,
+      json: async () => ({
+        available_skills: [{ name: "tester", description: "Runs tests" }],
+        skills: [],
+      }),
+    };
+  };
+  try {
+    elements.input.value = "/skill ";
+    const pending = panel.updateSlashMenu();
+    await new Promise((resolve) => setImmediate(resolve));
+    panel.handleSlashKeydown({
+      key: "Escape",
+      preventDefault() {},
+    });
+    release();
+    await pending;
+    assert.equal(elements["slash-menu"].hidden, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("settings-loaded skills keep short descriptions in the /skill menu", async () => {
   const { panel, elements } = makePanel();
   const longText =

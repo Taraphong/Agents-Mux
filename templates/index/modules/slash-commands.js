@@ -34,11 +34,12 @@ const SLASH_COMMANDS = [
 ];
 let defaultSkills = [];
 let availableSkills = [];
-let skillDescriptions = {};
+let skillDescriptions = Object.create(null);
 let skillRefreshPromise = null;
 let pendingSkill = null;
 let slashMatches = [];
 let slashIndex = 0;
+let slashMenuGeneration = 0;
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
   el.className = `message assistant command-result${error ? " error" : ""}`;
@@ -77,6 +78,7 @@ function slashCatalog() {
   );
 }
 function hideSlashMenu() {
+  slashMenuGeneration += 1;
   $("slash-menu").hidden = true;
   $("slash-menu").innerHTML = "";
   slashMatches = [];
@@ -106,7 +108,7 @@ function renderSlashMenu() {
 }
 function setSkillCatalog(details) {
   const names = [];
-  const descriptions = {};
+  const descriptions = Object.create(null);
   for (const item of Array.isArray(details) ? details : []) {
     if (typeof item === "string") {
       if (item) names.push(item);
@@ -153,8 +155,12 @@ async function updateSlashMenu() {
   const value = $("input").value;
   const skillQuery = skillMenuQuery(value);
   if (skillQuery !== null) {
+    // Do not leave a previous command row actionable while the skill catalog
+    // is loading; Enter must never apply a stale suggestion.
+    hideSlashMenu();
+    const generation = slashMenuGeneration;
     if (!availableSkills.length) await refreshAvailableSkills();
-    if ($("input").value !== value) return;
+    if (generation !== slashMenuGeneration || $("input").value !== value) return;
     slashMatches = skillMenuItems(skillQuery);
     if (!slashMatches.length) {
       hideSlashMenu();
@@ -208,6 +214,11 @@ function moveSlashSelection(delta) {
   renderSlashMenu();
 }
 function handleSlashKeydown(event) {
+  if (event.key === "Escape" && skillRefreshPromise) {
+    event.preventDefault();
+    hideSlashMenu();
+    return true;
+  }
   if ($("slash-menu").hidden) return false;
   if (event.key === "ArrowDown") {
     event.preventDefault();

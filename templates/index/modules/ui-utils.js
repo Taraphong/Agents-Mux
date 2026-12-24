@@ -253,6 +253,9 @@ function confirmDialog({ title, text, confirmLabel }) {
 // fallback model, the composer shows the model that actually answered until
 // the user picks one again.
 let chatModelFallbackLabel = "";
+let chatModelDialogGeneration = 0;
+let chatModelChoiceGeneration = 0;
+let chatModelChoicePending = false;
 function chatModelDisplayName() {
   if (chatModelFallbackLabel) return chatModelFallbackLabel;
   const select = $("chat-model-select");
@@ -320,8 +323,8 @@ function chatModelGroups() {
     .map((option) => ({ id: option.value, name: option.textContent.trim() }));
   if (!models.length) return [];
   const selection = chatSelection();
-  const label = selection.provider || "openai";
-  return [{ provider: label, label, models }];
+  const provider = selection.provider || "openai";
+  return [{ provider, label: provider, models }];
 }
 function rebuildChatModelMenu() {
   const thinking = $("chat-thinking-menu");
@@ -334,6 +337,7 @@ function rebuildChatModelMenu() {
       item.className = "thinking-option";
       item.setAttribute("role", "radio");
       item.setAttribute("aria-checked", String(option.value === thinkingSelect.value));
+      item.dataset.thinkingValue = option.value;
       item.textContent = option.textContent.trim();
       item.addEventListener("click", () => chooseChatThinking(option.value));
       thinking.appendChild(item);
@@ -368,6 +372,7 @@ function rebuildChatModelMenu() {
         },
         "model-option",
       );
+      item.disabled = chatModelChoicePending;
       item.dataset.provider = group.provider;
       item.dataset.model = model.id;
       section.appendChild(item);
@@ -377,8 +382,17 @@ function rebuildChatModelMenu() {
   updateChatModelButton();
 }
 async function chooseChatModel(provider, modelId, item) {
-  if (item) item.disabled = true;
+  const dialogGeneration = chatModelDialogGeneration;
+  const choiceGeneration = ++chatModelChoiceGeneration;
+  chatModelChoicePending = true;
+  const modelOptions = Array.from(
+    $("chat-model-menu")?.querySelectorAll(".model-option") || [],
+  );
+  modelOptions.forEach((option) => {
+    option.disabled = true;
+  });
   if (!dependencies.onChooseChatModel) {
+    chatModelChoicePending = false;
     setChatModelFallback("");
     const select = $("chat-model-select");
     if (select.value !== modelId) {
@@ -396,25 +410,40 @@ async function chooseChatModel(provider, modelId, item) {
     accepted = false;
   }
   if (!accepted) {
-    if (item) item.disabled = false;
+    if (choiceGeneration === chatModelChoiceGeneration) {
+      chatModelChoicePending = false;
+      modelOptions.forEach((option) => {
+        option.disabled = false;
+      });
+    }
     return;
   }
+  if (choiceGeneration !== chatModelChoiceGeneration) return;
+  chatModelChoicePending = false;
   setChatModelFallback("");
   updateChatModelButton();
-  closeChatModelMenu();
+  if (dialogGeneration === chatModelDialogGeneration) closeChatModelMenu();
 }
 function chooseChatThinking(value) {
   const select = $("chat-thinking-level");
+  const focusedValue = document.activeElement?.dataset?.thinkingValue || "";
   if (select.value !== value) {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   }
   rebuildChatModelMenu();
+  if (focusedValue) {
+    const target = Array.from(
+      $("chat-thinking-menu")?.querySelectorAll(".thinking-option") || [],
+    ).find((item) => item.dataset.thinkingValue === focusedValue);
+    target?.focus({ preventScroll: true });
+  }
   updateChatModelButton();
 }
 function closeChatModelMenu() {
   const menu = $("chat-model-menu");
   if (!menu || menu.hidden) return;
+  chatModelDialogGeneration += 1;
   // Choosing or dismissing a row with the keyboard must not drop focus on the
   // body; a pointer user already has it on the trigger.
   const focusWasInside = menu.contains(document.activeElement);
@@ -429,6 +458,7 @@ function dialogFocusable(menu) {
   );
 }
 function openChatModelMenu() {
+  chatModelDialogGeneration += 1;
   rebuildChatModelMenu();
   const menu = $("chat-model-menu");
   menu.hidden = false;

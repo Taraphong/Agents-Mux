@@ -211,7 +211,7 @@ test("the chat model picker lists ticked providers and keyed defaults", () => {
       keyProviders: ["openai", "gemini"],
       catalog,
     }),
-    ["openai", "gemini"],
+    ["openai", "gemini", "ollama"],
   );
   // A ticked local server is listed even without an API key.
   assert.deepEqual(

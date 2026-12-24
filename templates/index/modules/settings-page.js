@@ -765,6 +765,14 @@ async function chooseChatModel(provider, modelId) {
   const select = $("chat-model-select");
   const currentProvider = chatSelectedProvider || chatModelsProvider;
   if (!provider || provider === currentProvider) {
+    if (
+      !Array.from(select.options).some((option) => option.value === model)
+    ) {
+      select.insertAdjacentHTML(
+        "beforeend",
+        `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`,
+      );
+    }
     if (select.value !== model) {
       select.value = model;
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -788,6 +796,9 @@ async function chooseChatModel(provider, modelId) {
     return false;
   }
   const group = chatModelGroupsCache.find((item) => item.provider === provider);
+  // A request started for the previous provider may still be in flight. The
+  // cached-group path does not call fetchModels(), so invalidate it here.
+  modelsRequestGeneration += 1;
   chatModelsProvider = provider;
   chatSelectedProvider = provider;
   if (

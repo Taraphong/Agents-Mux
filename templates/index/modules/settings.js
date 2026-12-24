@@ -101,7 +101,7 @@ export function visibleChatProviders({
     if (restrict) {
       if (!restrict.has(provider)) return;
       if (!keyed.has(provider) && !local.has(provider)) return;
-    } else if (!keyed.has(provider)) {
+    } else if (!keyed.has(provider) && !local.has(provider)) {
       return;
     }
     ordered.push(provider);
