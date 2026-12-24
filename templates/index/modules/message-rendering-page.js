@@ -130,7 +130,8 @@ async function clearStoredApproval(id, messageId) {
 function modelDisplayName(id) {
   return getModelLabel(id);
 }
-function addModelDivider(model) {
+function addModelDivider(model, beforeNode = null) {
+  const list = $("messages");
   const divider = document.createElement("div");
   divider.className = "session-divider model-divider";
   divider.dataset.model = model;
@@ -139,7 +140,11 @@ function addModelDivider(model) {
     model: modelDisplayName(model),
   });
   divider.appendChild(span);
-  $("messages").appendChild(divider);
+  if (beforeNode && beforeNode.parentNode === list) {
+    list.insertBefore(divider, beforeNode);
+  } else {
+    list.appendChild(divider);
+  }
 }
 function refreshModelDividers() {
   // The model list can arrive after the conversation is drawn (a reload, or a

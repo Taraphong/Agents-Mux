@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Sidebar controls, chat session reset, view/settings navigation and listeners.
-import { hasConversationContent } from "./chat-core.js?v=3";
+import { hasConversationContent } from "./chat-core.js?v=6";
 
 export function installNavigation(dependencies) {
   const {
