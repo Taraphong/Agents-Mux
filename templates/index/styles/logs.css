@@ -65,9 +65,15 @@
 .logs-scroll-top[hidden] {
   display: none;
 }
-.logs-scroll-top:hover {
+/* Outrank the app-wide button:hover gradient, which is the same colour as
+   the label here; utility buttons use the translucent hover surface instead. */
+.logs-scroll-top:hover:not(:disabled),
+.logs-scroll-top:focus-visible {
   background: var(--hover-bg);
   color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
 }
 .logs-scroll-top-icon {
   display: inline-grid;

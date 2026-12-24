@@ -37,7 +37,6 @@ export function installNavigation(dependencies) {
     setPersistedMessageCount,
     clearFailedSend,
     setTemporaryChat,
-    setEmptyConversationMode,
     nextChatSessionToken,
     bumpHistoryLoadToken,
     setChatBusy,
@@ -140,7 +139,6 @@ function startNewChat(mode = "new", temporary = false) {
   setTemporaryChat(temporary);
   resetContext();
   messages.splice(0, messages.length);
-  setEmptyConversationMode(mode);
   // Every fresh chat starts safe in plain chat mode and offers the switch
   // again; the mode is only locked once the conversation has its first turn.
   applyPageMode("chat");

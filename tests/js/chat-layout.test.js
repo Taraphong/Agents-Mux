@@ -125,3 +125,22 @@ test("a slash command result starts the conversation layout", async () => {
   assert.ok(navigation.includes("hasChatContent()"));
   assert.ok(!navigation.includes("messages.length > 0"));
 });
+
+test("deleting the open conversation leaves a clean empty chat", async () => {
+  const chatCore = await readFile(
+    new URL("../../templates/index/modules/chat-core.js", import.meta.url),
+    "utf8",
+  );
+  const history = await readFile(
+    new URL("../../templates/index/modules/history.js", import.meta.url),
+    "utf8",
+  );
+  const dictionary = await readFile(
+    new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!chatCore.includes("history.emptyHint"));
+  assert.ok(!chatCore.includes("emptyConversationMode"));
+  assert.ok(!history.includes("emptyConversationMode"));
+  assert.ok(!dictionary.includes('"history.emptyHint"'));
+});

@@ -100,7 +100,6 @@ export function installWorkOffer(dependencies) {
     context.reset();
     // Drop any context reading that still belongs to the old chat.
     context.invalidateReport();
-    runtime.emptyConversationMode = "new";
     setConversationTitle(saved.title || carried.title);
     applyPageMode("agent", { reloadHistory: false });
     updateTemporaryIndicator();

@@ -5,7 +5,7 @@ import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentKind } from "./chat.js?v=1";
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn } from "./active-turn.js?v=1";
-import { historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=2";
+import { historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=3";
 import { createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
 import { createSelectedModels, installSettings, resolveSettingsProvider, resolveSettingsBaseUrl, visibleChatProviders } from "./settings.js?v=4";
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
@@ -31,17 +31,17 @@ import { installUpdate } from "./update.js?v=1";
 import { installGeminiLive } from "./gemini-live.js?v=1";
 import { installContext } from "./context.js?v=2";
 import { installAgentProgress } from "./agent-progress.js?v=1";
-import { hasConversationContent, installChatCore, installChatSend } from "./chat-core.js?v=3";
-import { installHistory } from "./history.js?v=2";
+import { hasConversationContent, installChatCore, installChatSend } from "./chat-core.js?v=4";
+import { installHistory } from "./history.js?v=3";
 import { installUiUtils } from "./ui-utils.js?v=2";
 import { installSlashCommands } from "./slash-commands.js?v=3";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=1";
-import { installComposer } from "./composer-page.js?v=1";
-import { installNavigation } from "./navigation-page.js?v=2";
-import { installRuntimeState } from "./runtime-state.js?v=1";
+import { installComposer } from "./composer-page.js?v=2";
+import { installNavigation } from "./navigation-page.js?v=3";
+import { installRuntimeState } from "./runtime-state.js?v=2";
 import { installStartup } from "./startup-page.js?v=2";
-import { installWorkOffer } from "./work-offer-page.js?v=1";
+import { installWorkOffer } from "./work-offer-page.js?v=2";
 import { installConnection } from "./connection-page.js?v=1";
 
 export function bootPage() {
@@ -238,7 +238,6 @@ const chatCore = installChatCore({
   userStopDivider: () => chatSendPanel.userStopDivider(),
   addModelDivider,
   getMessages: () => runtime.messages,
-  getEmptyConversationMode: () => runtime.emptyConversationMode,
   isChatBusy: () => runtime.chatBusy,
   getConversationId: () => runtime.conversationId,
   getConversationTitle: () => runtime.conversationTitle,
@@ -404,9 +403,6 @@ const navigationPanel = installNavigation({
   },
   setTemporaryChat: (value) => {
     runtime.temporaryChat = value;
-  },
-  setEmptyConversationMode: (value) => {
-    runtime.emptyConversationMode = value;
   },
   nextChatSessionToken: () => {
     runtime.chatSessionToken += 1;
@@ -750,9 +746,6 @@ const historyPanel = installHistory({
   },
   setTemporaryChat: (value) => {
     runtime.temporaryChat = value;
-  },
-  setEmptyConversationMode: (value) => {
-    runtime.emptyConversationMode = value;
   },
   bumpTaskQueueSyncToken: () => taskQueuePanel.bumpSyncToken(),
 });

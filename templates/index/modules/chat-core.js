@@ -32,7 +32,6 @@ export function installChatCore(dependencies) {
     userStopDivider,
     addModelDivider,
     getMessages,
-    getEmptyConversationMode,
     isChatBusy,
     getConversationId,
     getConversationTitle,
@@ -498,14 +497,6 @@ function renderMessages(keepTyping = false) {
     container.scrollTop = container.scrollHeight;
   };
   if (!getMessages().length) {
-    if (getEmptyConversationMode() === "deleted") {
-      const el = document.createElement("div");
-      el.className = "message assistant";
-      const text = document.createElement("div");
-      text.textContent = t("history.emptyHint");
-      el.appendChild(text);
-      container.appendChild(el);
-    }
     restoreIndicator();
     return;
   }

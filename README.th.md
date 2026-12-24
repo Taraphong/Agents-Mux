@@ -8,7 +8,7 @@
 ## ฟีเจอร์
 
 - **ผู้ให้บริการ 6 ราย** ผ่านหน้าแชตเดียว: OpenAI (หรือ API ที่เข้ากันได้กับ OpenAI), Google Gemini, Anthropic, Hugging Face, OpenRouter และ Groq
-- **เลือก model และระดับการคิดต่อข้อความ** (`off`, `low`, `medium`, `high`) พร้อม fallback provider/model ที่ลองซ้ำให้หนึ่งครั้ง
+- **เลือก model และระดับการคิดต่อข้อความ** (`อัตโนมัติ`, `low`, `medium`, `high`) พร้อม fallback provider/model ที่ลองซ้ำให้หนึ่งครั้ง
 - **ไฟล์แนบ**: แนบได้ทุกชนิดไม่เกิน 10 MB — ไฟล์ข้อความอ่านในเบราว์เซอร์และส่งเพียง 20,000 ตัวอักษรแรก รูปภาพ/เสียง/วิดีโอ/PDF ส่งแบบ inline ส่วนไฟล์ไบนารีอื่นส่งเฉพาะชื่อ ชนิด และขนาด
 - **Skill**: โฟลเดอร์ใน `skills/` ที่มี `SKILL.md` (frontmatter YAML พร้อมแนวทาง ขั้นตอนทำงาน และตัวอย่าง) และโฟลเดอร์เสริม `scripts/`, `references/`, `assets/` ตามที่จำเป็น เลือกใช้ใน Settings หรือใช้กับข้อความเดียวด้วย `/`
 - **คำสั่งประจำ host**: ไฟล์ `workspace/AGENTS.md` จะถูกส่งใน prompt ทุกครั้งเมื่อเปิดใช้งานใน Settings → Agent และ Agent อ่านหรือแก้ไขไฟล์ได้ด้วยเครื่องมือไฟล์ใน workspace หรือ `update_agents_md` หลังได้รับการอนุมัติ
@@ -73,7 +73,7 @@ python app.py
 
 - **Model ตอนเริ่มระบบ:** `OPENAI_MODEL` กำหนด model ที่บันทึกไว้ตอนเริ่มครั้งแรกของทุกผู้ให้บริการ เลือก model ใน **Settings** เมื่อมี key แล้ว
 - **Base URL:** ตั้ง endpoint เองได้ใน `.env` (`AI_BASE_URL`) หรือใน Settings ระบบจะส่ง API key ผ่าน HTTPS เท่านั้น และปฏิเสธ HTTP ปกติยกเว้น loopback (เซิร์ฟเวอร์ OpenAI-compatible ในเครื่อง) เว้นแต่ตั้ง `AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP=1`
-- **ระดับการคิด:** `off`, `low`, `medium`, `high` เลือกใน Settings หรือต่อข้อความจากแถบเครื่องมือในหน้าแชต
+- **ระดับการคิด:** `อัตโนมัติ` (ค่าเริ่มต้นของผู้ให้บริการ ซึ่งเก็บเป็น `off`), `low`, `medium`, `high` เลือกใน Settings หรือต่อข้อความจากแถบเครื่องมือในหน้าแชต
 - **Fallback:** เปิด fallback provider และ model ใน Settings คำขอแรกที่ล้มเหลวจะถูกลองใหม่หนึ่งครั้งด้วยค่านั้น
 
 ### Settings กับ `.env`

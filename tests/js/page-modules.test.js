@@ -462,3 +462,10 @@ test("retry labels use the pending local run time and hide expired jobs", () => 
   assert.equal(scheduleRetryText({ retry_at: "yesterday" }, translate, now), "");
   assert.equal(scheduleRetryText({ retry_at: " " }, translate, now), "");
 });
+
+test("the unset thinking level reads as Auto in both languages", () => {
+  assert.equal(I18N.en["chat.thinkingOff"], "Auto");
+  assert.equal(I18N.en["settings.thinkingOff"], "Auto");
+  assert.equal(I18N.th["chat.thinkingOff"], "อัตโนมัติ");
+  assert.equal(I18N.th["settings.thinkingOff"], "อัตโนมัติ");
+});

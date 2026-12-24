@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { installSlashCommands } from "../../templates/index/modules/slash-commands.js";
@@ -367,4 +368,14 @@ test("skill with a prompt sends that skill for one turn", async () => {
   const usage = await panel.runSlashCommand("/skill");
   assert.equal(usage.handled, true);
   assert.deepEqual(resultTexts(elements), ["slash.skillUsage"]);
+});
+
+test("slash menu rows handle pointer and keyboard clicks", async () => {
+  const composer = await readFile(
+    new URL("../../templates/index/modules/composer-page.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(composer.includes('addEventListener("mousedown", chooseSlashSuggestion)'));
+  assert.ok(composer.includes('addEventListener("click", chooseSlashSuggestion)'));
+  assert.ok(composer.includes('if (event.type === "mousedown") event.preventDefault()'));
 });

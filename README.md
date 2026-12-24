@@ -9,7 +9,7 @@ Self-hosted AI chat that runs on Termux (Android), Linux, or macOS and is used t
 ## Features
 
 - **Six providers** behind one chat page: OpenAI (or any OpenAI-compatible API), Google Gemini, Anthropic, Hugging Face, OpenRouter, and Groq.
-- **Per-message model and thinking level** (`off`, `low`, `medium`, `high`), plus an optional fallback provider/model that is retried once.
+- **Per-message model and thinking level** (`Auto`, `low`, `medium`, `high`), plus an optional fallback provider/model that is retried once.
 - **Attachments**: any file up to 10 MB — text is read in the browser and only the first 20,000 characters are sent, images/audio/video/PDF travel inline, and other binaries send their name, type and size.
 - **Skills**: folders under `skills/` with a `SKILL.md` (YAML frontmatter plus guidelines, workflow and examples) and optional `scripts/`, `references/` and `assets/`, applied in Settings or for a single message with `/`.
 - **Host instructions**: `workspace/AGENTS.md` is read into every prompt while enabled in Settings → Agent; the agent can also read and edit it with its workspace file tools or `update_agents_md` after approval.
@@ -74,7 +74,7 @@ python app.py
 
 - **Startup model:** `OPENAI_MODEL` sets the model saved at first start for every provider; pick a provider model in **Settings** once its key is set.
 - **Base URL:** set a custom endpoint in `.env` (`AI_BASE_URL`) or in Settings. A key is only sent over HTTPS; plain HTTP is refused except for loopback addresses (a local OpenAI-compatible server), unless you set `AI_WEB_ALLOW_INSECURE_PROVIDER_HTTP=1`.
-- **Reasoning:** `off`, `low`, `medium`, `high`, chosen in Settings or per message from the chat toolbar.
+- **Reasoning:** `Auto` (the provider default, stored as `off`), `low`, `medium`, `high`, chosen in Settings or per message from the chat toolbar.
 - **Fallback:** enable a fallback provider and model in Settings; a failed first request is retried once with it.
 
 ### Settings versus `.env`

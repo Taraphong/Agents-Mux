@@ -172,11 +172,15 @@ $("input").addEventListener("keydown", (event) => {
     clearPendingSkill();
   }
 });
-$("slash-menu").addEventListener("mousedown", (event) => {
+function chooseSlashSuggestion(event) {
   const item = event.target.closest("[data-slash-index]");
   if (!item) return;
-  event.preventDefault();
+  // Keep focus in the composer for pointer clicks. Keyboard and assistive
+  // activation arrive as click without mousedown, so both events pick a row.
+  if (event.type === "mousedown") event.preventDefault();
   applySlashSuggestion(Number(item.dataset.slashIndex));
-});
+}
+$("slash-menu").addEventListener("mousedown", chooseSlashSuggestion);
+$("slash-menu").addEventListener("click", chooseSlashSuggestion);
   return { resizeInput, updateSendState, promptHistory };
 }
