@@ -84,13 +84,19 @@ test("the image editor fits small, short and large screens and refits on resize"
   // Mobile toolbars wrap instead of scrolling controls off the screen.
   assert.ok(!css.includes("flex-wrap: nowrap"));
   assert.ok(!css.includes("overflow-x: auto"));
-  assert.ok(css.includes("width: clamp(32px, 9.2vw, 36px)"));
+  assert.ok(css.includes("--ie-control: clamp(32px, 9.2vw, 36px)"));
+  assert.ok(css.includes("width: var(--ie-control)"));
   assert.ok(css.includes("min-height: 48px"));
   assert.ok(css.includes("width: 100%;\n  min-width: 0;"));
-  // A rotate or resize event measures the picture again.
+  // The viewport observer measures the picture again; older browsers fall back
+  // to the window resize event instead of running both listeners.
   assert.ok(source.includes("function imageEditRefit()"));
-  assert.ok(source.includes('window.addEventListener("resize", imageEditRefit)'));
-  assert.ok(source.includes("new ResizeObserver(imageEditRefit)"));
+  assert.ok(source.includes("new ResizeObserver(imageEditRefit).observe("));
+  assert.ok(
+    source.includes(
+      '} else {\n  window.addEventListener("resize", imageEditRefit);\n}',
+    ),
+  );
 });
 
 test("the pan tool drags the zoomed picture with the mouse", async () => {

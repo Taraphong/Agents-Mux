@@ -902,7 +902,7 @@ $("image-edit-zoom").addEventListener("keydown", (event) => {
   imageEditCommitZoomInput();
   event.currentTarget.blur();
 });
-// Refit the picture when the screen rotates or the window changes size.
+// Refit the picture when its space changes size, such as on screen rotation.
 let imageEditResizeFrame = 0;
 function imageEditRefit() {
   if (!imageEdit.open || !imageEdit.image || imageEditResizeFrame) return;
@@ -914,9 +914,10 @@ function imageEditRefit() {
     );
   });
 }
-window.addEventListener("resize", imageEditRefit);
 if (typeof ResizeObserver === "function") {
   new ResizeObserver(imageEditRefit).observe($("image-edit-viewport"));
+} else {
+  window.addEventListener("resize", imageEditRefit);
 }
 // Ctrl+wheel is a trackpad pinch on most browsers.
 $("image-edit-viewport").addEventListener(

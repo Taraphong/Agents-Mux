@@ -4,7 +4,6 @@
 .modal.image-edit-modal {
   width: min(1080px, 100%);
   height: min(820px, calc(100dvh - 24px));
-  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
@@ -14,6 +13,7 @@
   --ie-ink-on: #a5b4fc;
   --ie-apply: #34d399;
   --ie-apply-hover: #6ee7b7;
+  --ie-control: 36px;
 }
 body.light-theme .image-edit-modal {
   --ie-ink: #525a68;
@@ -78,7 +78,7 @@ body.light-theme #image-edit-modal {
   justify-content: center;
   flex: 0 0 auto;
   gap: 2px;
-  height: 36px;
+  height: var(--ie-control);
   margin: 0 2px;
   color: var(--ie-ink);
   font-size: 0.8rem;
@@ -138,8 +138,8 @@ body.light-theme #image-edit-modal {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: var(--ie-control);
+  height: var(--ie-control);
   min-height: 0;
   padding: 0;
   border: 0;
@@ -352,7 +352,7 @@ body.light-theme #image-edit-canvas {
   .modal.image-edit-modal {
     width: 100%;
     height: 100dvh;
-    max-height: 100dvh;
+    --ie-control: clamp(32px, 9.2vw, 36px);
   }
   #image-edit-modal .image-edit-modal {
     padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
@@ -361,23 +361,16 @@ body.light-theme #image-edit-canvas {
   .image-edit-tools {
     row-gap: 2px;
   }
-  .image-edit-modal .image-edit-icon,
-  .image-edit-modal .image-edit-swatch {
-    width: clamp(32px, 9.2vw, 36px);
-    height: clamp(32px, 9.2vw, 36px);
-  }
   .image-edit-modal .image-edit-zoom-field {
-    height: clamp(32px, 9.2vw, 36px);
     margin: 0 1px;
   }
   .image-edit-modal .image-edit-zoom-field input {
-    /* 16px stops mobile browsers from zooming the page when the field focuses. */
     width: 2.3em;
-    font-size: 1rem;
   }
   .image-edit-viewport {
     padding: 6px;
   }
+  .image-edit-modal .image-edit-zoom-field input,
   .image-edit-modal .image-edit-text-row input,
   .image-edit-modal .image-edit-caption-row input {
     /* 16px stops mobile browsers from zooming the page when an input focuses. */
@@ -385,7 +378,6 @@ body.light-theme #image-edit-canvas {
   }
   .image-edit-actions button {
     flex: 1 1 0;
-    min-width: 0;
     min-height: 42px;
     padding: 0 10px;
   }
@@ -401,6 +393,9 @@ body.light-theme #image-edit-canvas {
 /* Short landscape screens: compact controls keep the picture area and the
    Apply/Cancel row on screen even with the text input open. */
 @media (max-height: 420px) {
+  .modal.image-edit-modal {
+    --ie-control: 30px;
+  }
   #image-edit-modal .image-edit-modal {
     padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
@@ -415,17 +410,11 @@ body.light-theme #image-edit-canvas {
   .image-edit-sep {
     margin: 0 2px;
   }
-  .image-edit-modal .image-edit-icon,
-  .image-edit-modal .image-edit-swatch {
-    width: 30px;
-    height: 30px;
-  }
   .image-edit-modal .image-edit-icon svg {
     width: 16px;
     height: 16px;
   }
   .image-edit-modal .image-edit-zoom-field {
-    height: 30px;
     margin: 0;
   }
   .image-edit-modal .image-edit-zoom-field input {
