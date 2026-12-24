@@ -246,11 +246,12 @@ function confirmDialog({ title, text, confirmLabel }) {
     accept.focus();
   });
 }
-// The composer shows one button that opens a menu holding the model list and
-// the thinking level, instead of two side-by-side selects. The native selects
-// stay in the page (hidden) as the source of truth the rest of the app reads.
-// When a turn had to retry on the fallback model, the composer shows the model
-// that actually answered until the user picks one again.
+// The composer shows one button that opens a centered dialog holding the
+// model list for every ticked provider and the thinking level, instead of two
+// side-by-side selects. The native selects stay in the page (hidden) as the
+// source of truth the rest of the app reads. When a turn had to retry on the
+// fallback model, the composer shows the model that actually answered until
+// the user picks one again.
 let chatModelFallbackLabel = "";
 function chatModelDisplayName() {
   if (chatModelFallbackLabel) return chatModelFallbackLabel;
@@ -280,7 +281,8 @@ function updateChatModelButton() {
     ? t("chat.modelFallbackTitle", { model: name })
     : `${t("chat.modelTitle")}: ${name}`;
   $("chat-model-button-label").textContent = name;
-  $("chat-thinking-current").textContent = chatThinkingDisplayName();
+  const thinkingLabel = $("chat-thinking-current");
+  if (thinkingLabel) thinkingLabel.textContent = chatThinkingDisplayName();
 }
 function modelMenuItem(label, checked, onSelect, extraClass = "") {
   const item = document.createElement("button");
@@ -299,39 +301,105 @@ function modelMenuItem(label, checked, onSelect, extraClass = "") {
   item.addEventListener("click", onSelect);
   return item;
 }
-function rebuildChatModelMenu() {
-  const list = $("chat-model-menu-list");
+function chatSelection() {
+  const selection = dependencies.getChatSelection?.();
+  if (selection) return selection;
+  return {
+    provider: "",
+    model: $("chat-model-select")?.value || "",
+  };
+}
+function chatModelGroups() {
+  const groups = dependencies.getChatModelGroups?.() || [];
+  if (groups.length) return groups;
+  // Before the grouped provider list arrives, the current provider's models
+  // still open the dialog with a usable list.
   const select = $("chat-model-select");
-  list.textContent = "";
-  Array.from(select.options).forEach((option) => {
-    list.appendChild(
-      modelMenuItem(option.textContent.trim(), option.value === select.value, () =>
-        chooseChatModel(option.value),
-      ),
-    );
-  });
+  const models = Array.from(select?.options || [])
+    .filter((option) => option.value)
+    .map((option) => ({ id: option.value, name: option.textContent.trim() }));
+  if (!models.length) return [];
+  const selection = chatSelection();
+  const label = selection.provider || "openai";
+  return [{ provider: label, label, models }];
+}
+function rebuildChatModelMenu() {
   const thinking = $("chat-thinking-menu");
   const thinkingSelect = $("chat-thinking-level");
-  thinking.textContent = "";
-  Array.from(thinkingSelect.options).forEach((option) => {
-    thinking.appendChild(
-      modelMenuItem(
-        option.textContent.trim(),
-        option.value === thinkingSelect.value,
-        () => chooseChatThinking(option.value),
-        "thinking-option",
-      ),
-    );
+  if (thinking && thinkingSelect) {
+    thinking.textContent = "";
+    Array.from(thinkingSelect.options).forEach((option) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "thinking-option";
+      item.setAttribute("role", "radio");
+      item.setAttribute("aria-checked", String(option.value === thinkingSelect.value));
+      item.textContent = option.textContent.trim();
+      item.addEventListener("click", () => chooseChatThinking(option.value));
+      thinking.appendChild(item);
+    });
+  }
+  const list = $("chat-model-menu-list");
+  if (!list) return;
+  list.textContent = "";
+  const selection = chatSelection();
+  const groups = chatModelGroups();
+  if (!groups.length) {
+    const empty = document.createElement("p");
+    empty.className = "model-menu-empty";
+    empty.textContent = t("chat.modelLoading");
+    list.appendChild(empty);
+  }
+  groups.forEach((group) => {
+    const section = document.createElement("div");
+    section.className = "model-group";
+    const heading = document.createElement("div");
+    heading.className = "model-group-label";
+    heading.textContent = group.label || group.provider || "";
+    section.appendChild(heading);
+    (group.models || []).forEach((model) => {
+      const checked =
+        group.provider === selection.provider && model.id === selection.model;
+      const item = modelMenuItem(
+        model.name || model.id,
+        checked,
+        () => {
+          void chooseChatModel(group.provider, model.id, item);
+        },
+        "model-option",
+      );
+      item.dataset.provider = group.provider;
+      item.dataset.model = model.id;
+      section.appendChild(item);
+    });
+    list.appendChild(section);
   });
   updateChatModelButton();
 }
-function chooseChatModel(value) {
-  setChatModelFallback("");
-  const select = $("chat-model-select");
-  if (select.value !== value) {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+async function chooseChatModel(provider, modelId, item) {
+  if (item) item.disabled = true;
+  if (!dependencies.onChooseChatModel) {
+    setChatModelFallback("");
+    const select = $("chat-model-select");
+    if (select.value !== modelId) {
+      select.value = modelId;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    updateChatModelButton();
+    closeChatModelMenu();
+    return;
   }
+  let accepted = false;
+  try {
+    accepted = await dependencies.onChooseChatModel(provider, modelId);
+  } catch (error) {
+    accepted = false;
+  }
+  if (!accepted) {
+    if (item) item.disabled = false;
+    return;
+  }
+  setChatModelFallback("");
   updateChatModelButton();
   closeChatModelMenu();
 }
@@ -341,49 +409,71 @@ function chooseChatThinking(value) {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   }
+  rebuildChatModelMenu();
   updateChatModelButton();
-  closeChatModelMenu();
 }
 function closeChatModelMenu() {
   const menu = $("chat-model-menu");
-  if (menu.hidden) return;
+  if (!menu || menu.hidden) return;
   // Choosing or dismissing a row with the keyboard must not drop focus on the
   // body; a pointer user already has it on the trigger.
   const focusWasInside = menu.contains(document.activeElement);
   menu.hidden = true;
-  $("chat-thinking-menu").hidden = true;
+  menu.classList.remove("open");
   $("chat-model-button").setAttribute("aria-expanded", "false");
-  $("chat-thinking-button").setAttribute("aria-expanded", "false");
   if (focusWasInside) $("chat-model-button").focus({ preventScroll: true });
 }
+function dialogFocusable(menu) {
+  return Array.from(menu.querySelectorAll("button:not(:disabled)")).filter(
+    (element) => !element.hidden,
+  );
+}
 function openChatModelMenu() {
-  // Focus deliberately stays on the trigger: the menu must not paint a focus
-  // ring on the selected row the moment it opens. Tab moves into the rows.
   rebuildChatModelMenu();
-  $("chat-thinking-menu").hidden = true;
-  $("chat-thinking-button").setAttribute("aria-expanded", "false");
-  $("chat-model-menu").hidden = false;
+  const menu = $("chat-model-menu");
+  menu.hidden = false;
+  menu.classList.add("open");
   $("chat-model-button").setAttribute("aria-expanded", "true");
+  const target =
+    menu.querySelector('.model-option[aria-checked="true"]') ||
+    $("chat-model-close") ||
+    menu;
+  if (target && typeof target.focus === "function") {
+    target.focus({ preventScroll: true });
+  }
 }
 $("chat-model-button").addEventListener("click", (event) => {
   event.stopPropagation();
   if ($("chat-model-menu").hidden) openChatModelMenu();
   else closeChatModelMenu();
 });
-$("chat-thinking-button").addEventListener("click", (event) => {
-  event.stopPropagation();
-  const list = $("chat-thinking-menu");
-  list.hidden = !list.hidden;
-  $("chat-thinking-button").setAttribute("aria-expanded", String(!list.hidden));
-});
-document.addEventListener("click", (event) => {
-  if ($("chat-model-menu").hidden) return;
-  if (event.target.closest(".model-pill")) return;
-  closeChatModelMenu();
+$("chat-model-close")?.addEventListener("click", closeChatModelMenu);
+$("chat-model-menu")?.addEventListener("click", (event) => {
+  if (event.target === $("chat-model-menu")) closeChatModelMenu();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || $("chat-model-menu").hidden) return;
-  closeChatModelMenu();
+  const menu = $("chat-model-menu");
+  if (!menu || menu.hidden) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeChatModelMenu();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = dialogFocusable(menu);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (!menu.contains(document.activeElement)) {
+    event.preventDefault();
+    first.focus();
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 });
 updateChatModelButton();
   return {

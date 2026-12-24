@@ -696,6 +696,62 @@
         </div>
       </div>
     </div>
+    <div class="modal-backdrop model-dialog-backdrop" id="chat-model-menu" hidden>
+      <div
+        class="modal model-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="chat-model-dialog-title"
+      >
+        <div class="model-dialog-head">
+          <h3 id="chat-model-dialog-title" data-i18n="chat.modelDialogTitle">
+            โมเดลและระดับการคิด
+          </h3>
+          <button
+            class="model-dialog-close"
+            id="chat-model-close"
+            type="button"
+            aria-label="ปิด"
+            data-i18n-aria-label="common.close"
+          >
+            ×
+          </button>
+        </div>
+        <section
+          class="model-dialog-section"
+          aria-labelledby="chat-thinking-heading"
+        >
+          <div class="model-dialog-section-head">
+            <h4 id="chat-thinking-heading" data-i18n="chat.thinkingTitle">
+              ระดับการคิด
+            </h4>
+            <span id="chat-thinking-current" class="model-menu-value"></span>
+          </div>
+          <div
+            id="chat-thinking-menu"
+            class="thinking-menu"
+            role="radiogroup"
+            aria-labelledby="chat-thinking-heading"
+          ></div>
+        </section>
+        <section
+          class="model-dialog-section model-dialog-models"
+          aria-labelledby="chat-model-list-heading"
+        >
+          <div class="model-dialog-section-head">
+            <h4 id="chat-model-list-heading" data-i18n="chat.modelListTitle">
+              ผู้ให้บริการและโมเดล
+            </h4>
+          </div>
+          <div
+            id="chat-model-menu-list"
+            class="model-menu-list"
+            role="group"
+            aria-labelledby="chat-model-list-heading"
+          ></div>
+        </section>
+      </div>
+    </div>
 <script type="module" src="{{ asset_url('index', 'index.js') }}"></script>
 </body>
 </html>

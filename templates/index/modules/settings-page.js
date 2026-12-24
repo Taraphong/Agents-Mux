@@ -27,6 +27,7 @@ export function installSettings(dependencies) {
     resolveSettingsProvider,
     resolveSettingsBaseUrl,
     createSelectedModels,
+    visibleChatProviders,
     getActiveSettingsSection,
     getAvailableSkills,
     setAvailableSkills,
@@ -58,6 +59,9 @@ export function installSettings(dependencies) {
   let visibleModelsRequest = 0;
   let visibleModelsError = "";
   let chatModelsProvider = "";
+  let chatSelectedProvider = "";
+  let chatModelGroupsCache = [];
+  let chatModelGroupsRequest = 0;
   let currentFallbackModels = [];
   let currentFallbackSelected = "";
   let fallbackModelsRequestGeneration = 0;
@@ -659,6 +663,7 @@ $("visible-models-none").addEventListener("click", () => {
 $("visible-models-list").addEventListener("change", storeVisibleModels);
 function updateChatModelOptions(models, selected = "") {
   const select = $("chat-model-select");
+  chatSelectedProvider = chatModelsProvider;
   // Remember every id/name we are shown (even ones the shortlist hides) so a
   // chat divider can still show the friendly name of a hidden model.
   (models || []).forEach((model) => {
@@ -700,6 +705,110 @@ function updateChatModelOptions(models, selected = "") {
   updateChatModelButton();
   if (!$("chat-model-menu").hidden) rebuildChatModelMenu();
 }
+async function refreshChatModelGroups() {
+  const generation = ++chatModelGroupsRequest;
+  const active = chatModelsProvider || $("provider").value || "openai";
+  const catalog = Object.keys(PROVIDER_LABELS_WEB);
+  const candidates = visibleChatProviders({
+    activeProvider: active,
+    visibleProviders,
+    keyProviders,
+    catalog,
+  });
+  const groups = await Promise.all(
+    candidates.map(async (provider) => {
+      let models = null;
+      if (provider === chatModelsProvider && currentChatModelsAll.length) {
+        models = currentChatModelsAll;
+      } else {
+        try {
+          const response = await fetch(
+            `/api/models?provider=${encodeURIComponent(provider)}`,
+          );
+          const data = await response.json().catch(() => ({}));
+          if (Array.isArray(data.models)) models = data.models;
+        } catch (_error) {
+          models = null;
+        }
+      }
+      if (!Array.isArray(models)) return null;
+      const listed = filterChatModels(provider, models)
+        .map((model) => {
+          const id = String(model?.id || model || "");
+          return { id, name: String(model?.name || id) };
+        })
+        .filter((entry) => entry.id);
+      if (provider === chatSelectedProvider) {
+        const selected = $("chat-model-select")?.value || currentChatSelected;
+        if (selected && !listed.some((entry) => entry.id === selected)) {
+          listed.unshift({ id: selected, name: selected });
+        }
+      }
+      if (!listed.length) return null;
+      return {
+        provider,
+        label: PROVIDER_LABELS_WEB[provider] || provider,
+        models: listed,
+        rawModels: models,
+      };
+    }),
+  );
+  if (generation !== chatModelGroupsRequest) return;
+  chatModelGroupsCache = groups.filter(Boolean);
+  if ($("chat-model-menu") && !$("chat-model-menu").hidden) {
+    rebuildChatModelMenu();
+  }
+}
+async function chooseChatModel(provider, modelId) {
+  const model = String(modelId || "");
+  if (!model) return false;
+  const select = $("chat-model-select");
+  const currentProvider = chatSelectedProvider || chatModelsProvider;
+  if (!provider || provider === currentProvider) {
+    if (select.value !== model) {
+      select.value = model;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    updateChatModelButton();
+    return true;
+  }
+  try {
+    const response = await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider, model }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showNotice(data.error || t("notice.settingsSaveFailed"), true);
+      return false;
+    }
+  } catch (error) {
+    showNotice(t("notice.settingsSaveFailed"), true);
+    return false;
+  }
+  const group = chatModelGroupsCache.find((item) => item.provider === provider);
+  chatModelsProvider = provider;
+  chatSelectedProvider = provider;
+  if (
+    $("provider") &&
+    Array.from($("provider").options).some((option) => option.value === provider)
+  ) {
+    $("provider").value = provider;
+  }
+  activeProvider = provider;
+  getConnectionState().provider = provider;
+  if (group?.rawModels?.length) {
+    currentChatModelsAll = group.rawModels;
+    updateChatModelOptions(currentChatModelsAll, model);
+  } else {
+    await fetchModels(provider, model);
+  }
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  updateChatModelButton();
+  await refreshConnectionState();
+  return true;
+}
 function applyChatMeta(settings) {
   if ("thinking_level" in settings) {
     $("chat-thinking-level").value = settings.thinking_level ?? "off";
@@ -722,6 +831,12 @@ function applyChatMeta(settings) {
   if (settings.visible_models && typeof settings.visible_models === "object") {
     visibleModels = { ...settings.visible_models };
   }
+  if (Array.isArray(settings.visible_providers)) {
+    visibleProviders = settings.visible_providers.map(String);
+  }
+  if (Array.isArray(settings.key_providers)) {
+    keyProviders = settings.key_providers.map(String);
+  }
   updateChatModelOptions([], settings.model ?? "");
 }
 async function loadChatMeta() {
@@ -734,6 +849,7 @@ async function loadChatMeta() {
     updateScheduleProviderOptions(getCurrentScheduleProvider());
     applyChatMeta(s);
     await fetchModels(s.provider ?? "openai", s.model ?? "");
+    void refreshChatModelGroups();
     await refreshConnectionState();
     context.refresh();
   } catch (e) {
@@ -1160,6 +1276,7 @@ $("save").addEventListener("click", async () => {
       } else {
         updateChatModelOptions(currentChatModelsAll, currentModel());
       }
+      await refreshChatModelGroups();
       await refreshConnectionState();
     }
   } catch (error) {
@@ -1205,6 +1322,7 @@ $("reset").addEventListener("click", async () => {
     return;
   await fetch("/api/settings/reset", { method: "POST" });
   await loadSettings();
+  void refreshChatModelGroups();
   showNotice(t("notice.resetDone"));
 });
 // Host AGENTS.md editor: content is saved on its own so a main settings
@@ -1371,6 +1489,16 @@ $("save-agents-md").addEventListener("click", async () => {
       updateFallbackModelOptions(currentFallbackModels, currentFallbackSelected);
     },
     modelLabel,
+    chatModelGroups() {
+      return chatModelGroupsCache;
+    },
+    chatSelection() {
+      return {
+        provider: chatSelectedProvider || chatModelsProvider,
+        model: $("chat-model-select")?.value || "",
+      };
+    },
+    chooseChatModel,
     setChatSelected(value) {
       currentChatSelected = value;
     },

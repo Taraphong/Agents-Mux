@@ -7,7 +7,7 @@ import { attachmentKind } from "./chat.js?v=1";
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn } from "./active-turn.js?v=1";
 import { historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=2";
 import { createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
-import { createSelectedModels, installSettings, resolveSettingsProvider, resolveSettingsBaseUrl } from "./settings.js?v=3";
+import { createSelectedModels, installSettings, resolveSettingsProvider, resolveSettingsBaseUrl, visibleChatProviders } from "./settings.js?v=4";
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates, installLiveUpdates } from "./live.js?v=2";
@@ -33,7 +33,7 @@ import { installContext } from "./context.js?v=2";
 import { installAgentProgress } from "./agent-progress.js?v=1";
 import { hasConversationContent, installChatCore, installChatSend } from "./chat-core.js?v=3";
 import { installHistory } from "./history.js?v=2";
-import { installUiUtils } from "./ui-utils.js?v=1";
+import { installUiUtils } from "./ui-utils.js?v=2";
 import { installSlashCommands } from "./slash-commands.js?v=3";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=1";
@@ -58,7 +58,14 @@ function historyKind() {
 }
 
 installLanguageAwareFetch();
-const uiPanel = installUiUtils({ $, t });
+const uiPanel = installUiUtils({
+  $,
+  t,
+  getChatModelGroups: () => settingsPanel?.chatModelGroups() || [],
+  getChatSelection: () => settingsPanel?.chatSelection() || null,
+  onChooseChatModel: (provider, model) =>
+    settingsPanel ? settingsPanel.chooseChatModel(provider, model) : false,
+});
 const {
   showNotice,
   confirmDialog,
@@ -810,6 +817,7 @@ const settingsPanel = installSettings({
   resolveSettingsProvider,
   resolveSettingsBaseUrl,
   createSelectedModels,
+  visibleChatProviders,
   getActiveSettingsSection,
   getAvailableSkills: () => slashPanel.availableSkills,
   setAvailableSkills: (value) => {
