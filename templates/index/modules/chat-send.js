@@ -2,7 +2,7 @@
 // Chat turn execution: send, resume after reload, stop and stream helpers.
 import { WORK_OFFER_SECONDS } from "./work-offer.js?v=1";
 import { resumeCandidate } from "./active-turn.js?v=1";
-import { historyMessagePayload, isSavedAnswer } from "./history.js?v=2";
+import { historyMessagePayload, isSavedAnswer } from "./history.js?v=4";
 import { stepsFromPayload, stepsFromProgress } from "./agent-steps.js?v=1";
 
 export function installChatSend(dependencies) {

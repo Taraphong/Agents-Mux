@@ -125,10 +125,11 @@ test("chat attachment metadata is classified without a DOM", () => {
   assert.equal(attachmentSize({ content: "hé" }), 3);
 });
 
-test("history title and payload helpers preserve only durable fields", () => {
+test("history title and payload helpers preserve durable fields and image bytes", () => {
   assert.equal(normalizeConversationTitle("  hello\n world  "), "hello world");
   assert.equal(normalizeConversationTitle(" "), null);
-  assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12 }), { role: "user", attachment: { name: "x.png" } });
+  assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.png", data: "bytes" }, approval_deadline: 12 }), { role: "user", attachment: { name: "x.png", data: "bytes" } });
+  assert.deepEqual(historyMessagePayload({ role: "user", attachment: { name: "x.pdf", mime_type: "application/pdf", data: "bytes" } }), { role: "user", attachment: { name: "x.pdf", mime_type: "application/pdf" } });
   // An automatic continuation turn keeps its hidden marker so a reload does
   // not put it back in the transcript.
   assert.deepEqual(historyMessagePayload({ role: "user", content: "continue", hidden: true }), { role: "user", content: "continue", hidden: true });
@@ -143,7 +144,7 @@ test("a chat handoff becomes an agent record with a durable copy of the context"
   assert.equal(payload.kind, "agent");
   assert.equal(payload.title, "Plan the work");
   assert.deepEqual(payload.messages, [
-    { role: "user", content: "plan this", attachment: { name: "x.png" } },
+    { role: "user", content: "plan this", attachment: { name: "x.png", data: "bytes" } },
     { role: "assistant", content: "here is a plan" },
   ]);
   // The open chat keeps its own messages untouched.

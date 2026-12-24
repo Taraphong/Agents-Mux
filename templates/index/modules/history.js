@@ -39,11 +39,22 @@ export function normalizeConversationTitle(title) {
   return (String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) || null);
 }
 
-/** @param {Record<string, any>} [message] @returns {Record<string, any>} */
+/**
+ * Keep the attachment bytes so reopening a conversation can render the
+ * original file instead of falling back to its reduced thumbnail.
+ * @param {Record<string, any>} [message] @returns {Record<string, any>}
+ */
 export function historyMessagePayload(message = {}) {
   let payload = message;
-  if (payload?.attachment?.data) {
-    const { data: _data, ...meta } = payload.attachment;
+  const attachment = payload?.attachment;
+  const mimeType = String(attachment?.mime_type || "").toLowerCase();
+  const isImage =
+    mimeType.startsWith("image/") ||
+    /\.(?:avif|bmp|gif|heic|jpe?g|png|svg|webp)$/i.test(
+      String(attachment?.name || ""),
+    );
+  if (attachment?.data && !isImage) {
+    const { data: _data, ...meta } = attachment;
     payload = { ...payload, attachment: meta };
   }
   if (!payload || !("approval_deadline" in payload)) return payload;
