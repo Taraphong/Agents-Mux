@@ -495,25 +495,39 @@ async function applyImageEdit() {
     return;
   }
   const canvas = imageEditCanvas();
-  const preferPng = /png/i.test(attachment.mime_type || "");
-  let output = imageEditExport(canvas, preferPng);
-  if (preferPng && output.size > attachmentMaxBytes) {
-    output = imageEditExport(canvas, false);
-  }
-  if (!output.encoded || output.size > attachmentMaxBytes) {
-    showNotice(t("attachment.tooLarge", { size: attachmentMaxMb }), true);
-    return;
+  const hasImageChanges = Boolean(imageEdit.shapes.length || imageEdit.crops.length);
+  let edited;
+  if (!hasImageChanges && attachment.data) {
+    // Opening the editor and applying without drawing or cropping must not
+    // silently recompress the user's file. Keep the exact original bytes.
+    edited = {
+      name: attachment.name,
+      mime_type: attachment.mime_type,
+      data: attachment.data,
+      size: attachment.size,
+      thumbnail: attachment.thumbnail,
+    };
+  } else {
+    const preferPng = /png/i.test(attachment.mime_type || "");
+    let output = imageEditExport(canvas, preferPng);
+    if (preferPng && output.size > attachmentMaxBytes) {
+      output = imageEditExport(canvas, false);
+    }
+    if (!output.encoded || output.size > attachmentMaxBytes) {
+      showNotice(t("attachment.tooLarge", { size: attachmentMaxMb }), true);
+      return;
+    }
+    edited = {
+      name: attachment.name,
+      mime_type: output.dataUrl.startsWith("data:image/png")
+        ? "image/png"
+        : "image/jpeg",
+      data: output.encoded,
+      size: output.size,
+      thumbnail: await imageThumbnail(output.dataUrl),
+    };
   }
   const caption = $("image-edit-caption").value.trim();
-  const edited = {
-    name: attachment.name,
-    mime_type: output.dataUrl.startsWith("data:image/png")
-      ? "image/png"
-      : "image/jpeg",
-    data: output.encoded,
-    size: output.size,
-    thumbnail: await imageThumbnail(output.dataUrl),
-  };
   if (source === "pending") {
     attachment.data = edited.data;
     attachment.size = edited.size;

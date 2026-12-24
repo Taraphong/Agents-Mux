@@ -1,5 +1,5 @@
 import { renderMessageSteps, stepsCopyText } from "./agent-steps.js?v=1";
-import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=2";
+import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=4";
 import { I18N } from "./i18n-dictionary.js";
 import {
   createMarkdownSwitch,
