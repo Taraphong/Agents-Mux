@@ -199,4 +199,7 @@ test("chat messages and attachments wire Markdown detection to view switches", a
   }
   assert.ok(css.includes(".markdown-switch"));
   assert.ok(css.includes(".markdown-body"));
+  assert.ok(css.includes(".markdown-switch-button:hover:not(:disabled)"));
+  assert.ok(css.includes("background: var(--hover-bg)"));
+  assert.ok(css.includes("background: var(--active-bg)"));
 });

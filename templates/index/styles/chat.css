@@ -2700,9 +2700,9 @@ body .chat-form textarea::placeholder {
   width: fit-content;
   margin: 0 0 8px;
   padding: 2px;
-  border: 1px solid var(--line, #263555);
+  border: 1px solid var(--line);
   border-radius: 9px;
-  background: rgba(127, 127, 127, 0.1);
+  background: var(--panel);
   white-space: normal;
 }
 .markdown-switch-button {
@@ -2710,7 +2710,7 @@ body .chat-form textarea::placeholder {
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--muted, #94a3b8);
+  color: var(--muted);
   font-size: 0.7rem;
   line-height: 1.4;
   cursor: pointer;
@@ -2719,25 +2719,42 @@ body .chat-form textarea::placeholder {
   color: inherit;
   opacity: 0.78;
 }
-.markdown-switch-button:hover {
-  background: rgba(127, 127, 127, 0.16);
-  color: var(--text, #f8fafc);
+/* Outrank the app-wide button:hover accent fill so the toggle follows the
+   active theme in both light and dark modes instead of inverting its ink. */
+.markdown-switch-button:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
 }
-.message.user .markdown-switch-button:hover {
+.message.user .markdown-switch-button:hover:not(:disabled) {
+  background: var(--active-bg);
   color: inherit;
   opacity: 1;
+  filter: none;
+  transform: none;
+  box-shadow: none;
 }
-.markdown-switch-button.active {
-  background: var(--panel-hi, #273452);
-  color: var(--text, #f8fafc);
+.markdown-switch-button.active,
+.markdown-switch-button.active:hover:not(:disabled) {
+  background: var(--active-bg);
+  color: var(--text);
+  filter: none;
+  transform: none;
+  box-shadow: none;
 }
-.message.user .markdown-switch-button.active {
-  background: rgba(255, 255, 255, 0.2);
-  color: inherit;
+.message.user .markdown-switch-button.active,
+.message.user .markdown-switch-button.active:hover:not(:disabled) {
+  background: var(--text);
+  color: var(--void);
   opacity: 1;
+  filter: none;
+  transform: none;
+  box-shadow: none;
 }
 .markdown-switch-button:focus-visible {
-  outline: 2px solid var(--accent, #60a5fa);
+  outline: 2px solid var(--text);
   outline-offset: 1px;
 }
 .message-text.markdown-body,
