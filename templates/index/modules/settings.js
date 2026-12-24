@@ -68,4 +68,44 @@ export function createSelectedModels({ getCurrentModel, storage = null } = {}) {
 
   return { selectedModels, rememberSelectedModel };
 }
+/**
+ * Pick the providers whose models the chat picker lists.
+ * The active provider comes first. When the user ticked providers in
+ * Providers and models, every ticked provider is listed. With no explicit
+ * tick, only providers with a configured key and local servers are listed so
+ * the picker does not ask every catalog provider for a model list.
+ * @param {{activeProvider?: string, visibleProviders?: string[], keyProviders?: string[], catalog?: string[]}} [options]
+ * @returns {string[]}
+ */
+export function visibleChatProviders({
+  activeProvider = "openai",
+  visibleProviders = [],
+  keyProviders = [],
+  catalog = [],
+} = {}) {
+  const active = String(activeProvider || "openai");
+  const ordered = [active];
+  const visible = Array.isArray(visibleProviders)
+    ? visibleProviders.map(String)
+    : [];
+  const keyed = new Set(
+    Array.isArray(keyProviders) ? keyProviders.map(String) : [],
+  );
+  const local = new Set(["ollama", "lmstudio"]);
+  const list = Array.isArray(catalog) && catalog.length
+    ? catalog.map(String)
+    : [...new Set([...visible, ...keyed])];
+  const restrict = visible.length ? new Set(visible) : null;
+  list.forEach((provider) => {
+    if (!provider || provider === active || ordered.includes(provider)) return;
+    if (restrict) {
+      if (!restrict.has(provider)) return;
+      if (!keyed.has(provider) && !local.has(provider)) return;
+    } else if (!keyed.has(provider) && !local.has(provider)) {
+      return;
+    }
+    ordered.push(provider);
+  });
+  return ordered;
+}
 export { installSettings } from "./settings-page.js";

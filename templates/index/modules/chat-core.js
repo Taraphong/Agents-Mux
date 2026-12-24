@@ -3,6 +3,17 @@ import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=2";
 
 export { installChatSend } from "./chat-send.js";
 
+// A conversation counts as started for the page layout once it has a real
+// message or a visible slash-command result, which lives only in the DOM.
+export function hasConversationContent(messages, container) {
+  const hasMessage = Array.isArray(messages)
+    ? messages.some((message) => message && message.role !== "divider")
+    : false;
+  return (
+    hasMessage || Boolean(container?.querySelector?.(".command-result"))
+  );
+}
+
 // Chat surface: message rendering, inline prompt editing and typing state.
 export function installChatCore(dependencies) {
   const {
@@ -21,7 +32,6 @@ export function installChatCore(dependencies) {
     userStopDivider,
     addModelDivider,
     getMessages,
-    getEmptyConversationMode,
     isChatBusy,
     getConversationId,
     getConversationTitle,
@@ -45,7 +55,7 @@ export function installChatCore(dependencies) {
   function syncEmptyChatLayout({ animate = false } = {}) {
     const view = $("chat-view");
     if (!view) return;
-    const empty = getMessages().length === 0;
+    const empty = !hasConversationContent(getMessages(), $("messages"));
     const wasEmpty = view.classList.contains("chat-empty");
     if (empty === wasEmpty) return;
     const stack = view.querySelector(".composer-stack");
@@ -487,14 +497,6 @@ function renderMessages(keepTyping = false) {
     container.scrollTop = container.scrollHeight;
   };
   if (!getMessages().length) {
-    if (getEmptyConversationMode() === "deleted") {
-      const el = document.createElement("div");
-      el.className = "message assistant";
-      const text = document.createElement("div");
-      text.textContent = t("history.emptyHint");
-      el.appendChild(text);
-      container.appendChild(el);
-    }
     restoreIndicator();
     return;
   }
@@ -515,5 +517,11 @@ function renderMessages(keepTyping = false) {
   }
   restoreIndicator();
 }
-  return { renderMessages, addMessage, addTypingIndicator, removeTypingIndicator };
+  return {
+    renderMessages,
+    addMessage,
+    addTypingIndicator,
+    removeTypingIndicator,
+    syncEmptyChatLayout,
+  };
 }

@@ -7,7 +7,7 @@ import { installLanguageAwareFetch } from "../../templates/index/modules/api.js"
 import { attachmentExtension, attachmentKind, attachmentSize } from "../../templates/index/modules/chat.js";
 import { createHistoryTitleActions, historyMessagePayload, isAutomaticUserPrompt, isSavedAnswer, normalizeConversationTitle, workHandoffPayload } from "../../templates/index/modules/history.js";
 import { I18N, setCurrentLanguage, t } from "../../templates/index/modules/i18n.js";
-import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider } from "../../templates/index/modules/settings.js";
+import { liveModelChoices, resolveSettingsBaseUrl, resolveSettingsProvider, visibleChatProviders } from "../../templates/index/modules/settings.js";
 import { scheduleRetryText, schedulesSignature } from "../../templates/index/modules/schedules.js";
 import { createViewRefresh } from "../../templates/index/modules/view-refresh.js";
 import { createLiveUpdates } from "../../templates/index/modules/live.js";
@@ -187,6 +187,65 @@ test("history title actions keep user changes and fall back to the prompt", asyn
   assert.equal(requests.length, 2);
   assert.equal(JSON.parse(requests[0].options.body).lang, "th");
   assert.equal(loaded, 1);
+});
+
+test("the chat model picker lists ticked providers and keyed defaults", () => {
+  const catalog = ["openai", "gemini", "anthropic", "ollama"];
+  // Ticked providers are listed in catalog order after the active one, even
+  // before a model list request succeeds for them.
+  assert.deepEqual(
+    visibleChatProviders({
+      activeProvider: "openai",
+      visibleProviders: ["gemini", "anthropic"],
+      keyProviders: ["openai", "gemini", "anthropic"],
+      catalog,
+    }),
+    ["openai", "gemini", "anthropic"],
+  );
+  // With no explicit tick, only providers with a key are asked for models,
+  // so the picker never queries the whole catalog.
+  assert.deepEqual(
+    visibleChatProviders({
+      activeProvider: "openai",
+      visibleProviders: [],
+      keyProviders: ["openai", "gemini"],
+      catalog,
+    }),
+    ["openai", "gemini", "ollama"],
+  );
+  // A ticked local server is listed even without an API key.
+  assert.deepEqual(
+    visibleChatProviders({
+      activeProvider: "openai",
+      visibleProviders: ["ollama"],
+      keyProviders: ["openai"],
+      catalog,
+    }),
+    ["openai", "ollama"],
+  );
+});
+
+test("the model and thinking picker is a centered dialog outside the composer", async () => {
+  const index = await readFile(
+    new URL("../../templates/index/index.html", import.meta.url),
+    "utf8",
+  );
+  const chat = await readFile(
+    new URL("../../templates/index/partials/chat.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/index.css", import.meta.url),
+    "utf8",
+  );
+  // The dialog sits at body level so the composer's backdrop-filter cannot
+  // become its containing block and pull it away from the screen center.
+  assert.ok(!chat.includes('id="chat-model-menu"'));
+  assert.ok(index.includes('id="chat-model-menu"'));
+  assert.ok(index.includes('aria-labelledby="chat-model-dialog-title"'));
+  assert.ok(index.includes('id="chat-thinking-menu"'));
+  assert.ok(css.includes(".model-dialog-backdrop[hidden]"));
+  assert.ok(css.includes(".model-dialog {"));
 });
 
 test("settings normalizers select safe defaults and keep custom URLs empty", () => {
@@ -402,4 +461,11 @@ test("retry labels use the pending local run time and hide expired jobs", () => 
   assert.equal(scheduleRetryText({ retry_at: "2026-11-26T06:07:00+07:00" }, translate, now + 10 * 60_000), "");
   assert.equal(scheduleRetryText({ retry_at: "yesterday" }, translate, now), "");
   assert.equal(scheduleRetryText({ retry_at: " " }, translate, now), "");
+});
+
+test("the unset thinking level reads as Auto in both languages", () => {
+  assert.equal(I18N.en["chat.thinkingOff"], "Auto");
+  assert.equal(I18N.en["settings.thinkingOff"], "Auto");
+  assert.equal(I18N.th["chat.thinkingOff"], "อัตโนมัติ");
+  assert.equal(I18N.th["settings.thinkingOff"], "อัตโนมัติ");
 });

@@ -52,15 +52,6 @@ function refreshOpenView() {
   const loader = LIVE_VIEW_LOADERS[activeView()];
   if (loader) loader();
 }
-$("live-settings-reload")?.addEventListener("click", () =>
-  window.location.reload(),
-);
-// The Settings view reloads its form on arrival, so the "changed elsewhere"
-// notice has done its job once the user gets there.
-function hideSettingsBanner() {
-  const banner = $("live-settings-banner");
-  if (banner) banner.hidden = true;
-}
 // Pull a saved conversation's messages again when the server worker finishes a
 // queued task in the background. Skip when this page is busy or has local
 // messages that are not saved yet.
@@ -138,11 +129,6 @@ function applyLiveChange(change) {
     isLogsLoaded()
   ) {
     loadLogs();
-  }
-  // The settings page itself saves and reloads; a banner there would be noise.
-  if (!everything && topics.includes("settings") && activeView() !== "settings") {
-    const banner = $("live-settings-banner");
-    if (banner) banner.hidden = false;
   }
   const view = activeView();
   const loader = LIVE_VIEW_LOADERS[view];
@@ -288,7 +274,6 @@ refreshLiveState();
     },
     refreshLiveState,
     renderLiveIndicators,
-    hideSettingsBanner,
     requestNotificationPermission,
     logsRefresh,
     liveUpdates,

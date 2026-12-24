@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { installSlashCommands } from "../../templates/index/modules/slash-commands.js";
@@ -55,6 +56,7 @@ function makePanel() {
     createElement: () => new FakeElement(),
   };
   const calls = { newChat: [], compact: 0, resize: 0, sendState: 0 };
+  let conversationStarted = false;
   const panel = installSlashCommands({
     $: (id) => elements[id],
     t: (key, vars) =>
@@ -73,8 +75,16 @@ function makePanel() {
     updateSendState: () => {
       calls.sendState += 1;
     },
+    hasConversationStarted: () => conversationStarted,
   });
-  return { panel, elements, calls };
+  return {
+    panel,
+    elements,
+    calls,
+    setConversationStarted: (value) => {
+      conversationStarted = value;
+    },
+  };
 }
 
 function resultTexts(elements) {
@@ -83,17 +93,34 @@ function resultTexts(elements) {
   );
 }
 
-test("the web slash menu offers exactly the supported commands", () => {
+function slashUsages(elements) {
+  return elements["slash-menu"].children.map(
+    (item) => item.children[0].textContent,
+  );
+}
+
+test("a fresh chat offers the supported commands without /clear or /compact", () => {
   const { panel, elements } = makePanel();
 
   elements.input.value = "/";
   panel.updateSlashMenu();
 
   assert.equal(elements["slash-menu"].hidden, false);
-  const usages = elements["slash-menu"].children.map(
-    (item) => item.children[0].textContent,
-  );
-  assert.deepEqual(usages, [
+  assert.deepEqual(slashUsages(elements), [
+    "/ping",
+    "/skill <name> [prompt]",
+    "/skills",
+  ]);
+});
+
+test("the slash menu adds /clear and /compact once the chat has started", () => {
+  const { panel, elements, setConversationStarted } = makePanel();
+
+  setConversationStarted(true);
+  elements.input.value = "/";
+  panel.updateSlashMenu();
+
+  assert.deepEqual(slashUsages(elements), [
     "/clear",
     "/compact",
     "/ping",
@@ -206,6 +233,154 @@ test("skill applies to the next message until the turn consumes it", async () =>
   assert.equal(elements["skill-chip"].hidden, true);
 });
 
+test("typing /skill suggests matching skills with their descriptions", async () => {
+  const { panel, elements } = makePanel();
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        available_skills: [
+          { name: "tester", description: "Runs the test suite" },
+          { name: "reviewer", description: "Reviews a change" },
+        ],
+        skills: [],
+      }),
+    };
+  };
+  try {
+    elements.input.value = "/skill ";
+    await panel.updateSlashMenu();
+
+    assert.equal(elements["slash-menu"].hidden, false);
+    assert.deepEqual(
+      elements["slash-menu"].children.map((item) => item.children[0].textContent),
+      ["/skill tester", "/skill reviewer"],
+    );
+    assert.equal(
+      elements["slash-menu"].children[0].children[1].textContent,
+      "Runs the test suite",
+    );
+
+    elements.input.value = "/skill rev";
+    await panel.updateSlashMenu();
+
+    assert.deepEqual(
+      elements["slash-menu"].children.map((item) => item.children[0].textContent),
+      ["/skill reviewer"],
+    );
+    assert.deepEqual(requests, ["/api/settings"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("dismissing a pending skill refresh does not reopen the slash menu", async () => {
+  const { panel, elements } = makePanel();
+  const originalFetch = globalThis.fetch;
+  let release;
+  globalThis.fetch = async () => {
+    await new Promise((resolve) => {
+      release = resolve;
+    });
+    return {
+      ok: true,
+      json: async () => ({
+        available_skills: [{ name: "tester", description: "Runs tests" }],
+        skills: [],
+      }),
+    };
+  };
+  try {
+    elements.input.value = "/skill ";
+    const pending = panel.updateSlashMenu();
+    await new Promise((resolve) => setImmediate(resolve));
+    panel.handleSlashKeydown({
+      key: "Escape",
+      preventDefault() {},
+    });
+    release();
+    await pending;
+    assert.equal(elements["slash-menu"].hidden, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("settings-loaded skills keep short descriptions in the /skill menu", async () => {
+  const { panel, elements } = makePanel();
+  const longText =
+    "This description keeps going and going without a period ".repeat(4).trim();
+
+  panel.availableSkills = [
+    { name: "tester", description: "Runs the test suite. Use before merging." },
+    { name: "long-skill", description: longText },
+  ];
+  elements.input.value = "/skill ";
+  await panel.updateSlashMenu();
+
+  const descriptions = elements["slash-menu"].children.map(
+    (item) => item.children[1].textContent,
+  );
+  assert.deepEqual(descriptions[0], "Runs the test suite.");
+  assert.ok(descriptions[1].endsWith("…"));
+  assert.ok(descriptions[1].length <= 120);
+  assert.deepEqual(panel.availableSkills, ["tester", "long-skill"]);
+});
+
+test("selecting /skill and a skill suggestion fills the input", async () => {
+  const { panel, elements } = makePanel();
+  panel.availableSkills = ["tester", "reviewer"];
+
+  elements.input.value = "/skill";
+  await panel.updateSlashMenu();
+  const skillIndex = elements["slash-menu"].children.findIndex(
+    (item) => item.children[0].textContent === "/skill <name> [prompt]",
+  );
+  panel.applySlashSuggestion(skillIndex);
+  await Promise.resolve();
+
+  assert.equal(elements.input.value, "/skill ");
+  assert.deepEqual(
+    elements["slash-menu"].children.map((item) => item.children[0].textContent),
+    ["/skill tester", "/skill reviewer"],
+  );
+
+  elements.input.value = "/skill rev";
+  await panel.updateSlashMenu();
+  panel.applySlashSuggestion(0);
+
+  assert.equal(elements.input.value, "/skill reviewer ");
+  assert.equal(elements["slash-menu"].hidden, true);
+});
+
+test("an exact skill suggestion submits with Enter instead of adding a space", async () => {
+  const { panel, elements } = makePanel();
+  panel.availableSkills = ["tester", "reviewer"];
+  let submitted = 0;
+  elements["chat-form"].requestSubmit = () => {
+    submitted += 1;
+  };
+
+  elements.input.value = "/skill reviewer";
+  await panel.updateSlashMenu();
+  let prevented = false;
+  const handled = panel.handleSlashKeydown({
+    key: "Enter",
+    shiftKey: false,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+
+  assert.equal(handled, true);
+  assert.equal(prevented, true);
+  assert.equal(submitted, 1);
+  assert.equal(elements["slash-menu"].hidden, true);
+});
+
 test("skill with a prompt sends that skill for one turn", async () => {
   const { panel, elements } = makePanel();
   panel.availableSkills = ["tester", "reviewer"];
@@ -225,4 +400,14 @@ test("skill with a prompt sends that skill for one turn", async () => {
   const usage = await panel.runSlashCommand("/skill");
   assert.equal(usage.handled, true);
   assert.deepEqual(resultTexts(elements), ["slash.skillUsage"]);
+});
+
+test("slash menu rows handle pointer and keyboard clicks", async () => {
+  const composer = await readFile(
+    new URL("../../templates/index/modules/composer-page.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(composer.includes('addEventListener("mousedown", chooseSlashSuggestion)'));
+  assert.ok(composer.includes('addEventListener("click", chooseSlashSuggestion)'));
+  assert.ok(composer.includes('if (event.type === "mousedown") event.preventDefault()'));
 });

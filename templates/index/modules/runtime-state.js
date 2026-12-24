@@ -93,7 +93,6 @@ export function installRuntimeState(dependencies) {
     reason: "",
     known: false,
   };
-  let emptyConversationMode = "ready";
   function setConversationTitle(title) {
     conversationTitle = normalizeConversationTitle(title);
     onConversationTitleChange();
@@ -252,12 +251,6 @@ export function installRuntimeState(dependencies) {
     },
     set connectionState(value) {
       connectionState = value;
-    },
-    get emptyConversationMode() {
-      return emptyConversationMode;
-    },
-    set emptyConversationMode(value) {
-      emptyConversationMode = value;
     },
     savedActiveTurns,
     rememberRunningTurn,

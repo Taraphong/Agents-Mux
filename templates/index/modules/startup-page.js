@@ -21,6 +21,7 @@ export function installStartup(dependencies) {
     updateAttachmentChip,
     renderTaskQueue,
     renderMessages,
+    syncEmptyChatLayout,
     context,
     historyPanel,
     updatePanel,
@@ -141,7 +142,10 @@ export function installStartup(dependencies) {
   // The shortcut follows the conversation, not a single code path: rendering a
   // history record or a fresh chat replaces the message list, so watch it here
   // instead of calling the update from each of those places.
-  new MutationObserver(updateTemporaryIndicator).observe($("messages"), {
+  new MutationObserver(() => {
+    updateTemporaryIndicator();
+    syncEmptyChatLayout({ animate: true });
+  }).observe($("messages"), {
     childList: true,
   });
   function start() {

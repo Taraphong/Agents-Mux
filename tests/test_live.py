@@ -132,6 +132,12 @@ def test_only_known_view_names_are_published():
     assert live.revision() == start
 
 
+def test_settings_changes_are_not_a_live_topic():
+    start = live.revision()
+    live.publish("settings")
+    assert live.revision() == start
+
+
 def test_a_wait_without_a_change_keeps_the_revision():
     current = live.revision()
     revision, topics = live.wait_since(current, timeout=0.01)

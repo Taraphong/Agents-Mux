@@ -66,3 +66,21 @@ test("composer, model picker and log controls keep SVG icons across state update
   assert.ok(css.includes(".stop-round svg"));
   assert.ok(logsCss.includes(".logs-scroll-top-icon svg") || css.includes(".logs-scroll-top-icon svg"));
 });
+
+test("Back to top keeps readable hover colours on both themes", async () => {
+  const logsCss = await read("../../templates/index/styles/logs.css");
+  const indexCss = await read("../../templates/index/index.css");
+  const rule = logsCss.slice(
+    logsCss.indexOf(".logs-scroll-top:hover:not(:disabled)"),
+    logsCss.indexOf(".logs-scroll-top-icon {"),
+  );
+  // The app-wide button:hover paints the accent fill; this rule has higher
+  // specificity and restores the translucent surface with theme text colour.
+  assert.ok(rule.includes("background: var(--hover-bg)"));
+  assert.ok(rule.includes("color: var(--text)"));
+  assert.ok(rule.includes("filter: none"));
+  assert.ok(rule.includes("transform: none"));
+  assert.ok(rule.includes("box-shadow: none"));
+  assert.ok(indexCss.includes("--hover-bg: rgba(255, 255, 255, 0.07)"));
+  assert.ok(indexCss.includes("--hover-bg: rgba(0, 0, 0, 0.05)"));
+});

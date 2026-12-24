@@ -9,10 +9,21 @@ export function installSlashCommands(dependencies) {
     getCurrentLanguage,
     resizeInput,
     updateSendState,
+    hasConversationStarted = () => true,
   } = dependencies;
 const SLASH_COMMANDS = [
-  { name: "clear", usage: "/clear", descKey: "slash.clearDesc" },
-  { name: "compact", usage: "/compact", descKey: "slash.compactDesc" },
+  {
+    name: "clear",
+    usage: "/clear",
+    descKey: "slash.clearDesc",
+    requiresConversation: true,
+  },
+  {
+    name: "compact",
+    usage: "/compact",
+    descKey: "slash.compactDesc",
+    requiresConversation: true,
+  },
   { name: "ping", usage: "/ping", descKey: "slash.pingDesc" },
   {
     name: "skill",
@@ -23,9 +34,12 @@ const SLASH_COMMANDS = [
 ];
 let defaultSkills = [];
 let availableSkills = [];
+let skillDescriptions = Object.create(null);
+let skillRefreshPromise = null;
 let pendingSkill = null;
 let slashMatches = [];
 let slashIndex = 0;
+let slashMenuGeneration = 0;
 function addCommandResult(text, error = false) {
   const el = document.createElement("div");
   el.className = `message assistant command-result${error ? " error" : ""}`;
@@ -58,9 +72,13 @@ function clearPendingSkill() {
   updateSkillChip();
 }
 function slashCatalog() {
-  return SLASH_COMMANDS;
+  const started = Boolean(hasConversationStarted());
+  return SLASH_COMMANDS.filter(
+    (item) => !item.requiresConversation || started,
+  );
 }
 function hideSlashMenu() {
+  slashMenuGeneration += 1;
   $("slash-menu").hidden = true;
   $("slash-menu").innerHTML = "";
   slashMatches = [];
@@ -82,14 +100,76 @@ function renderSlashMenu() {
     const code = document.createElement("code");
     code.textContent = item.usage || `/${item.name}`;
     const description = document.createElement("small");
-    description.textContent = t(item.descKey);
+    description.textContent = item.description || t(item.descKey);
     button.append(code, description);
     menu.appendChild(button);
   });
   menu.hidden = false;
 }
-function updateSlashMenu() {
+function setSkillCatalog(details) {
+  const names = [];
+  const descriptions = Object.create(null);
+  for (const item of Array.isArray(details) ? details : []) {
+    if (typeof item === "string") {
+      if (item) names.push(item);
+      continue;
+    }
+    if (!item || !item.name) continue;
+    const name = String(item.name);
+    names.push(name);
+    if (item.description) descriptions[name] = String(item.description);
+  }
+  availableSkills = names;
+  skillDescriptions = descriptions;
+}
+function shortSkillDescription(text, limit = 120) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const sentence = clean.match(/^(.+?[.!?])(?:\s|$)/)?.[1] || clean;
+  return sentence.length > limit
+    ? `${sentence.slice(0, limit - 1).trimEnd()}…`
+    : sentence;
+}
+function skillMenuQuery(value) {
+  const match = value.match(/^\/skill[ \t]+(\S*)$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+function skillMenuItems(query) {
+  const names = [...new Set(availableSkills.map(String))];
+  const starts = [];
+  const contains = [];
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    if (!query || lower.startsWith(query)) starts.push(name);
+    else if (lower.includes(query)) contains.push(name);
+  }
+  return [...starts, ...contains].slice(0, 12).map((name) => ({
+    kind: "skill",
+    name,
+    usage: `/skill ${name}`,
+    description: shortSkillDescription(skillDescriptions[name]),
+    descKey: "slash.skillDesc",
+  }));
+}
+async function updateSlashMenu() {
   const value = $("input").value;
+  const skillQuery = skillMenuQuery(value);
+  if (skillQuery !== null) {
+    // Do not leave a previous command row actionable while the skill catalog
+    // is loading; Enter must never apply a stale suggestion.
+    hideSlashMenu();
+    const generation = slashMenuGeneration;
+    if (!availableSkills.length) await refreshAvailableSkills();
+    if (generation !== slashMenuGeneration || $("input").value !== value) return;
+    slashMatches = skillMenuItems(skillQuery);
+    if (!slashMatches.length) {
+      hideSlashMenu();
+      return;
+    }
+    if (slashIndex >= slashMatches.length) slashIndex = 0;
+    renderSlashMenu();
+    return;
+  }
   if (!value.startsWith("/") || /\s/.test(value.slice(1))) {
     hideSlashMenu();
     return;
@@ -108,11 +188,24 @@ function updateSlashMenu() {
 function applySlashSuggestion(index = slashIndex) {
   const item = slashMatches[index];
   if (!item) return;
+  if (item.kind === "skill") {
+    $("input").value = `/skill ${item.name} `;
+    resizeInput();
+    hideSlashMenu();
+    updateSendState();
+    $("input").focus();
+    return;
+  }
   $("input").value = `/${item.name} `;
   resizeInput();
-  hideSlashMenu();
   updateSendState();
   $("input").focus();
+  if (item.name === "skill") {
+    slashIndex = 0;
+    void updateSlashMenu();
+  } else {
+    hideSlashMenu();
+  }
 }
 function moveSlashSelection(delta) {
   if (!slashMatches.length) return;
@@ -121,6 +214,11 @@ function moveSlashSelection(delta) {
   renderSlashMenu();
 }
 function handleSlashKeydown(event) {
+  if (event.key === "Escape" && skillRefreshPromise) {
+    event.preventDefault();
+    hideSlashMenu();
+    return true;
+  }
   if ($("slash-menu").hidden) return false;
   if (event.key === "ArrowDown") {
     event.preventDefault();
@@ -139,9 +237,13 @@ function handleSlashKeydown(event) {
   }
   if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
     const selected = slashMatches[slashIndex];
-    const exact = selected?.name
-      ? $("input").value.trim() === `/${selected.name}`
-      : false;
+    const trimmed = $("input").value.trim();
+    const exact =
+      selected?.kind === "skill"
+        ? trimmed.toLowerCase() === `/skill ${selected.name}`.toLowerCase()
+        : selected?.name
+          ? trimmed === `/${selected.name}`
+          : false;
     event.preventDefault();
     if (exact) {
       hideSlashMenu();
@@ -163,17 +265,23 @@ function resolveSkillName(name) {
   );
 }
 async function refreshAvailableSkills() {
-  try {
-    const response = await fetch("/api/settings");
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const settings = await response.json();
-    availableSkills = (settings.available_skills || []).map((item) => item.name);
-    defaultSkills = Array.isArray(settings.skills)
-      ? settings.skills.map(String)
-      : defaultSkills;
-  } catch (error) {
-    /* keep the cached list */
-  }
+  if (skillRefreshPromise) return skillRefreshPromise;
+  skillRefreshPromise = (async () => {
+    try {
+      const response = await fetch("/api/settings");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const settings = await response.json();
+      setSkillCatalog(settings.available_skills || []);
+      defaultSkills = Array.isArray(settings.skills)
+        ? settings.skills.map(String)
+        : defaultSkills;
+    } catch (error) {
+      /* keep the cached list */
+    } finally {
+      skillRefreshPromise = null;
+    }
+  })();
+  return skillRefreshPromise;
 }
 async function applySkillCommand(name, prompt) {
   if (!resolveSkillName(name)) await refreshAvailableSkills();
@@ -273,7 +381,7 @@ async function runSlashCommand(raw) {
       return availableSkills;
     },
     set availableSkills(value) {
-      availableSkills = value;
+      setSkillCatalog(value);
     },
     setDefaultSkills(value) {
       defaultSkills = value;

@@ -161,7 +161,6 @@ export function installHistory(dependencies) {
     setConversationGeneration,
     setPersistedMessageCount,
     setTemporaryChat,
-    setEmptyConversationMode,
     bumpTaskQueueSyncToken,
   } = dependencies;
   let historyLoadToken = 0;
@@ -375,7 +374,6 @@ async function openConversation(id) {
       pendingHistoryAppends.delete(id);
     }
   }
-  setEmptyConversationMode("new");
   // A stored conversation carries the mode it was created in.
   applyPageMode(record.kind === "agent" ? "agent" : "chat", {
     reloadHistory: false,
@@ -448,7 +446,6 @@ async function deleteHistory(id) {
     setPersistedMessageCount(0);
     context.reset();
     messages.splice(0, messages.length);
-    setEmptyConversationMode("deleted");
     // The deleted conversation must not keep naming the page header.
     setConversationTitle(null);
     renderMessages();

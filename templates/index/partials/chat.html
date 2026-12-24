@@ -217,7 +217,7 @@
                           tabindex="-1"
                         >
                           <option value="off" data-i18n="chat.thinkingOff">
-                            ปิด
+                            อัตโนมัติ
                           </option>
                           <option value="low" data-i18n="chat.thinkingLow">
                             ต่ำ
@@ -235,7 +235,7 @@
                           type="button"
                           title="เลือกโมเดล"
                           data-i18n-title="chat.modelTitle"
-                          aria-haspopup="menu"
+                          aria-haspopup="dialog"
                           aria-expanded="false"
                           aria-controls="chat-model-menu"
                         >
@@ -249,49 +249,6 @@
                           ></span
                           >
                         </button>
-                        <div
-                          id="chat-model-menu"
-                          class="model-menu"
-                          role="menu"
-                          hidden
-                        >
-                          <div
-                            id="chat-model-menu-list"
-                            class="model-menu-list"
-                            role="group"
-                          ></div>
-                          <div class="model-menu-sep" aria-hidden="true"></div>
-                          <button
-                            class="model-menu-thinking"
-                            id="chat-thinking-button"
-                            type="button"
-                            role="menuitem"
-                            aria-haspopup="menu"
-                            aria-expanded="false"
-                            aria-controls="chat-thinking-menu"
-                          >
-                            <span
-                              class="model-menu-thinking-label"
-                              data-i18n="chat.thinkingTitle"
-                              >ระดับการคิด</span
-                            >
-                            <span
-                              id="chat-thinking-current"
-                              class="model-menu-value"
-                            ></span>
-                            <span class="model-menu-caret" aria-hidden="true"
-                              ><svg viewBox="0 0 24 24">
-                                <path d="m9 6 6 6-6 6" /></svg
-                            ></span
-                            >
-                          </button>
-                          <div
-                            id="chat-thinking-menu"
-                            class="model-menu thinking-menu"
-                            role="menu"
-                            hidden
-                          ></div>
-                        </div>
                       </span>
                       <button
                         class="send-round stop-round"
