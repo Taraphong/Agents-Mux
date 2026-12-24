@@ -112,6 +112,7 @@ const BINARY_EXTENSION_TYPES = {
 const TEXT_EXTENSION_TYPES = {
   ".txt": "text/plain",
   ".md": "text/plain",
+  ".markdown": "text/plain",
   ".log": "text/plain",
   ".json": "application/json",
   ".csv": "text/plain",

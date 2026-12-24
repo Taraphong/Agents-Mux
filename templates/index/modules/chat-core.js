@@ -1,5 +1,12 @@
 import { renderMessageSteps, stepsCopyText } from "./agent-steps.js?v=1";
 import { historyMessagePayload, isAutomaticUserPrompt } from "./history.js?v=2";
+import {
+  createMarkdownSwitch,
+  loadMarkdownDisplay,
+  looksLikeMarkdown,
+  renderMarkdownInto,
+  saveMarkdownDisplay,
+} from "./markdown.js?v=1";
 
 export { installChatSend } from "./chat-send.js";
 
@@ -148,9 +155,28 @@ function addMessage(role, content, meta = null, messageIndex = null) {
   if (role === "assistant" && Array.isArray(meta?.steps) && meta.steps.length) {
     el.appendChild(renderMessageSteps(meta.steps, t));
   }
+  const displayText = messageDisplayText(role, content);
   const text = document.createElement("div");
   text.className = "message-text";
-  text.textContent = messageDisplayText(role, content);
+  const markdownDetected =
+    (role === "assistant" || role === "user") &&
+    !approvalPrompt &&
+    looksLikeMarkdown(displayText);
+  let markdownControl = null;
+  if (markdownDetected) {
+    let view = loadMarkdownDisplay();
+    markdownControl = createMarkdownSwitch({
+      view,
+      t,
+      onChange: (next) => {
+        view = saveMarkdownDisplay(next);
+        renderMarkdownInto(text, displayText, view);
+      },
+    });
+    renderMarkdownInto(text, displayText, view);
+  } else {
+    text.textContent = displayText;
+  }
   el.appendChild(text);
   if (role === "assistant" && String(meta?.reasoning || "").trim()) {
     // A thinking model can return its reasoning. Keep it above the answer in a
@@ -164,6 +190,9 @@ function addMessage(role, content, meta = null, messageIndex = null) {
     reasoning.textContent = String(meta.reasoning).trim();
     thinking.append(summary, reasoning);
     el.insertBefore(thinking, text);
+  }
+  if (markdownControl) {
+    el.insertBefore(markdownControl.element, text);
   }
   // A sent file is its own block above the bubble, so the text bubble holds
   // only the words and the file (picture, player or card) keeps its own size.

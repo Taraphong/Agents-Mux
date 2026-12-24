@@ -71,6 +71,9 @@ export const I18N = {
     "message.editFailed": "แก้ไขคำสั่งไม่สำเร็จ",
     "message.copied": "คัดลอกแล้ว",
     "message.copyFailed": "คัดลอกไม่สำเร็จ",
+    "markdown.viewLabel": "รูปแบบการแสดง Markdown",
+    "markdown.rendered": "แสดงผล",
+    "markdown.plain": "ข้อความต้นฉบับ",
     "server.title": "ควบคุมเซิร์ฟเวอร์",
     "server.hint":
       "สั่งเปิด ปิด หรือรีสตาร์ตเซิร์ฟเวอร์จากหน้านี้ เมื่อหยุดแล้วหน้าเว็บจะใช้งานไม่ได้จนกว่าจะเปิดใหม่จากเครื่องด้วย ./start_web.sh --start",
@@ -1188,6 +1191,9 @@ export const I18N = {
     "message.editFailed": "Could not edit the prompt",
     "message.copied": "Copied",
     "message.copyFailed": "Could not copy",
+    "markdown.viewLabel": "Markdown display",
+    "markdown.rendered": "Rendered",
+    "markdown.plain": "Plain text",
     "server.title": "Server control",
     "server.hint":
       "Start, stop, or restart the server here. After stopping, the web page stays offline until you start it on the machine with ./start_web.sh --start",

@@ -1,6 +1,11 @@
 // @ts-nocheck
 // Message attachment, usage, approval and question rendering and actions.
 import { attachmentKind, attachmentSize } from "./chat.js?v=1";
+import {
+  createMarkdownViewElement,
+  isMarkdownAttachment,
+  loadMarkdownDisplay,
+} from "./markdown.js?v=1";
 
 export function installMessageRendering(dependencies) {
   const {
@@ -307,12 +312,22 @@ function renderMessageAttachment(attachment) {
     }
     details.appendChild(summary);
     if (content) {
-      const code = document.createElement("pre");
-      code.className = "message-attachment-code";
       const limit = 8000;
-      code.textContent =
-        content.length > limit ? content.slice(0, limit) : content;
-      details.appendChild(code);
+      const preview = content.length > limit ? content.slice(0, limit) : content;
+      if (isMarkdownAttachment(attachment)) {
+        const view = createMarkdownViewElement({
+          text: preview,
+          view: loadMarkdownDisplay(),
+          t,
+          className: "message-attachment-markdown",
+        });
+        details.appendChild(view);
+      } else {
+        const code = document.createElement("pre");
+        code.className = "message-attachment-code";
+        code.textContent = preview;
+        details.appendChild(code);
+      }
       if (content.length > limit) {
         const note = document.createElement("span");
         note.className = "message-attachment-note";
