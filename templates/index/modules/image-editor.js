@@ -35,7 +35,9 @@ const imageEdit = {
   attachment: null,
 };
 const IMAGE_EDIT_MAX_SIDE = 1600;
-const IMAGE_EDIT_ZOOMS = [1, 2, 4];
+const IMAGE_EDIT_ZOOM_MIN = 1;
+const IMAGE_EDIT_ZOOM_MAX = 8;
+const IMAGE_EDIT_ZOOMS = [1, 2, 4, 8];
 const imageEditTouch = new Map();
 // Browsers that cannot blur a canvas region get a blocky pixelate instead.
 const IMAGE_EDIT_FILTER = (() => {
@@ -266,7 +268,7 @@ function imageEditUpdateSize() {
 function imageEditZoomAnchor() {
   const canvas = imageEditCanvas();
   const viewport = $("image-edit-viewport");
-  if (imageEdit.zoom <= IMAGE_EDIT_ZOOMS[0]) return null;
+  if (imageEdit.zoom <= IMAGE_EDIT_ZOOM_MIN) return null;
   const canvasRect = canvas.getBoundingClientRect();
   if (!canvasRect.width || !canvasRect.height) return null;
   const viewRect = viewport.getBoundingClientRect();
@@ -280,15 +282,15 @@ function imageEditZoomAnchor() {
 function imageEditApplyZoom(anchor = null) {
   const canvas = imageEditCanvas();
   const viewport = $("image-edit-viewport");
-  // Measure the picture as the CSS fits it at 1× so 2× and 4× stay relative
-  // to the visible picture, not to its hidden pixel size.
+  // Measure the picture as the CSS fits it at 1× so every zoom level stays
+  // relative to the visible picture, not to its hidden pixel size.
   canvas.style.width = "";
   canvas.style.height = "";
   canvas.style.maxWidth = "";
   canvas.style.maxHeight = "";
   viewport.classList.remove("is-zoomed");
-  $("image-edit-zoom").textContent = `${imageEdit.zoom}×`;
-  if (imageEdit.zoom <= IMAGE_EDIT_ZOOMS[0]) {
+  imageEditSyncZoomInput();
+  if (imageEdit.zoom <= IMAGE_EDIT_ZOOM_MIN) {
     viewport.scrollTop = 0;
     viewport.scrollLeft = 0;
     return;
@@ -315,17 +317,52 @@ function imageEditApplyZoom(anchor = null) {
     Math.round(point.y * height - viewport.clientHeight / 2),
   );
 }
-function imageEditStepZoom(direction) {
-  const index = IMAGE_EDIT_ZOOMS.indexOf(imageEdit.zoom);
-  const next = Math.min(
-    IMAGE_EDIT_ZOOMS.length - 1,
-    Math.max(0, (index < 0 ? 0 : index) + direction),
+function imageEditFormatZoom(zoom) {
+  return String(Math.round(zoom * 10) / 10);
+}
+function imageEditNormalizeZoom(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.min(
+    IMAGE_EDIT_ZOOM_MAX,
+    Math.max(IMAGE_EDIT_ZOOM_MIN, Math.round(number * 10) / 10),
   );
-  if (IMAGE_EDIT_ZOOMS[next] === imageEdit.zoom) return;
+}
+function imageEditSyncZoomInput() {
+  const input = $("image-edit-zoom");
+  if (input) input.value = imageEditFormatZoom(imageEdit.zoom);
+}
+function imageEditSetZoom(value) {
+  const zoom = imageEditNormalizeZoom(value);
+  if (zoom === null || zoom === imageEdit.zoom) {
+    imageEditSyncZoomInput();
+    return;
+  }
   const anchor = imageEditZoomAnchor();
-  imageEdit.zoom = IMAGE_EDIT_ZOOMS[next];
+  imageEdit.zoom = zoom;
   imageEditApplyZoom(anchor);
   imageEditRedraw();
+}
+function imageEditStepZoom(direction) {
+  const next =
+    direction > 0
+      ? IMAGE_EDIT_ZOOMS.find((level) => level > imageEdit.zoom + 0.001)
+      : [...IMAGE_EDIT_ZOOMS]
+          .reverse()
+          .find((level) => level < imageEdit.zoom - 0.001);
+  if (next == null) return;
+  imageEditSetZoom(next);
+}
+function imageEditCommitZoomInput() {
+  if (!imageEdit.open) return;
+  const input = $("image-edit-zoom");
+  const raw = input.value.trim();
+  if (!raw) {
+    imageEditSyncZoomInput();
+    return;
+  }
+  imageEditSetZoom(imageEditNormalizeZoom(raw));
 }
 async function imageEditCrop(shape) {
   const canvas = imageEditCanvas();
@@ -411,9 +448,8 @@ function imageEditRedraw() {
   $("image-edit-undo").disabled = !imageEdit.shapes.length && !imageEdit.crops.length;
   $("image-edit-redo").disabled = !imageEdit.undone.length;
   $("image-edit-clear").disabled = !imageEdit.shapes.length;
-  $("image-edit-zoom-out").disabled = imageEdit.zoom <= IMAGE_EDIT_ZOOMS[0];
-  $("image-edit-zoom-in").disabled =
-    imageEdit.zoom >= IMAGE_EDIT_ZOOMS[IMAGE_EDIT_ZOOMS.length - 1];
+  $("image-edit-zoom-out").disabled = imageEdit.zoom <= IMAGE_EDIT_ZOOM_MIN;
+  $("image-edit-zoom-in").disabled = imageEdit.zoom >= IMAGE_EDIT_ZOOM_MAX;
 }
 function imageEditPoint(event) {
   const canvas = imageEditCanvas();
@@ -858,6 +894,14 @@ $("image-edit-clear").addEventListener("click", () => {
 });
 $("image-edit-zoom-out").addEventListener("click", () => imageEditStepZoom(-1));
 $("image-edit-zoom-in").addEventListener("click", () => imageEditStepZoom(1));
+$("image-edit-zoom").addEventListener("change", imageEditCommitZoomInput);
+$("image-edit-zoom").addEventListener("blur", imageEditCommitZoomInput);
+$("image-edit-zoom").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  imageEditCommitZoomInput();
+  event.currentTarget.blur();
+});
 // Refit the picture when the screen rotates or the window changes size.
 let imageEditResizeFrame = 0;
 function imageEditRefit() {
@@ -866,7 +910,7 @@ function imageEditRefit() {
     imageEditResizeFrame = 0;
     if (!imageEdit.open || !imageEdit.image) return;
     imageEditApplyZoom(
-      imageEdit.zoom > IMAGE_EDIT_ZOOMS[0] ? imageEditZoomAnchor() : null,
+      imageEdit.zoom > IMAGE_EDIT_ZOOM_MIN ? imageEditZoomAnchor() : null,
     );
   });
 }

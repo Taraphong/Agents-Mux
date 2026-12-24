@@ -1,4 +1,4 @@
-import { installImageEditor } from "./image-editor.js?v=6";
+import { installImageEditor } from "./image-editor.js?v=7";
 
 export function installAttachmentHandlers({
   $,

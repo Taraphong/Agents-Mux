@@ -72,6 +72,53 @@ body.light-theme #image-edit-modal {
   gap: 1px;
   min-width: 0;
 }
+.image-edit-modal .image-edit-zoom-field {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 2px;
+  height: 36px;
+  margin: 0 2px;
+  color: var(--ie-ink);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.image-edit-modal .image-edit-zoom-field input {
+  width: 2.5em;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.3));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: none;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  cursor: text;
+}
+.image-edit-modal .image-edit-zoom-field input::-webkit-outer-spin-button,
+.image-edit-modal .image-edit-zoom-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.image-edit-modal .image-edit-zoom-field input:hover {
+  border-color: var(--ie-ink);
+  color: var(--ie-ink-hover);
+}
+.image-edit-modal .image-edit-zoom-field input:focus-visible {
+  border-color: var(--ie-ink-on);
+  color: var(--ie-ink-on);
+  outline: 2px solid var(--ie-ink-on);
+  outline-offset: 1px;
+}
 .image-edit-sep {
   flex: 0 0 auto;
   width: 1px;
@@ -319,6 +366,15 @@ body.light-theme #image-edit-canvas {
     width: clamp(32px, 9.2vw, 36px);
     height: clamp(32px, 9.2vw, 36px);
   }
+  .image-edit-modal .image-edit-zoom-field {
+    height: clamp(32px, 9.2vw, 36px);
+    margin: 0 1px;
+  }
+  .image-edit-modal .image-edit-zoom-field input {
+    /* 16px stops mobile browsers from zooming the page when the field focuses. */
+    width: 2.3em;
+    font-size: 1rem;
+  }
   .image-edit-viewport {
     padding: 6px;
   }
@@ -367,6 +423,13 @@ body.light-theme #image-edit-canvas {
   .image-edit-modal .image-edit-icon svg {
     width: 16px;
     height: 16px;
+  }
+  .image-edit-modal .image-edit-zoom-field {
+    height: 30px;
+    margin: 0;
+  }
+  .image-edit-modal .image-edit-zoom-field input {
+    width: 2.2em;
   }
   .image-edit-text-row,
   .image-edit-caption-row {

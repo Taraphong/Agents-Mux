@@ -517,7 +517,23 @@
               <path d="M8.5 11h5" />
             </svg>
           </button>
-          <span class="image-edit-zoom" id="image-edit-zoom">1×</span>
+          <label class="image-edit-zoom-field">
+            <input
+              id="image-edit-zoom"
+              type="number"
+              inputmode="decimal"
+              min="1"
+              max="8"
+              step="0.1"
+              value="1"
+              autocomplete="off"
+              aria-label="ระดับซูม (1–8 เท่า)"
+              data-i18n-aria-label="imageEdit.zoomLevel"
+              title="ระดับซูม (1–8 เท่า)"
+              data-i18n-title="imageEdit.zoomLevel"
+            />
+            <span aria-hidden="true">×</span>
+          </label>
           <button
             class="image-edit-icon"
             id="image-edit-zoom-in"

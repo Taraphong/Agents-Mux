@@ -48,6 +48,32 @@ test("image editor dialog has labeled actions and a compact two-row toolbar", as
   assert.ok(css.includes("@media (max-width: 700px)"));
 });
 
+test("the zoom level can be typed as a number", async () => {
+  const source = await read("../../templates/index/modules/image-editor.js");
+  const html = await read("../../templates/index/index.html");
+  const css = await read("../../templates/index/styles/image-editor.css");
+  const dictionary = await read("../../templates/index/modules/i18n-dictionary.js");
+  assert.ok(html.includes('id="image-edit-zoom"'));
+  assert.ok(html.includes('type="number"'));
+  assert.ok(html.includes('min="1"'));
+  assert.ok(html.includes('max="8"'));
+  assert.ok(html.includes('step="0.1"'));
+  assert.ok(html.includes('inputmode="decimal"'));
+  assert.ok(html.includes('data-i18n-aria-label="imageEdit.zoomLevel"'));
+  assert.ok(dictionary.includes('"imageEdit.zoomLevel"'));
+  // The typed value is clamped, rounded to one decimal, and anchored in place.
+  assert.ok(source.includes("IMAGE_EDIT_ZOOM_MAX = 8"));
+  assert.ok(source.includes("function imageEditNormalizeZoom(value)"));
+  assert.ok(source.includes("Math.round(number * 10) / 10"));
+  assert.ok(source.includes("function imageEditSetZoom(value)"));
+  assert.ok(source.includes("function imageEditCommitZoomInput()"));
+  assert.ok(source.includes('addEventListener("change", imageEditCommitZoomInput)'));
+  assert.ok(source.includes('addEventListener("blur", imageEditCommitZoomInput)'));
+  // The input stays inside the compact toolbar on every screen.
+  assert.ok(css.includes(".image-edit-modal .image-edit-zoom-field input"));
+  assert.ok(css.includes("appearance: textfield"));
+});
+
 test("the image editor fits small, short and large screens and refits on resize", async () => {
   const source = await read("../../templates/index/modules/image-editor.js");
   const css = await read("../../templates/index/styles/image-editor.css");
