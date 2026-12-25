@@ -1,4 +1,18 @@
 <div
+      class="workspace-resizer"
+      id="workspace-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="ปรับความกว้างแถบด้านข้าง"
+      data-i18n-aria-label="workspace.resize"
+      title="ลากเพื่อปรับความกว้าง • ดับเบิลคลิกเพื่อรีเซ็ต"
+      data-i18n-title="workspace.resizeHint"
+      tabindex="0"
+      aria-valuemin="240"
+      aria-valuemax="560"
+      aria-valuenow="310"
+    ></div>
+    <div
       class="workspace-panel"
       id="workspace-panel"
       role="complementary"
@@ -32,7 +46,7 @@
             aria-controls="workspace-git-pane"
             data-workspace-tab="git"
           >
-            <span data-i18n="workspace.tabGit">Git</span>
+            <span data-i18n="workspace.tabGit">การเปลี่ยนแปลง</span>
           </button>
         </div>
         <button
@@ -50,12 +64,12 @@
           type="button"
           id="workspace-close"
           class="workspace-icon-button"
-          title="ปิดแถบด้านข้าง"
-          aria-label="ปิดแถบด้านข้าง"
+          title="ย่อแถบด้านข้าง"
+          aria-label="ย่อแถบด้านข้าง"
           data-i18n-title="workspace.close"
           data-i18n-aria-label="workspace.close"
         >
-          ×
+          ›
         </button>
       </div>
       <div
@@ -139,8 +153,8 @@
       type="button"
       class="workspace-open-button"
       id="workspace-open"
-      title="เปิดไฟล์โปรเจกต์"
-      aria-label="เปิดไฟล์โปรเจกต์"
+      title="ขยายแถบด้านข้าง"
+      aria-label="ขยายแถบด้านข้าง"
       data-i18n-title="workspace.open"
       data-i18n-aria-label="workspace.open"
       hidden
@@ -149,5 +163,5 @@
         ><svg viewBox="0 0 24 24">
           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg
       ></span>
-      <span data-i18n="workspace.tabFiles">ไฟล์</span>
+      <span data-i18n="workspace.expand">ขยาย</span>
     </button>

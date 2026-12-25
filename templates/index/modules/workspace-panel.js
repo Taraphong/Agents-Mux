@@ -3,6 +3,10 @@
 export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   const appRoot = document.querySelector(".app");
   const storageKey = "ai-control-center-workspace-panel-open";
+  const widthStorageKey = "ai-control-center-workspace-panel-width";
+  const PANEL_MIN_WIDTH = 240;
+  const PANEL_MAX_WIDTH = 560;
+  const PANEL_DEFAULT_WIDTH = 310;
   const storedOpen = localStorage.getItem(storageKey);
   const state = {
     open:
@@ -62,6 +66,95 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     $("workspace-open").hidden = state.open;
     if (state.open) refreshActiveTab();
   }
+
+  const workspaceResizer = $("workspace-resizer");
+  let panelWidth = PANEL_DEFAULT_WIDTH;
+  function panelMaxWidth() {
+    return Math.max(
+      PANEL_MIN_WIDTH,
+      Math.min(PANEL_MAX_WIDTH, window.innerWidth - 480),
+    );
+  }
+  function clampPanelWidth(width) {
+    const value = Number(width);
+    if (!Number.isFinite(value)) return PANEL_DEFAULT_WIDTH;
+    return Math.round(
+      Math.min(Math.max(value, PANEL_MIN_WIDTH), panelMaxWidth()),
+    );
+  }
+  function applyPanelWidth(width, persist = false) {
+    panelWidth = clampPanelWidth(width);
+    appRoot.style.setProperty("--workspace-panel-width", `${panelWidth}px`);
+    if (workspaceResizer) {
+      workspaceResizer.setAttribute("aria-valuenow", String(panelWidth));
+      workspaceResizer.setAttribute("aria-valuemax", String(panelMaxWidth()));
+    }
+    if (persist) {
+      localStorage.setItem(widthStorageKey, String(panelWidth));
+    }
+    return panelWidth;
+  }
+  applyPanelWidth(
+    localStorage.getItem(widthStorageKey) ?? PANEL_DEFAULT_WIDTH,
+  );
+  if (workspaceResizer) {
+    let panelDrag = null;
+    workspaceResizer.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !state.open) return;
+      panelDrag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startWidth: panelWidth,
+      };
+      appRoot.classList.add("workspace-resizing");
+      document.body.classList.add("workspace-resizing");
+      try {
+        workspaceResizer.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointers and older engines cannot capture.
+      }
+      event.preventDefault();
+    });
+    workspaceResizer.addEventListener("pointermove", (event) => {
+      if (!panelDrag || event.pointerId !== panelDrag.pointerId) return;
+      applyPanelWidth(panelDrag.startWidth + (panelDrag.startX - event.clientX));
+    });
+    function finishPanelDrag(event) {
+      if (!panelDrag || event.pointerId !== panelDrag.pointerId) return;
+      panelDrag = null;
+      appRoot.classList.remove("workspace-resizing");
+      document.body.classList.remove("workspace-resizing");
+      if (workspaceResizer.hasPointerCapture?.(event.pointerId)) {
+        workspaceResizer.releasePointerCapture(event.pointerId);
+      }
+      applyPanelWidth(panelWidth, true);
+    }
+    workspaceResizer.addEventListener("pointerup", finishPanelDrag);
+    workspaceResizer.addEventListener("pointercancel", finishPanelDrag);
+    workspaceResizer.addEventListener("dblclick", () => {
+      applyPanelWidth(PANEL_DEFAULT_WIDTH, true);
+    });
+    workspaceResizer.addEventListener("keydown", (event) => {
+      const step = event.shiftKey ? 48 : 16;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        applyPanelWidth(
+          panelWidth + (event.key === "ArrowLeft" ? step : -step),
+          true,
+        );
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        applyPanelWidth(PANEL_DEFAULT_WIDTH, true);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        applyPanelWidth(panelMaxWidth(), true);
+      }
+    });
+  }
+  window.addEventListener("resize", () => {
+    if (window.innerWidth <= 1100) return;
+    applyPanelWidth(panelWidth);
+  });
 
   function setTab(tab) {
     state.tab = tab === "git" ? "git" : "files";
