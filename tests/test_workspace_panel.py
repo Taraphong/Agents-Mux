@@ -6,8 +6,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from flask import Flask
 
+import routes.workspace as workspace_routes
 from core import workspace_panel as panel
+from core.messages import status_message
+from routes.workspace import workspace_bp
 
 
 def git(root: Path, *args: str) -> None:
@@ -120,3 +124,158 @@ def test_git_helpers_reject_missing_repo_and_unsafe_paths(tmp_path: Path) -> Non
         panel.git_stage(".env", root=repo)
     with pytest.raises(ValueError):
         panel.git_file_diff("../outside.txt", root=repo)
+
+
+@pytest.fixture()
+def api(repo: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(panel, "PROJECT_ROOT", repo)
+    monkeypatch.setattr(workspace_routes, "log_event", lambda *_args, **_kwargs: None)
+    application = Flask(__name__)
+    application.register_blueprint(workspace_bp)
+    return application.test_client(), repo
+
+
+def test_api_lists_project_files_and_rejects_outside_paths(api) -> None:
+    http, repo = api
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+    root = http.get("/api/workspace/files")
+    assert root.status_code == 200
+    names = {entry["name"] for entry in root.get_json()["entries"]}
+    assert {"README.md", "src", "workspace"} <= names
+    assert ".env" not in names
+
+    nested = http.get("/api/workspace/files?path=src")
+    assert nested.status_code == 200
+    body = nested.get_json()
+    assert body["path"] == "src"
+    assert [entry["path"] for entry in body["entries"]] == ["src/app.py"]
+
+    invalid = status_message("en", "workspace_path_invalid")
+    for unsafe in ("..", "src/../../etc", "/etc", "~/.ssh", ".git", ".env"):
+        response = http.get(f"/api/workspace/files?path={unsafe}")
+        assert response.status_code == 400, unsafe
+        assert response.get_json()["error"] == invalid
+
+    missing = http.get("/api/workspace/files?path=missing")
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == status_message(
+        "en", "workspace_path_not_found"
+    )
+
+    not_dir = http.get("/api/workspace/files?path=README.md")
+    assert not_dir.status_code == 400
+    assert not_dir.get_json()["error"] == invalid
+
+
+def test_api_git_diff_stage_unstage_and_commit_flow(api) -> None:
+    http, repo = api
+    before = http.get("/api/workspace/git/status")
+    assert before.status_code == 200
+    assert before.get_json()["is_repo"] is True
+    assert before.get_json()["files"] == []
+
+    (repo / "src" / "app.py").write_text("print('changed')\n", encoding="utf-8")
+    (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
+    assert http.get("/api/workspace/git/status").status_code == 200
+
+    status = http.get("/api/workspace/git/status").get_json()
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["unstaged"] is True
+    assert files["new.txt"]["untracked"] is True
+
+    diff = http.get("/api/workspace/git/diff?path=src/app.py")
+    assert diff.status_code == 200
+    assert "changed" in diff.get_json()["diff"]
+    untracked = http.get("/api/workspace/git/diff?path=new.txt")
+    assert untracked.status_code == 200
+    assert "fresh" in untracked.get_json()["diff"]
+
+    staged = http.post("/api/workspace/git/stage", json={"path": "src/app.py"})
+    assert staged.status_code == 200
+    assert staged.get_json()["ok"] is True
+    status = http.get("/api/workspace/git/status").get_json()
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["staged"] is True
+    cached_diff = http.get("/api/workspace/git/diff?path=src/app.py&staged=1")
+    assert cached_diff.status_code == 200
+    assert "changed" in cached_diff.get_json()["diff"]
+
+    unstaged = http.post("/api/workspace/git/unstage", json={"path": "src/app.py"})
+    assert unstaged.status_code == 200
+    assert unstaged.get_json()["ok"] is True
+    status = http.get("/api/workspace/git/status").get_json()
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["staged"] is False
+
+    stage_all = http.post("/api/workspace/git/stage", json={})
+    assert stage_all.status_code == 200
+    status = http.get("/api/workspace/git/status").get_json()
+    assert all(item["staged"] for item in status["files"])
+
+    unstage_all = http.post("/api/workspace/git/unstage", json={})
+    assert unstage_all.status_code == 200
+    assert not any(
+        item["staged"]
+        for item in http.get("/api/workspace/git/status").get_json()["files"]
+    )
+    assert http.post("/api/workspace/git/stage", json={}).status_code == 200
+
+    for payload in ({}, {"message": "   "}, {"message": 42}):
+        response = http.post("/api/workspace/git/commit", json=payload)
+        assert response.status_code == 400
+        assert response.get_json()["error"] == status_message(
+            "en", "workspace_git_message_required"
+        )
+
+    committed = http.post(
+        "/api/workspace/git/commit", json={"message": "API test commit"}
+    )
+    assert committed.status_code == 200
+    body = committed.get_json()
+    assert body["ok"] is True
+    assert body["commit"]
+    assert body["message"] == "API test commit"
+    assert http.get("/api/workspace/git/status").get_json()["files"] == []
+    log = subprocess.run(
+        ["git", "-C", str(repo), "log", "-1", "--pretty=%s"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert log.stdout.strip() == "API test commit"
+
+
+def test_api_rejects_unsafe_git_paths(api) -> None:
+    http, repo = api
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    invalid = status_message("en", "workspace_path_invalid")
+
+    for path in ("../outside.txt", "/etc/passwd", ".env"):
+        diff = http.get(f"/api/workspace/git/diff?path={path}")
+        assert diff.status_code == 400, path
+        assert diff.get_json()["error"] == invalid
+
+        stage = http.post("/api/workspace/git/stage", json={"path": path})
+        assert stage.status_code == 400, path
+        assert stage.get_json()["error"] == invalid
+
+        unstage = http.post("/api/workspace/git/unstage", json={"path": path})
+        assert unstage.status_code == 400, path
+        assert unstage.get_json()["error"] == invalid
+
+
+def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
+    monkeypatch.setenv("AI_WEB_ENABLE_SCHEDULER", "0")
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    import app as app_module
+
+    rules = {rule.rule for rule in app_module.app.url_map.iter_rules()}
+    assert {
+        "/api/workspace/files",
+        "/api/workspace/git/status",
+        "/api/workspace/git/diff",
+        "/api/workspace/git/stage",
+        "/api/workspace/git/unstage",
+        "/api/workspace/git/commit",
+    } <= rules
