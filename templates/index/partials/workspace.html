@@ -1,0 +1,153 @@
+<div
+      class="workspace-panel"
+      id="workspace-panel"
+      role="complementary"
+      aria-label="ไฟล์โปรเจกต์"
+      data-i18n-aria-label="workspace.panelAria"
+    >
+      <div class="workspace-head">
+        <div
+          class="workspace-tabs"
+          role="tablist"
+          aria-label="แท็บแถบด้านข้าง"
+          data-i18n-aria-label="workspace.tabsAria"
+        >
+          <button
+            type="button"
+            class="workspace-tab active"
+            id="workspace-tab-files"
+            role="tab"
+            aria-selected="true"
+            aria-controls="workspace-files-pane"
+            data-workspace-tab="files"
+          >
+            <span data-i18n="workspace.tabFiles">ไฟล์</span>
+          </button>
+          <button
+            type="button"
+            class="workspace-tab"
+            id="workspace-tab-git"
+            role="tab"
+            aria-selected="false"
+            aria-controls="workspace-git-pane"
+            data-workspace-tab="git"
+          >
+            <span data-i18n="workspace.tabGit">Git</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          id="workspace-refresh"
+          class="workspace-icon-button"
+          title="รีเฟรช"
+          aria-label="รีเฟรช"
+          data-i18n-title="workspace.refresh"
+          data-i18n-aria-label="workspace.refresh"
+        >
+          ↻
+        </button>
+        <button
+          type="button"
+          id="workspace-close"
+          class="workspace-icon-button"
+          title="ปิดแถบด้านข้าง"
+          aria-label="ปิดแถบด้านข้าง"
+          data-i18n-title="workspace.close"
+          data-i18n-aria-label="workspace.close"
+        >
+          ×
+        </button>
+      </div>
+      <div
+        id="workspace-files-pane"
+        class="workspace-pane active"
+        role="tabpanel"
+        aria-labelledby="workspace-tab-files"
+      >
+        <div class="workspace-pathbar">
+          <button
+            type="button"
+            id="workspace-up"
+            class="workspace-icon-button"
+            title="ขึ้นหนึ่งระดับ"
+            aria-label="ขึ้นหนึ่งระดับ"
+            data-i18n-title="workspace.up"
+            data-i18n-aria-label="workspace.up"
+          >
+            ↑
+          </button>
+          <span id="workspace-path" class="workspace-path"></span>
+        </div>
+        <div id="workspace-files-list" class="workspace-list"></div>
+      </div>
+      <div
+        id="workspace-git-pane"
+        class="workspace-pane"
+        role="tabpanel"
+        aria-labelledby="workspace-tab-git"
+        hidden
+      >
+        <div class="workspace-git-bar">
+          <span id="workspace-git-branch" class="workspace-branch"></span>
+          <span class="workspace-git-bulk">
+            <button
+              type="button"
+              id="workspace-stage-all"
+              class="workspace-mini-button"
+              data-i18n="workspace.stageAll"
+            >
+              Stage ทั้งหมด
+            </button>
+            <button
+              type="button"
+              id="workspace-unstage-all"
+              class="workspace-mini-button"
+              data-i18n="workspace.unstageAll"
+            >
+              Unstage ทั้งหมด
+            </button>
+          </span>
+        </div>
+        <div id="workspace-git-list" class="workspace-list workspace-git-list"></div>
+        <pre id="workspace-diff" class="workspace-diff" hidden></pre>
+        <div class="workspace-commit">
+          <label
+            class="workspace-commit-label"
+            for="workspace-commit-message"
+            data-i18n="workspace.commitLabel"
+            >ข้อความ commit</label
+          >
+          <textarea
+            id="workspace-commit-message"
+            rows="2"
+            maxlength="2000"
+            placeholder="อธิบายสิ่งที่เปลี่ยน"
+            data-i18n-placeholder="workspace.commitPlaceholder"
+          ></textarea>
+          <button
+            type="button"
+            id="workspace-commit"
+            class="workspace-commit-button"
+            data-i18n="workspace.commit"
+          >
+            Commit
+          </button>
+        </div>
+      </div>
+    </div>
+    <button
+      type="button"
+      class="workspace-open-button"
+      id="workspace-open"
+      title="เปิดไฟล์โปรเจกต์"
+      aria-label="เปิดไฟล์โปรเจกต์"
+      data-i18n-title="workspace.open"
+      data-i18n-aria-label="workspace.open"
+      hidden
+    >
+      <span aria-hidden="true"
+        ><svg viewBox="0 0 24 24">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg
+      ></span>
+      <span data-i18n="workspace.tabFiles">ไฟล์</span>
+    </button>

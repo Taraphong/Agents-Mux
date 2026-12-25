@@ -143,6 +143,13 @@ STATUS_MESSAGES = {
         "eval_run_not_found": "ไม่พบ evaluation run นี้",
         "eval_invalid": "คำขอ evaluation ไม่ถูกต้อง: {detail}",
         "eval_run_failed": "การรัน evaluation ล้มเหลว โปรดตรวจสอบ system log แล้วลองใหม่",
+        "workspace_path_invalid": "path ของไฟล์ไม่ถูกต้องหรืออยู่นอกโฟลเดอร์โปรเจกต์",
+        "workspace_path_not_found": "ไม่พบ path นี้",
+        "workspace_read_failed": "อ่านรายการไฟล์ไม่สำเร็จ",
+        "workspace_git_unavailable": "ไม่พบคำสั่ง git บนเครื่องนี้",
+        "workspace_git_failed": "คำสั่ง git ไม่สำเร็จ กรุณาดู system log แล้วลองใหม่",
+        "workspace_git_identity": "ยังไม่ได้ตั้งชื่อและอีเมลของ git สำหรับ commit",
+        "workspace_git_message_required": "กรุณาพิมพ์ข้อความ commit",
     },
     "en": {
         "invalid_key": "{label} API key is invalid or unauthorized",
@@ -277,6 +284,13 @@ STATUS_MESSAGES = {
         "eval_run_not_found": "That evaluation run was not found",
         "eval_invalid": "Invalid evaluation request: {detail}",
         "eval_run_failed": "The evaluation run failed; check the system log and try again",
+        "workspace_path_invalid": "The file path is invalid or outside the project folder",
+        "workspace_path_not_found": "That path was not found",
+        "workspace_read_failed": "Could not read the file list",
+        "workspace_git_unavailable": "git is not available on this machine",
+        "workspace_git_failed": "The git command failed; check the system log and try again",
+        "workspace_git_identity": "git has no user name and email configured for commits",
+        "workspace_git_message_required": "Enter a commit message",
     },
 }
 

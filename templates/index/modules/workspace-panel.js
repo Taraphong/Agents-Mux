@@ -1,0 +1,368 @@
+// @ts-nocheck
+// Right sidebar: project file browser and git changed-file controls.
+export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
+  const appRoot = document.querySelector(".app");
+  const storageKey = "ai-control-center-workspace-panel-open";
+  const storedOpen = localStorage.getItem(storageKey);
+  const state = {
+    open:
+      storedOpen === null
+        ? window.matchMedia("(min-width: 1101px)").matches
+        : storedOpen !== "0",
+    tab: "files",
+    path: "",
+    parent: "",
+    entries: null,
+    filesLoading: false,
+    filesError: "",
+    git: null,
+    gitLoading: false,
+    gitError: "",
+    selectedPath: "",
+    diff: "",
+    diffPath: "",
+    diffLoading: false,
+    diffError: "",
+    busy: false,
+  };
+
+  function formatSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "";
+    if (value < 1024) return `${value} B`;
+    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  async function apiJson(url, options) {
+    let response;
+    try {
+      response = await fetch(url, options);
+    } catch (error) {
+      throw new Error(t("workspace.requestError"));
+    }
+    let data = {};
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = {};
+    }
+    if (!response.ok) {
+      throw new Error(data.error || t("workspace.requestError"));
+    }
+    return data;
+  }
+
+  function applyOpen(open, { persist = true } = {}) {
+    state.open = Boolean(open);
+    appRoot.classList.toggle("workspace-panel-open", state.open);
+    if (persist) {
+      localStorage.setItem(storageKey, state.open ? "1" : "0");
+    }
+    $("workspace-open").hidden = state.open;
+    if (state.open) refreshActiveTab();
+  }
+
+  function setTab(tab) {
+    state.tab = tab === "git" ? "git" : "files";
+    document.querySelectorAll("[data-workspace-tab]").forEach((button) => {
+      const active = button.dataset.workspaceTab === state.tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+    });
+    const filesPane = $("workspace-files-pane");
+    const gitPane = $("workspace-git-pane");
+    filesPane.hidden = state.tab !== "files";
+    gitPane.hidden = state.tab !== "git";
+    filesPane.classList.toggle("active", state.tab === "files");
+    gitPane.classList.toggle("active", state.tab === "git");
+    refreshActiveTab();
+  }
+
+  function renderFiles() {
+    const list = $("workspace-files-list");
+    const pathEl = $("workspace-path");
+    pathEl.textContent = state.path ? `/${state.path}` : t("workspace.root");
+    pathEl.title = state.path ? `/${state.path}` : t("workspace.root");
+    const up = $("workspace-up");
+    up.disabled = !state.path || Boolean(state.busy);
+    if (state.filesError) {
+      list.innerHTML = `<p class="workspace-hint workspace-error">${escapeHtml(state.filesError)}</p>`;
+      return;
+    }
+    if (state.filesLoading) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
+      return;
+    }
+    if (!Array.isArray(state.entries)) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
+      return;
+    }
+    if (!state.entries.length) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.empty"))}</p>`;
+      return;
+    }
+    list.innerHTML = state.entries
+      .map((entry) => {
+        if (entry.kind === "directory") {
+          return `<button type="button" class="workspace-row workspace-dir" data-workspace-dir="${escapeHtml(entry.path)}">
+            <span class="workspace-row-icon" aria-hidden="true">▸</span>
+            <span class="workspace-row-name">${escapeHtml(entry.name)}/</span>
+          </button>`;
+        }
+        return `<div class="workspace-row workspace-file">
+          <span class="workspace-row-icon" aria-hidden="true">·</span>
+          <span class="workspace-row-name">${escapeHtml(entry.name)}</span>
+          <span class="workspace-row-meta">${escapeHtml(formatSize(entry.size))}</span>
+        </div>`;
+      })
+      .join("");
+  }
+
+  function renderGit() {
+    const list = $("workspace-git-list");
+    const branch = $("workspace-git-branch");
+    const diffEl = $("workspace-diff");
+    const stageAll = $("workspace-stage-all");
+    const unstageAll = $("workspace-unstage-all");
+    const commitButton = $("workspace-commit");
+    if (state.gitError) {
+      branch.textContent = "";
+      list.innerHTML = `<p class="workspace-hint workspace-error">${escapeHtml(state.gitError)}</p>`;
+      diffEl.hidden = true;
+      stageAll.disabled = true;
+      unstageAll.disabled = true;
+      commitButton.disabled = true;
+      return;
+    }
+    if (state.gitLoading && !state.git) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
+      stageAll.disabled = true;
+      unstageAll.disabled = true;
+      commitButton.disabled = true;
+      return;
+    }
+    if (!state.git || !state.git.is_repo) {
+      branch.textContent = "";
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.gitNotRepo"))}</p>`;
+      diffEl.hidden = true;
+      stageAll.disabled = true;
+      unstageAll.disabled = true;
+      commitButton.disabled = true;
+      return;
+    }
+    branch.textContent = t("workspace.branch", {
+      branch: state.git.branch || "HEAD",
+    });
+    const files = Array.isArray(state.git.files) ? state.git.files : [];
+    stageAll.disabled = Boolean(state.busy) || !files.some((file) => file.unstaged);
+    unstageAll.disabled = Boolean(state.busy) || !files.some((file) => file.staged);
+    commitButton.disabled = Boolean(state.busy) || !files.some((file) => file.staged);
+    if (!files.length) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.gitEmpty"))}</p>`;
+    } else {
+      list.innerHTML = files
+        .map((file) => {
+          const selected = file.path === state.selectedPath;
+          const action = file.staged
+            ? `<button type="button" class="workspace-mini-button" data-git-action="unstage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.unstage"))}</button>`
+            : file.unstaged
+              ? `<button type="button" class="workspace-mini-button" data-git-action="stage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.stage"))}</button>`
+              : "";
+          const label = file.old_path
+            ? `${file.old_path} → ${file.path}`
+            : file.path;
+          return `<div class="workspace-git-row${selected ? " active" : ""}">
+            <button type="button" class="workspace-git-open" data-git-file="${escapeHtml(file.path)}" data-git-staged="${file.staged && !file.unstaged ? "1" : "0"}" title="${escapeHtml(label)}">
+              <span class="workspace-badge">${escapeHtml(file.code || "M")}</span>
+              <span class="workspace-row-name">${escapeHtml(label)}</span>
+            </button>
+            ${action}
+          </div>`;
+        })
+        .join("");
+    }
+    if (state.diffLoading) {
+      diffEl.hidden = false;
+      diffEl.textContent = t("workspace.loading");
+    } else if (state.diffError) {
+      diffEl.hidden = false;
+      diffEl.textContent = state.diffError;
+    } else if (state.selectedPath && state.diff) {
+      diffEl.hidden = false;
+      diffEl.textContent =
+        state.diff + (state.diffTruncated ? `\n… ${t("workspace.diffTruncated")}` : "");
+    } else if (state.selectedPath) {
+      diffEl.hidden = false;
+      diffEl.textContent = t("workspace.diffEmpty");
+    } else {
+      diffEl.hidden = true;
+    }
+  }
+
+  async function loadFiles(path = state.path) {
+    state.path = path || "";
+    state.filesLoading = true;
+    state.filesError = "";
+    renderFiles();
+    try {
+      const data = await apiJson(
+        `/api/workspace/files?path=${encodeURIComponent(state.path)}`,
+      );
+      state.path = data.path || "";
+      state.parent = typeof data.parent === "string" ? data.parent : "";
+      state.entries = Array.isArray(data.entries) ? data.entries : [];
+    } catch (error) {
+      state.entries = [];
+      state.filesError = error.message || t("workspace.loadError");
+    } finally {
+      state.filesLoading = false;
+      renderFiles();
+    }
+  }
+
+  async function loadGitStatus() {
+    state.gitLoading = true;
+    state.gitError = "";
+    renderGit();
+    try {
+      state.git = await apiJson("/api/workspace/git/status", { cache: "no-store" });
+      if (
+        state.selectedPath &&
+        !(state.git.files || []).some((file) => file.path === state.selectedPath)
+      ) {
+        state.selectedPath = "";
+        state.diff = "";
+      }
+    } catch (error) {
+      state.git = null;
+      state.gitError = error.message || t("workspace.loadError");
+    } finally {
+      state.gitLoading = false;
+      renderGit();
+    }
+  }
+
+  async function loadDiff(path, staged) {
+    state.selectedPath = path;
+    state.diffPath = path;
+    state.diffLoading = true;
+    state.diffError = "";
+    renderGit();
+    try {
+      const data = await apiJson(
+        `/api/workspace/git/diff?path=${encodeURIComponent(path)}&staged=${staged ? "1" : "0"}`,
+        { cache: "no-store" },
+      );
+      if (state.selectedPath !== path) return;
+      state.diff = data.diff || "";
+      state.diffTruncated = Boolean(data.truncated);
+    } catch (error) {
+      if (state.selectedPath !== path) return;
+      state.diff = "";
+      state.diffError = error.message || t("workspace.loadError");
+    } finally {
+      state.diffLoading = false;
+      renderGit();
+    }
+  }
+
+  function refreshActiveTab() {
+    if (!state.open) return;
+    if (state.tab === "git") void loadGitStatus();
+    else void loadFiles(state.path);
+  }
+
+  async function gitAction(action, path) {
+    if (state.busy) return;
+    state.busy = true;
+    renderGit();
+    try {
+      await apiJson(`/api/workspace/git/${action}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(path ? { path } : {}),
+      });
+      await loadGitStatus();
+      if (state.selectedPath === path && path) {
+        const file = (state.git?.files || []).find((item) => item.path === path);
+        if (file && file.unstaged) await loadDiff(path, false);
+        else if (file && file.staged) await loadDiff(path, true);
+      }
+    } catch (error) {
+      showNotice(error.message || t("workspace.requestError"), true);
+    } finally {
+      state.busy = false;
+      renderGit();
+    }
+  }
+
+  async function commit() {
+    const input = $("workspace-commit-message");
+    const message = input.value.trim();
+    if (!message) {
+      showNotice(t("workspace.commitPlaceholder"), true);
+      input.focus();
+      return;
+    }
+    if (state.busy) return;
+    state.busy = true;
+    renderGit();
+    try {
+      const data = await apiJson("/api/workspace/git/commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      input.value = "";
+      state.selectedPath = "";
+      state.diff = "";
+      await loadGitStatus();
+      showNotice(t("workspace.committed", { commit: data.commit || "" }));
+    } catch (error) {
+      showNotice(error.message || t("workspace.requestError"), true);
+    } finally {
+      state.busy = false;
+      renderGit();
+    }
+  }
+
+  $("workspace-open").addEventListener("click", () => applyOpen(true));
+  $("workspace-close").addEventListener("click", () => applyOpen(false));
+  $("workspace-refresh").addEventListener("click", () => refreshActiveTab());
+  document.querySelectorAll("[data-workspace-tab]").forEach((button) => {
+    button.addEventListener("click", () => setTab(button.dataset.workspaceTab));
+  });
+  $("workspace-up").addEventListener("click", () => {
+    if (state.path) void loadFiles(state.parent);
+  });
+  $("workspace-files-list").addEventListener("click", (event) => {
+    const row = event.target.closest("[data-workspace-dir]");
+    if (row) void loadFiles(row.dataset.workspaceDir);
+  });
+  $("workspace-git-list").addEventListener("click", (event) => {
+    const action = event.target.closest("[data-git-action]");
+    if (action) {
+      event.stopPropagation();
+      void gitAction(action.dataset.gitAction, action.dataset.gitPath);
+      return;
+    }
+    const open = event.target.closest("[data-git-file]");
+    if (open) {
+      void loadDiff(open.dataset.gitFile, open.dataset.gitStaged === "1");
+    }
+  });
+  $("workspace-stage-all").addEventListener("click", () => void gitAction("stage", ""));
+  $("workspace-unstage-all").addEventListener("click", () => void gitAction("unstage", ""));
+  $("workspace-commit").addEventListener("click", () => void commit());
+  $("workspace-commit-message").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      void commit();
+    }
+  });
+
+  applyOpen(state.open, { persist: false });
+  if (!state.open) renderGit();
+  return { refresh: refreshActiveTab, setTab };
+}
