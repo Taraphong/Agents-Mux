@@ -1,0 +1,51 @@
+name: Feature request / เสนอฟีเจอร์
+description: Suggest an improvement or new capability / เสนอการปรับปรุงหรือความสามารถใหม่
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the user problem and the outcome you want.
+        กรุณาอธิบายปัญหาของผู้ใช้และผลลัพธ์ที่ต้องการ
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case / ปัญหาหรือกรณีใช้งาน
+      description: |
+        What problem would this solve, and who would benefit?
+        ฟีเจอร์นี้แก้ปัญหาอะไร และใครจะได้รับประโยชน์
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / แนวทางที่เสนอ
+      description: |
+        Describe the behavior or workflow you would like.
+        อธิบายพฤติกรรมหรือขั้นตอนการทำงานที่ต้องการ
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / ทางเลือกที่พิจารณาแล้ว
+      description: What other approaches or workarounds have you tried?
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria / เกณฑ์การยอมรับ
+      description: |
+        List the outcomes that would make this request complete.
+        ระบุผลลัพธ์ที่ทำให้ถือว่าคำขอนี้เสร็จสมบูรณ์
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context / ข้อมูลเพิ่มเติม
+      description: Mockups, examples, related issues, or other context.
