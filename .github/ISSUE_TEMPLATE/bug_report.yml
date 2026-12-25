@@ -1,0 +1,72 @@
+name: Bug report / รายงานข้อผิดพลาด
+description: Report a reproducible problem / รายงานปัญหาที่ทำซ้ำได้
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve AI Web. Please provide enough detail to reproduce the problem.
+        ขอบคุณที่ช่วยปรับปรุง AI Web กรุณาใส่รายละเอียดให้เพียงพอสำหรับการทำซ้ำปัญหา
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary / สรุปปัญหา
+      description: What went wrong? / เกิดอะไรขึ้น
+      placeholder: Describe the problem briefly. / อธิบายปัญหาโดยย่อ
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / ขั้นตอนการทำซ้ำ
+      description: List the smallest reliable steps. / ระบุขั้นตอนที่ทำให้เกิดปัญหาอย่างสม่ำเสมอ
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / ผลลัพธ์ที่คาดหวัง
+      description: What should have happened? / ระบบควรทำงานอย่างไร
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / ผลลัพธ์ที่เกิดขึ้นจริง
+      description: |
+        Include the exact error message when possible. Do not include secrets or API keys.
+        หากเป็นไปได้ให้ใส่ข้อความผิดพลาดที่แสดงจริง ห้ามใส่ secret หรือ API key
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / สภาพแวดล้อม
+      description: OS, browser, deployment target, and app version or commit.
+      placeholder: "Termux / Chrome / commit abc123"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs / log ที่เกี่ยวข้อง
+      description: Paste safe, redacted logs only. Never include credentials, tokens, or personal data.
+      render: shell
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context / ข้อมูลเพิ่มเติม
+      description: Screenshots, related issues, or other useful context.
