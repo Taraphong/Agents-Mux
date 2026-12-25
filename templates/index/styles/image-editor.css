@@ -361,6 +361,9 @@ body.light-theme #image-edit-canvas {
   .image-edit-tools {
     row-gap: 2px;
   }
+  .image-edit-sep {
+    display: none;
+  }
   .image-edit-modal .image-edit-zoom-field {
     margin: 0 1px;
   }
@@ -431,6 +434,7 @@ body.light-theme #image-edit-canvas {
   .image-edit-modal .image-edit-caption-row input {
     min-height: 30px;
     padding: 0 8px;
+    font-size: 1rem;
   }
   .image-edit-viewport {
     min-height: 48px;
