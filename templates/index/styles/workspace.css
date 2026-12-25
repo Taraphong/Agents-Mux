@@ -207,15 +207,57 @@ body.workspace-resizing * {
   text-align: left;
   box-shadow: none;
 }
-.workspace-dir {
+.workspace-dir,
+.workspace-file {
   cursor: pointer;
 }
 .workspace-dir:hover:not(:disabled),
-.workspace-dir:focus-visible {
+.workspace-dir:focus-visible,
+.workspace-file:hover:not(:disabled),
+.workspace-file:focus-visible {
   background: var(--hover-bg);
   color: var(--text);
   box-shadow: none;
   transform: none;
+}
+.workspace-file-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+}
+.workspace-file-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.workspace-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-file-content {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .workspace-row-icon {
   flex: 0 0 auto;

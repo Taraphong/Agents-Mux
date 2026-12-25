@@ -78,7 +78,7 @@
         role="tabpanel"
         aria-labelledby="workspace-tab-files"
       >
-        <div class="workspace-pathbar">
+        <div class="workspace-pathbar" id="workspace-pathbar">
           <button
             type="button"
             id="workspace-up"
@@ -93,6 +93,27 @@
           <span id="workspace-path" class="workspace-path"></span>
         </div>
         <div id="workspace-files-list" class="workspace-list"></div>
+        <div id="workspace-file-view" class="workspace-file-view" hidden>
+          <div class="workspace-file-head">
+            <button
+              type="button"
+              id="workspace-file-back"
+              class="workspace-icon-button"
+              title="กลับไปรายการไฟล์"
+              aria-label="กลับไปรายการไฟล์"
+              data-i18n-title="workspace.fileBack"
+              data-i18n-aria-label="workspace.fileBack"
+            >
+              ‹
+            </button>
+            <span id="workspace-file-path" class="workspace-file-path"></span>
+          </div>
+          <pre
+            id="workspace-file-content"
+            class="workspace-file-content"
+            tabindex="0"
+          ></pre>
+        </div>
       </div>
       <div
         id="workspace-git-pane"

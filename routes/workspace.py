@@ -14,6 +14,7 @@ from core.workspace_panel import (
     git_status,
     git_unstage,
     list_workspace_files,
+    read_workspace_file,
 )
 
 workspace_bp = Blueprint("workspace", __name__)
@@ -43,6 +44,19 @@ def workspace_files():
     except OSError:
         return _error("workspace_read_failed", 500)
     return jsonify(listing)
+
+
+@workspace_bp.get("/api/workspace/file")
+def workspace_file():
+    """Return the contents of one project text file."""
+    try:
+        return jsonify(read_workspace_file(request.args.get("path", "")))
+    except (ValueError, IsADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
+    except OSError:
+        return _error("workspace_file_read_failed", 500)
 
 
 @workspace_bp.get("/api/workspace/git/status")

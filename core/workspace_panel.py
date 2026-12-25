@@ -41,6 +41,7 @@ BLOCKED_NAMES = {
 }
 BLOCKED_PREFIXES = (".app-", ".env.", "scheduled-jobs.json")
 MAX_DIFF_CHARS = 120_000
+MAX_FILE_BYTES = 200_000
 GIT_TIMEOUT_SECONDS = 15
 
 
@@ -125,6 +126,35 @@ def list_workspace_files(
         "path": relative,
         "parent": parent,
         "entries": entries,
+    }
+
+
+def read_workspace_file(relative_path: str, root: Path | None = None) -> dict[str, Any]:
+    """Read one project text file, hiding binary contents and capping size."""
+    project_root = _project_root(root)
+    relative, absolute = _resolve_relative(relative_path, project_root)
+    if not relative:
+        raise ValueError("A file path is required")
+    if not absolute.exists():
+        raise FileNotFoundError(relative)
+    if absolute.is_dir():
+        raise IsADirectoryError(relative)
+    if not absolute.is_file():
+        raise ValueError("Only regular files can be read")
+    with absolute.open("rb") as handle:
+        raw = handle.read(MAX_FILE_BYTES + 1)
+    size = absolute.stat().st_size
+    truncated = len(raw) > MAX_FILE_BYTES
+    if truncated:
+        raw = raw[:MAX_FILE_BYTES]
+    binary = b"\x00" in raw[:8192]
+    content = "" if binary else raw.decode("utf-8", errors="replace")
+    return {
+        "path": relative,
+        "content": content,
+        "size": size,
+        "binary": binary,
+        "truncated": truncated,
     }
 
 

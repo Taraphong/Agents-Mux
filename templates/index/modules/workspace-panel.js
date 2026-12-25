@@ -20,6 +20,12 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     entries: null,
     filesLoading: false,
     filesError: "",
+    filePath: "",
+    fileContent: "",
+    fileBinary: false,
+    fileTruncated: false,
+    fileLoading: false,
+    fileError: "",
     git: null,
     gitLoading: false,
     gitError: "",
@@ -175,6 +181,33 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     refreshActiveTab();
   }
 
+  function syncFilesView() {
+    const viewing = Boolean(state.filePath);
+    $("workspace-pathbar").hidden = viewing;
+    $("workspace-files-list").hidden = viewing;
+    $("workspace-file-view").hidden = !viewing;
+  }
+
+  function renderFileContent() {
+    const pathEl = $("workspace-file-path");
+    const contentEl = $("workspace-file-content");
+    const label = `/${state.filePath}`;
+    pathEl.textContent = label;
+    pathEl.title = label;
+    if (state.fileLoading) {
+      contentEl.textContent = t("workspace.loading");
+    } else if (state.fileError) {
+      contentEl.textContent = state.fileError;
+    } else if (state.fileBinary) {
+      contentEl.textContent = t("workspace.binaryFile");
+    } else {
+      contentEl.textContent =
+        state.fileContent +
+        (state.fileTruncated ? `\n… ${t("workspace.fileTruncated")}` : "");
+    }
+    syncFilesView();
+  }
+
   function renderFiles() {
     const list = $("workspace-files-list");
     const pathEl = $("workspace-path");
@@ -206,11 +239,12 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
             <span class="workspace-row-name">${escapeHtml(entry.name)}/</span>
           </button>`;
         }
-        return `<div class="workspace-row workspace-file">
+        const viewLabel = t("workspace.viewFile", { name: entry.name });
+        return `<button type="button" class="workspace-row workspace-file" data-workspace-file="${escapeHtml(entry.path)}" title="${escapeHtml(viewLabel)}" aria-label="${escapeHtml(viewLabel)}">
           <span class="workspace-row-icon" aria-hidden="true">·</span>
           <span class="workspace-row-name">${escapeHtml(entry.name)}</span>
           <span class="workspace-row-meta">${escapeHtml(formatSize(entry.size))}</span>
-        </div>`;
+        </button>`;
       })
       .join("");
   }
@@ -299,9 +333,13 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   async function loadFiles(path = state.path) {
     const requested = path || "";
     state.path = requested;
+    state.filePath = "";
+    state.fileLoading = false;
+    state.fileError = "";
     state.filesLoading = true;
     state.filesError = "";
     renderFiles();
+    syncFilesView();
     try {
       const data = await apiJson(
         `/api/workspace/files?path=${encodeURIComponent(state.path)}`,
@@ -320,6 +358,42 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       state.filesLoading = false;
       renderFiles();
     }
+  }
+
+  async function loadFileContent(path) {
+    state.filePath = path;
+    state.fileContent = "";
+    state.fileBinary = false;
+    state.fileTruncated = false;
+    state.fileError = "";
+    state.fileLoading = true;
+    renderFileContent();
+    try {
+      const data = await apiJson(
+        `/api/workspace/file?path=${encodeURIComponent(path)}`,
+        { cache: "no-store" },
+      );
+      if (state.filePath !== path) return;
+      state.fileContent = typeof data.content === "string" ? data.content : "";
+      state.fileBinary = Boolean(data.binary);
+      state.fileTruncated = Boolean(data.truncated);
+    } catch (error) {
+      if (state.filePath !== path) return;
+      state.fileError = error.message || t("workspace.loadError");
+    } finally {
+      if (state.filePath === path) {
+        state.fileLoading = false;
+        renderFileContent();
+      }
+    }
+  }
+
+  function closeFileViewer() {
+    state.filePath = "";
+    state.fileLoading = false;
+    state.fileError = "";
+    renderFiles();
+    syncFilesView();
   }
 
   async function loadGitStatus() {
@@ -371,6 +445,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   function refreshActiveTab() {
     if (!state.open) return;
     if (state.tab === "git") void loadGitStatus();
+    else if (state.filePath) void loadFileContent(state.filePath);
     else void loadFiles(state.path);
   }
 
@@ -438,9 +513,15 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     if (state.path) void loadFiles(state.parent);
   });
   $("workspace-files-list").addEventListener("click", (event) => {
-    const row = event.target.closest("[data-workspace-dir]");
-    if (row) void loadFiles(row.dataset.workspaceDir);
+    const dir = event.target.closest("[data-workspace-dir]");
+    if (dir) {
+      void loadFiles(dir.dataset.workspaceDir);
+      return;
+    }
+    const file = event.target.closest("[data-workspace-file]");
+    if (file) void loadFileContent(file.dataset.workspaceFile);
   });
+  $("workspace-file-back").addEventListener("click", closeFileViewer);
   $("workspace-git-list").addEventListener("click", (event) => {
     const action = event.target.closest("[data-git-action]");
     if (action) {

@@ -265,6 +265,70 @@ def test_api_rejects_unsafe_git_paths(api) -> None:
         assert unstage.get_json()["error"] == invalid
 
 
+def test_read_file_returns_text_and_handles_binary_and_size_limit(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "note.txt").write_text("hello\nworld\n", encoding="utf-8")
+    (tmp_path / "image.bin").write_bytes(b"\x89PNG\x00\x01\x02")
+    (tmp_path / "big.txt").write_text(
+        "a" * (panel.MAX_FILE_BYTES + 10), encoding="utf-8"
+    )
+    (tmp_path / "folder").mkdir()
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+    result = panel.read_workspace_file("note.txt", root=tmp_path)
+    assert result["path"] == "note.txt"
+    assert result["content"] == "hello\nworld\n"
+    assert result["binary"] is False
+    assert result["truncated"] is False
+
+    binary = panel.read_workspace_file("image.bin", root=tmp_path)
+    assert binary["binary"] is True
+    assert binary["content"] == ""
+
+    truncated = panel.read_workspace_file("big.txt", root=tmp_path)
+    assert truncated["truncated"] is True
+    assert len(truncated["content"]) == panel.MAX_FILE_BYTES
+
+    with pytest.raises(IsADirectoryError):
+        panel.read_workspace_file("folder", root=tmp_path)
+    with pytest.raises(FileNotFoundError):
+        panel.read_workspace_file("missing.txt", root=tmp_path)
+    for bad in ("", ".", "../outside.txt", "/etc/passwd", ".env"):
+        with pytest.raises(ValueError):
+            panel.read_workspace_file(bad, root=tmp_path)
+
+
+def test_api_reads_file_content_and_rejects_bad_paths(api) -> None:
+    http, repo = api
+    (repo / "image.bin").write_bytes(b"\x00\x01")
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+    response = http.get("/api/workspace/file?path=workspace/note.txt")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["path"] == "workspace/note.txt"
+    assert body["content"] == "note\n"
+    assert body["binary"] is False
+    assert body["truncated"] is False
+
+    binary = http.get("/api/workspace/file?path=image.bin")
+    assert binary.status_code == 200
+    assert binary.get_json()["binary"] is True
+
+    missing = http.get("/api/workspace/file?path=missing.txt")
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == status_message(
+        "en", "workspace_path_not_found"
+    )
+
+    invalid = status_message("en", "workspace_path_invalid")
+    for path in ("", ".", "../outside.txt", "/etc/passwd", ".env", "src"):
+        response = http.get(f"/api/workspace/file?path={path}")
+        assert response.status_code == 400, path
+        assert response.get_json()["error"] == invalid
+
+
 def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
     monkeypatch.setenv("AI_WEB_ENABLE_SCHEDULER", "0")
     monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
@@ -273,6 +337,7 @@ def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
     rules = {rule.rule for rule in app_module.app.url_map.iter_rules()}
     assert {
         "/api/workspace/files",
+        "/api/workspace/file",
         "/api/workspace/git/status",
         "/api/workspace/git/diff",
         "/api/workspace/git/stage",
