@@ -16,6 +16,7 @@ export function installChatSend(dependencies) {
     getPendingQuestionAnswer,
     setPendingQuestionAnswer,
     getPendingAttachment,
+    setPendingAttachment,
     getPendingSkill,
     setPendingSkill,
     getChatSessionToken,
@@ -47,6 +48,7 @@ export function installChatSend(dependencies) {
     addTypingIndicator,
     removeTypingIndicator,
     clearAttachment,
+    updateAttachmentChip,
     resizeInput,
     updateSendState,
     updateSkillChip,
@@ -282,6 +284,18 @@ async function sendChatMessage(
   }
   if (questionAnswer) userMessage.question_answer = true;
   if (hidden) userMessage.hidden = true;
+  // Clear the composer as soon as the submission is accepted so a slow
+  // history save cannot make the already-sent prompt look unsent. Keep a
+  // snapshot for the save-failure path, where the user still needs a way to
+  // retry the prompt.
+  const submittedComposerText = $("input").value;
+  const submittedComposerAttachment = getPendingAttachment();
+  if (!queued) {
+    $("input").value = "";
+    clearAttachment();
+    resizeInput();
+    updateSendState();
+  }
   const messageStart = messages.length;
   // Keep what this attempt adds so a failure can undo it even after another
   // conversation is opened while the request or its rollback is in flight.
@@ -337,6 +351,19 @@ async function sendChatMessage(
       // do NOT send the AI request. Record the failure so a retry
       // can reuse the exact same message (same message_id).
       setFailedSend({ message: userMessage, skills, sessionToken });
+      if (
+        !queued &&
+        !$("input").value.trim() &&
+        !getPendingAttachment()
+      ) {
+        $("input").value = submittedComposerText;
+        if (submittedComposerAttachment) {
+          setPendingAttachment(submittedComposerAttachment);
+          updateAttachmentChip();
+        }
+        resizeInput();
+        updateSendState();
+      }
       addMessage(
         "assistant",
         t("chat.errorPrefix", { message: t("chat.saveWarning") }),
@@ -351,13 +378,6 @@ async function sendChatMessage(
     // An automatic turn is not a prompt the user chose, so it stays out of the
     // recall list.
     if (!hidden) promptHistory.remember(historyEntry ?? content);
-    // A queued task leaves the composer alone: the user may already be typing
-    // the next task or holding a new attachment there.
-    if (!queued) {
-      $("input").value = "";
-      clearAttachment();
-      resizeInput();
-    }
     // The turn exists before the context work, so Stop reaches the compaction
     // too: it summarises the whole older transcript, the largest request of a
     // send, and a dead Stop button used to leave it running to completion.

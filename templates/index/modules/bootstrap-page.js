@@ -578,6 +578,9 @@ const chatSendPanel = installChatSend({
     runtime.pendingQuestionAnswer = value;
   },
   getPendingAttachment: () => runtime.pendingAttachment,
+  setPendingAttachment: (value) => {
+    runtime.pendingAttachment = value;
+  },
   getPendingSkill: () => slashPanel.pendingSkill,
   setPendingSkill: (value) => slashPanel.setPendingSkill(value),
   getChatSessionToken: () => runtime.chatSessionToken,
@@ -619,6 +622,7 @@ const chatSendPanel = installChatSend({
   addTypingIndicator,
   removeTypingIndicator,
   clearAttachment,
+  updateAttachmentChip,
   resizeInput,
   updateSendState,
   updateSkillChip,
