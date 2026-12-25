@@ -34,6 +34,36 @@ test("right sidebar and Files button show only on the chat view", async () => {
   assert.ok(js.includes("new MutationObserver(syncChatVisibility)"));
 });
 
+test("Git changed files list has a vertical resize handle", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.ok(html.includes('id="workspace-git-resizer"'));
+  assert.ok(html.includes('role="separator"'));
+  assert.ok(html.includes('aria-orientation="horizontal"'));
+  assert.ok(css.includes("#workspace-git-list {"));
+  assert.ok(css.includes(".workspace-git-resizer {"));
+  assert.ok(css.includes("cursor: row-resize;"));
+  assert.ok(js.includes("function applyGitListHeight"));
+  assert.ok(js.includes("git-resizer") || js.includes("gitResizer"));
+  assert.ok(js.includes('addEventListener("pointerdown"'));
+  assert.ok(js.includes('addEventListener("dblclick"'));
+  assert.ok(js.includes('event.key === "ArrowDown"'));
+});
+
 test("Changes keeps a read-only file list and Git tab owns commit controls", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/workspace.html", import.meta.url),

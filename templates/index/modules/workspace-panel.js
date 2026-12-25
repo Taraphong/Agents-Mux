@@ -169,9 +169,100 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       }
     });
   }
+  const gitList = $("workspace-git-list");
+  const gitResizer = $("workspace-git-resizer");
+  const gitListHeightKey = "ai-control-center-workspace-git-list-height";
+  const GIT_LIST_MIN_HEIGHT = 80;
+  const GIT_LIST_MAX_HEIGHT = 560;
+  const GIT_LIST_DEFAULT_HEIGHT = 200;
+  let gitListHeight = GIT_LIST_DEFAULT_HEIGHT;
+  function gitListMaxHeight() {
+    const pane = $("workspace-git-pane");
+    const paneHeight = pane ? pane.getBoundingClientRect().height : 0;
+    if (!paneHeight) return GIT_LIST_MAX_HEIGHT;
+    return Math.max(
+      GIT_LIST_MIN_HEIGHT,
+      Math.min(GIT_LIST_MAX_HEIGHT, paneHeight - 240),
+    );
+  }
+  function applyGitListHeight(height, persist = false) {
+    const value = Number(height);
+    const base = Number.isFinite(value) ? value : GIT_LIST_DEFAULT_HEIGHT;
+    gitListHeight = Math.round(
+      Math.min(Math.max(base, GIT_LIST_MIN_HEIGHT), gitListMaxHeight()),
+    );
+    if (gitList) gitList.style.height = `${gitListHeight}px`;
+    if (gitResizer) {
+      gitResizer.setAttribute("aria-valuenow", String(gitListHeight));
+      gitResizer.setAttribute("aria-valuemax", String(gitListMaxHeight()));
+    }
+    if (persist) {
+      localStorage.setItem(gitListHeightKey, String(gitListHeight));
+    }
+    return gitListHeight;
+  }
+  applyGitListHeight(
+    localStorage.getItem(gitListHeightKey) ?? GIT_LIST_DEFAULT_HEIGHT,
+  );
+  if (gitResizer && gitList) {
+    let gitListDrag = null;
+    gitResizer.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || state.tab !== "git") return;
+      gitListDrag = {
+        pointerId: event.pointerId,
+        startY: event.clientY,
+        startHeight: gitListHeight,
+      };
+      appRoot.classList.add("git-list-resizing");
+      document.body.classList.add("git-list-resizing");
+      try {
+        gitResizer.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointers and older engines cannot capture.
+      }
+      event.preventDefault();
+    });
+    gitResizer.addEventListener("pointermove", (event) => {
+      if (!gitListDrag || event.pointerId !== gitListDrag.pointerId) return;
+      applyGitListHeight(
+        gitListDrag.startHeight + (event.clientY - gitListDrag.startY),
+      );
+    });
+    function finishGitListDrag(event) {
+      if (!gitListDrag || event.pointerId !== gitListDrag.pointerId) return;
+      gitListDrag = null;
+      appRoot.classList.remove("git-list-resizing");
+      document.body.classList.remove("git-list-resizing");
+      if (gitResizer.hasPointerCapture?.(event.pointerId)) {
+        gitResizer.releasePointerCapture(event.pointerId);
+      }
+      applyGitListHeight(gitListHeight, true);
+    }
+    gitResizer.addEventListener("pointerup", finishGitListDrag);
+    gitResizer.addEventListener("pointercancel", finishGitListDrag);
+    gitResizer.addEventListener("dblclick", () => {
+      applyGitListHeight(GIT_LIST_DEFAULT_HEIGHT, true);
+    });
+    gitResizer.addEventListener("keydown", (event) => {
+      const step = event.shiftKey ? 48 : 16;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        applyGitListHeight(
+          gitListHeight + (event.key === "ArrowDown" ? step : -step),
+          true,
+        );
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        applyGitListHeight(GIT_LIST_DEFAULT_HEIGHT, true);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        applyGitListHeight(gitListMaxHeight(), true);
+      }
+    });
+  }
   window.addEventListener("resize", () => {
-    if (window.innerWidth <= 1100) return;
-    applyPanelWidth(panelWidth);
+    if (window.innerWidth > 1100) applyPanelWidth(panelWidth);
+    if (state.tab === "git") applyGitListHeight(gitListHeight);
   });
 
   function applyTabState() {
@@ -189,6 +280,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     filesPane.classList.toggle("active", state.tab === "files");
     changesPane.classList.toggle("active", state.tab === "changes");
     gitPane.classList.toggle("active", state.tab === "git");
+    if (state.tab === "git") applyGitListHeight(gitListHeight);
   }
 
   function setTab(tab) {

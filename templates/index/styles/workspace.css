@@ -355,6 +355,48 @@ body.workspace-resizing * {
   flex: 0 1 auto;
   max-height: 34%;
 }
+#workspace-git-list {
+  flex: 0 0 auto;
+  max-height: none;
+  min-height: 80px;
+  height: var(--workspace-git-list-height, 200px);
+}
+.workspace-git-resizer {
+  position: relative;
+  display: flex;
+  flex: 0 0 8px;
+  align-items: center;
+  justify-content: center;
+  height: 8px;
+  margin: -4px 0;
+  border-radius: 5px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.workspace-git-resizer::after {
+  content: "";
+  width: 34px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line);
+  transition: background 0.15s ease;
+}
+.workspace-git-resizer:hover::after,
+.workspace-git-resizer:focus-visible::after,
+body.git-list-resizing .workspace-git-resizer::after {
+  background: var(--muted);
+}
+.workspace-git-resizer:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+body.git-list-resizing {
+  cursor: row-resize;
+  user-select: none;
+}
+body.git-list-resizing * {
+  cursor: row-resize !important;
+}
 .workspace-git-row {
   display: flex;
   align-items: center;
