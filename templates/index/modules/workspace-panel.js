@@ -20,6 +20,12 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     entries: null,
     filesLoading: false,
     filesError: "",
+    searchQuery: "",
+    searchEntries: null,
+    searchTruncated: false,
+    searchLoading: false,
+    searchError: "",
+    searchToken: 0,
     filePath: "",
     fileContent: "",
     fileBinary: false,
@@ -184,8 +190,23 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   function syncFilesView() {
     const viewing = Boolean(state.filePath);
     $("workspace-pathbar").hidden = viewing;
+    $("workspace-searchbar").hidden = viewing;
     $("workspace-files-list").hidden = viewing;
     $("workspace-file-view").hidden = !viewing;
+  }
+
+  let searchTimer = null;
+  function clearSearch() {
+    state.searchQuery = "";
+    state.searchEntries = null;
+    state.searchTruncated = false;
+    state.searchLoading = false;
+    state.searchError = "";
+    state.searchToken += 1;
+    window.clearTimeout(searchTimer);
+    searchTimer = null;
+    const input = $("workspace-search");
+    if (input) input.value = "";
   }
 
   function renderFileContent() {
@@ -208,6 +229,46 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     syncFilesView();
   }
 
+  function renderSearchResults() {
+    const list = $("workspace-files-list");
+    if (state.searchError) {
+      list.innerHTML = `<p class="workspace-hint workspace-error">${escapeHtml(state.searchError)}</p>`;
+      return;
+    }
+    if (state.searchLoading) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
+      return;
+    }
+    if (!Array.isArray(state.searchEntries)) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
+      return;
+    }
+    if (!state.searchEntries.length) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.searchEmpty"))}</p>`;
+      return;
+    }
+    const rows = state.searchEntries
+      .map((entry) => {
+        if (entry.kind === "directory") {
+          return `<button type="button" class="workspace-row workspace-dir" data-workspace-dir="${escapeHtml(entry.path)}" title="${escapeHtml(entry.path)}">
+            <span class="workspace-row-icon" aria-hidden="true">▸</span>
+            <span class="workspace-row-name">${escapeHtml(entry.path)}/</span>
+          </button>`;
+        }
+        const viewLabel = t("workspace.viewFile", { name: entry.path });
+        return `<button type="button" class="workspace-row workspace-file" data-workspace-file="${escapeHtml(entry.path)}" title="${escapeHtml(viewLabel)}" aria-label="${escapeHtml(viewLabel)}">
+          <span class="workspace-row-icon" aria-hidden="true">·</span>
+          <span class="workspace-row-name">${escapeHtml(entry.path)}</span>
+          <span class="workspace-row-meta">${escapeHtml(formatSize(entry.size))}</span>
+        </button>`;
+      })
+      .join("");
+    const more = state.searchTruncated
+      ? `<p class="workspace-hint">${escapeHtml(t("workspace.searchTruncated"))}</p>`
+      : "";
+    list.innerHTML = rows + more;
+  }
+
   function renderFiles() {
     const list = $("workspace-files-list");
     const pathEl = $("workspace-path");
@@ -215,6 +276,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     pathEl.title = state.path ? `/${state.path}` : t("workspace.root");
     const up = $("workspace-up");
     up.disabled = !state.path || Boolean(state.busy);
+    if (state.searchQuery.trim()) {
+      renderSearchResults();
+      return;
+    }
     if (state.filesError) {
       list.innerHTML = `<p class="workspace-hint workspace-error">${escapeHtml(state.filesError)}</p>`;
       return;
@@ -374,6 +439,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
 
   async function loadFiles(path = state.path) {
     const requested = path || "";
+    clearSearch();
     state.path = requested;
     state.filePath = "";
     state.fileLoading = false;
@@ -438,6 +504,40 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     syncFilesView();
   }
 
+  async function runSearch() {
+    const input = $("workspace-search");
+    const query = (input ? input.value : state.searchQuery).trim();
+    state.searchQuery = query;
+    if (!query) {
+      clearSearch();
+      renderFiles();
+      return;
+    }
+    const token = ++state.searchToken;
+    state.searchLoading = true;
+    state.searchError = "";
+    state.searchEntries = null;
+    renderFiles();
+    try {
+      const data = await apiJson(
+        `/api/workspace/search?q=${encodeURIComponent(query)}`,
+        { cache: "no-store" },
+      );
+      if (token !== state.searchToken || state.searchQuery !== query) return;
+      state.searchEntries = Array.isArray(data.entries) ? data.entries : [];
+      state.searchTruncated = Boolean(data.truncated);
+    } catch (error) {
+      if (token !== state.searchToken) return;
+      state.searchEntries = [];
+      state.searchError = error.message || t("workspace.loadError");
+    } finally {
+      if (token === state.searchToken) {
+        state.searchLoading = false;
+        renderFiles();
+      }
+    }
+  }
+
   async function loadGitStatus() {
     state.gitLoading = true;
     state.gitError = "";
@@ -488,6 +588,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     if (!state.open) return;
     if (state.tab === "git") void loadGitStatus();
     else if (state.filePath) void loadFileContent(state.filePath);
+    else if (state.searchQuery.trim()) void runSearch();
     else void loadFiles(state.path);
   }
 
@@ -553,6 +654,29 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   });
   $("workspace-up").addEventListener("click", () => {
     if (state.path) void loadFiles(state.parent);
+  });
+  const searchInput = $("workspace-search");
+  searchInput.addEventListener("input", () => {
+    const query = searchInput.value.trim();
+    if (!query) {
+      clearSearch();
+      renderFiles();
+      return;
+    }
+    state.searchQuery = query;
+    state.searchLoading = true;
+    state.searchError = "";
+    state.searchEntries = null;
+    renderFiles();
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => void runSearch(), 250);
+  });
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      clearSearch();
+      renderFiles();
+    }
   });
   $("workspace-files-list").addEventListener("click", (event) => {
     const dir = event.target.closest("[data-workspace-dir]");

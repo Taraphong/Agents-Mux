@@ -15,6 +15,7 @@ from core.workspace_panel import (
     git_unstage,
     list_workspace_files,
     read_workspace_file,
+    search_workspace_files,
 )
 
 workspace_bp = Blueprint("workspace", __name__)
@@ -44,6 +45,19 @@ def workspace_files():
     except OSError:
         return _error("workspace_read_failed", 500)
     return jsonify(listing)
+
+
+@workspace_bp.get("/api/workspace/search")
+def workspace_search():
+    """Search project file names while keeping secrets hidden."""
+    try:
+        return jsonify(search_workspace_files(request.args.get("q", "")))
+    except ValueError:
+        return _error("workspace_search_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
+    except OSError:
+        return _error("workspace_read_failed", 500)
 
 
 @workspace_bp.get("/api/workspace/file")

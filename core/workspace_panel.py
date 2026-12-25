@@ -42,6 +42,7 @@ BLOCKED_NAMES = {
 BLOCKED_PREFIXES = (".app-", ".env.", "scheduled-jobs.json")
 MAX_DIFF_CHARS = 120_000
 MAX_FILE_BYTES = 200_000
+MAX_SEARCH_RESULTS = 100
 GIT_TIMEOUT_SECONDS = 15
 
 
@@ -128,6 +129,80 @@ def list_workspace_files(
         "parent": parent,
         "entries": entries,
     }
+
+
+def search_workspace_files(
+    query: str, root: Path | None = None, limit: int | None = None
+) -> dict[str, Any]:
+    """Find files and folders by name, skipping secrets and runtime state."""
+    text = "" if query is None else str(query).strip()
+    if not text:
+        return {"query": "", "entries": [], "truncated": False}
+    if "\x00" in text or len(text) > 200:
+        raise ValueError("The search query is invalid or too long")
+    project_root = _project_root(root)
+    if not project_root.is_dir():
+        raise FileNotFoundError(".")
+    max_results = MAX_SEARCH_RESULTS if limit is None else max(1, int(limit))
+    needle = text.casefold()
+    entries: list[dict[str, Any]] = []
+    truncated = False
+    for current, dirnames, filenames in os.walk(
+        project_root, topdown=True, followlinks=False
+    ):
+        current_path = Path(current)
+        kept_dirs: list[str] = []
+        for name in dirnames:
+            candidate = current_path / name
+            if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
+                continue
+            kept_dirs.append(name)
+            if needle in name.casefold():
+                entries.append(
+                    {
+                        "name": name,
+                        "path": candidate.relative_to(project_root).as_posix(),
+                        "kind": "directory",
+                        "size": None,
+                    }
+                )
+                if len(entries) >= max_results:
+                    truncated = True
+                    break
+        dirnames[:] = kept_dirs
+        if truncated:
+            break
+        for name in filenames:
+            candidate = current_path / name
+            if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
+                continue
+            if needle not in name.casefold():
+                continue
+            try:
+                size = candidate.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+            entries.append(
+                {
+                    "name": name,
+                    "path": candidate.relative_to(project_root).as_posix(),
+                    "kind": "file",
+                    "size": size,
+                }
+            )
+            if len(entries) >= max_results:
+                truncated = True
+                break
+        if truncated:
+            break
+    entries.sort(
+        key=lambda item: (
+            item["kind"] != "directory",
+            item["name"].lower(),
+            item["path"].lower(),
+        )
+    )
+    return {"query": text, "entries": entries, "truncated": truncated}
 
 
 def read_workspace_file(relative_path: str, root: Path | None = None) -> dict[str, Any]:

@@ -324,6 +324,71 @@ def test_read_file_returns_text_and_handles_binary_and_size_limit(
             panel.read_workspace_file(bad, root=tmp_path)
 
 
+def test_search_matches_names_and_hides_secrets_and_runtime_state(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "WorkspaceFilter.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src" / "notes.txt").write_text("notes\n", encoding="utf-8")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "ci.yml").write_text("on: push\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (tmp_path / ".app-auth.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "workspace.log").write_text("log\n", encoding="utf-8")
+    (tmp_path / "certs").mkdir()
+    (tmp_path / "certs" / "workspace.pem").write_text("secret\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "workspace-config").write_text("git\n", encoding="utf-8")
+    (tmp_path / "src" / "workspace-link.txt").symlink_to(tmp_path / "src" / "notes.txt")
+
+    result = panel.search_workspace_files("WORKSPACE", root=tmp_path)
+    paths = [entry["path"] for entry in result["entries"]]
+    assert paths == ["src/WorkspaceFilter.py"]
+    assert result["truncated"] is False
+
+    hidden = panel.search_workspace_files("ci", root=tmp_path)
+    assert [entry["path"] for entry in hidden["entries"]] == [".github/ci.yml"]
+    assert (
+        panel.search_workspace_files(".gitignore", root=tmp_path)["entries"][0]["path"]
+        == ".gitignore"
+    )
+    assert panel.search_workspace_files(".env", root=tmp_path)["entries"] == []
+    assert panel.search_workspace_files("", root=tmp_path)["entries"] == []
+
+    limited = panel.search_workspace_files("work", root=tmp_path, limit=1)
+    assert len(limited["entries"]) == 1
+    assert limited["truncated"] is True
+    with pytest.raises(ValueError):
+        panel.search_workspace_files("x" * 201, root=tmp_path)
+
+
+def test_api_searches_files_and_hides_blocked_paths(api) -> None:
+    http, repo = api
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (repo / "src" / "workspace_search.py").write_text("x = 1\n", encoding="utf-8")
+
+    response = http.get("/api/workspace/search?q=note")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["query"] == "note"
+    assert [entry["path"] for entry in body["entries"]] == ["workspace/note.txt"]
+
+    hidden = http.get("/api/workspace/search?q=gitignore")
+    assert hidden.status_code == 200
+    assert [entry["path"] for entry in hidden.get_json()["entries"]] == [".gitignore"]
+    assert http.get("/api/workspace/search?q=env").get_json()["entries"] == []
+    assert http.get("/api/workspace/search").get_json()["entries"] == []
+
+    too_long = http.get(f"/api/workspace/search?q={'x' * 201}")
+    assert too_long.status_code == 400
+    assert too_long.get_json()["error"] == status_message(
+        "en", "workspace_search_invalid"
+    )
+
+
 def test_api_reads_file_content_and_rejects_bad_paths(api) -> None:
     http, repo = api
     (repo / "image.bin").write_bytes(b"\x00\x01")
@@ -362,6 +427,7 @@ def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
     rules = {rule.rule for rule in app_module.app.url_map.iter_rules()}
     assert {
         "/api/workspace/files",
+        "/api/workspace/search",
         "/api/workspace/file",
         "/api/workspace/git/status",
         "/api/workspace/git/diff",

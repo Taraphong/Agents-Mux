@@ -92,6 +92,20 @@
           </button>
           <span id="workspace-path" class="workspace-path"></span>
         </div>
+        <div class="workspace-searchbar" id="workspace-searchbar">
+          <input
+            type="search"
+            id="workspace-search"
+            class="workspace-search-input"
+            placeholder="ค้นหาชื่อไฟล์..."
+            aria-label="ค้นหาชื่อไฟล์ในโปรเจกต์"
+            data-i18n-placeholder="workspace.searchPlaceholder"
+            data-i18n-aria-label="workspace.searchAria"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="200"
+          />
+        </div>
         <div id="workspace-files-list" class="workspace-list"></div>
         <div id="workspace-file-view" class="workspace-file-view" hidden>
           <div class="workspace-file-head">
