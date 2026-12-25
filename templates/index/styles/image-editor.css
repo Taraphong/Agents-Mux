@@ -1,14 +1,19 @@
-/* Image editor: the picture is the point, so the dialog is wider than a form
-   and the canvas scales down to fit a phone screen. Every control here is an
-   icon with no surface of its own: hover changes the icon colour only, and the
-   chosen tool keeps the accent colour with a heavier stroke. */
+/* Image editor: the picture is the point, so the dialog takes most of the
+   screen and the canvas fits the space left by the toolbars. Icon controls
+   stay flat until hover, and the chosen tool keeps the accent colour. */
 .modal.image-edit-modal {
-  width: min(780px, 100%);
+  width: min(1080px, 100%);
+  height: min(820px, calc(100dvh - 24px));
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
   --ie-ink: #a1a1aa;
   --ie-ink-hover: #ffffff;
   --ie-ink-on: #a5b4fc;
   --ie-apply: #34d399;
   --ie-apply-hover: #6ee7b7;
+  --ie-control: 36px;
 }
 body.light-theme .image-edit-modal {
   --ie-ink: #525a68;
@@ -20,33 +25,102 @@ body.light-theme .image-edit-modal {
 /* The dialog carries no panel: it covers the page with the plain theme colour,
    so the picture and its controls stand alone. The id outranks .modal. */
 #image-edit-modal {
+  padding: 12px;
   background: #0b0b0b;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 body.light-theme #image-edit-modal {
   background: #f7f7f7;
 }
 #image-edit-modal .image-edit-modal {
-  padding: 10px;
+  padding: 12px;
   border: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.image-edit-modal .card-head {
+  flex: 0 0 auto;
+  gap: 8px;
+  margin-bottom: 2px;
 }
 .image-edit-modal h3 {
   margin: 0;
+  font-size: 1rem;
 }
 .image-edit-size {
   color: var(--muted, #94a3b8);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.image-edit-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 8px 0 6px;
 }
 .image-edit-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 1px;
-  margin: 12px 0 6px;
+  min-width: 0;
+}
+.image-edit-modal .image-edit-zoom-field {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 2px;
+  height: var(--ie-control);
+  margin: 0 2px;
+  color: var(--ie-ink);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.image-edit-modal .image-edit-zoom-field input {
+  width: 2.5em;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.3));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: none;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  cursor: text;
+}
+.image-edit-modal .image-edit-zoom-field input::-webkit-outer-spin-button,
+.image-edit-modal .image-edit-zoom-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.image-edit-modal .image-edit-zoom-field input:hover {
+  border-color: var(--ie-ink);
+  color: var(--ie-ink-hover);
+}
+.image-edit-modal .image-edit-zoom-field input:focus-visible {
+  border-color: var(--ie-ink-on);
+  color: var(--ie-ink-on);
+  outline: 2px solid var(--ie-ink-on);
+  outline-offset: 1px;
 }
 .image-edit-sep {
+  flex: 0 0 auto;
   width: 1px;
   height: 20px;
   margin: 0 5px;
@@ -55,6 +129,7 @@ body.light-theme #image-edit-modal {
 .image-edit-colors,
 .image-edit-widths {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 1px;
 }
@@ -62,8 +137,9 @@ body.light-theme #image-edit-modal {
 .image-edit-modal .image-edit-swatch {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 auto;
+  width: var(--ie-control);
+  height: var(--ie-control);
   min-height: 0;
   padding: 0;
   border: 0;
@@ -73,7 +149,9 @@ body.light-theme #image-edit-modal {
   font: inherit;
   cursor: pointer;
   box-shadow: none;
-  transition: color 0.15s ease;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
 }
 .image-edit-modal .image-edit-icon svg {
   width: 19px;
@@ -86,13 +164,14 @@ body.light-theme #image-edit-modal {
 }
 .image-edit-modal .image-edit-icon:hover:not(:disabled),
 .image-edit-modal .image-edit-swatch:hover:not(:disabled) {
-  background: transparent;
   color: var(--ie-ink-hover);
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
   box-shadow: none;
   transform: none;
 }
 .image-edit-modal .image-edit-icon:active:not(:disabled),
 .image-edit-modal .image-edit-swatch:active:not(:disabled) {
+  background: var(--active-bg, rgba(255, 255, 255, 0.12));
   transform: none;
 }
 .image-edit-modal .image-edit-icon:focus-visible,
@@ -106,6 +185,7 @@ body.light-theme #image-edit-modal {
 }
 .image-edit-modal .image-edit-icon[aria-pressed="true"] {
   color: var(--ie-ink-on);
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
 }
 .image-edit-modal .image-edit-icon[aria-pressed="true"] svg {
   stroke-width: 2.4;
@@ -115,14 +195,15 @@ body.light-theme #image-edit-modal {
 .image-edit-swatch::before {
   content: "";
   box-sizing: border-box;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 999px;
   background: var(--swatch, #f43f5e);
 }
 .image-edit-swatch[aria-pressed="true"] {
   color: var(--ie-ink-on);
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
 }
 .image-edit-swatch[aria-pressed="true"]::before {
   border-color: transparent;
@@ -135,95 +216,122 @@ body.light-theme .image-edit-swatch::before {
 body.light-theme .image-edit-swatch[aria-pressed="true"]::before {
   border-color: transparent;
 }
-.image-edit-text-row {
+.image-edit-text-row,
+.image-edit-caption-row {
+  flex: 0 0 auto;
   display: flex;
-  gap: 8px;
-  margin: 0 0 10px;
+  margin: 0 0 6px;
+}
+.image-edit-caption-row {
+  margin: 8px 0 0;
 }
 .image-edit-text-row[hidden] {
   display: none;
 }
-.image-edit-text-row input {
+.image-edit-modal .image-edit-text-row input,
+.image-edit-modal .image-edit-caption-row input {
   flex: 1 1 auto;
-  min-height: 32px;
-  padding: 0 2px;
-  border: 0;
-  border-bottom: 1px solid var(--ie-ink);
-  border-radius: 0;
-  background: transparent;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line, #343434);
+  border-radius: 10px;
+  background: var(--field-bg, #101010);
   color: inherit;
   font: inherit;
   font-size: 0.88rem;
 }
-body.light-theme .image-edit-text-row input {
-  color: var(--ie-ink-hover);
-}
 .image-edit-modal .hint {
-  margin: 0 0 10px;
+  flex: 0 0 auto;
+  margin: 0 0 8px;
+  color: var(--muted, #94a3b8);
+  font-size: 0.8rem;
 }
 /* The picture sits in a scroll box, so a zoomed view can be panned. */
 .image-edit-viewport {
-  max-height: min(60vh, 540px);
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
   overflow: auto;
+  border: 1px solid var(--line-soft, rgba(148, 163, 184, 0.24));
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  overscroll-behavior: contain;
+}
+body.light-theme .image-edit-viewport {
+  background: rgba(15, 23, 42, 0.04);
+}
+/* When the picture is larger than the box, center alignment would cut off the
+   top and left edges, so the zoomed canvas aligns to the start instead. */
+.image-edit-viewport.is-zoomed {
+  display: block;
 }
 #image-edit-canvas {
   display: block;
+  flex: 0 0 auto;
   max-width: 100%;
-  margin: 0 auto;
-  max-height: min(60vh, 540px);
+  max-height: 100%;
+  margin: 0;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
   cursor: crosshair;
   touch-action: none;
 }
+#image-edit-canvas[data-tool="pan"] {
+  cursor: grab;
+}
+#image-edit-canvas.is-panning {
+  cursor: grabbing;
+}
 /* A white picture needs a dark edge on the light screen. */
 body.light-theme #image-edit-canvas {
   border-color: rgba(15, 23, 42, 0.18);
 }
-/* A narrow screen: the toolbar wraps, so the group dividers would hang at the
-   end of a row. Drop them and give the picture the space they used. */
-@media (max-width: 520px) {
-  #image-edit-modal {
-    padding: 8px;
-  }
-  #image-edit-modal .image-edit-modal {
-    padding: 6px;
-  }
-  .image-edit-sep {
-    display: none;
-  }
-  .image-edit-modal .image-edit-icon,
-  .image-edit-modal .image-edit-swatch {
-    width: 32px;
-    height: 32px;
-  }
-  .image-edit-viewport,
-  #image-edit-canvas {
-    max-height: min(52vh, 420px);
-  }
+.image-edit-actions {
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
 }
-.image-edit-zoom {
-  min-width: 30px;
-  color: var(--ie-ink);
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-.image-edit-caption-row {
-  display: flex;
-  margin: 8px 0 0;
-}
-.image-edit-caption-row input {
-  flex: 1 1 auto;
-  min-height: 32px;
-  padding: 0 2px;
-  border: 0;
-  border-bottom: 1px solid var(--ie-ink);
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
+.image-edit-actions button {
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+#image-edit-cancel {
+  border: 1px solid var(--line, #343434);
+  background: transparent;
+  color: var(--muted, #94a3b8);
+}
+#image-edit-cancel:hover:not(:disabled) {
+  background: var(--hover-bg, rgba(255, 255, 255, 0.08));
+  color: var(--text, #f5f5f5);
+  filter: none;
+  transform: none;
+  box-shadow: none;
+}
+#image-edit-apply {
+  border: 1px solid var(--ie-apply);
+  background: transparent;
+  color: var(--ie-apply);
+  font-weight: 600;
+}
+#image-edit-apply:hover:not(:disabled) {
+  border-color: var(--ie-apply-hover);
+  background: transparent;
+  color: var(--ie-apply-hover);
+  filter: none;
+  transform: none;
+  box-shadow: none;
 }
 /* Announces tool switches and edits to a screen reader, but draws nothing. */
 .image-edit-live {
@@ -235,17 +343,111 @@ body.light-theme #image-edit-canvas {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.image-edit-actions {
-  align-items: center;
-  gap: 4px;
-  margin-top: 12px;
+/* A narrow screen: the dialog fills the viewport and the toolbar wraps into
+   rows so every control stays inside the screen. */
+@media (max-width: 700px) {
+  #image-edit-modal {
+    padding: 0;
+  }
+  .modal.image-edit-modal {
+    width: 100%;
+    height: 100dvh;
+    --ie-control: clamp(32px, 9.2vw, 36px);
+  }
+  #image-edit-modal .image-edit-modal {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .image-edit-tools {
+    row-gap: 2px;
+  }
+  .image-edit-sep {
+    display: none;
+  }
+  .image-edit-modal .image-edit-zoom-field {
+    margin: 0 1px;
+  }
+  .image-edit-modal .image-edit-zoom-field input {
+    width: 2.3em;
+  }
+  .image-edit-viewport {
+    padding: 6px;
+  }
+  .image-edit-modal .image-edit-zoom-field input,
+  .image-edit-modal .image-edit-text-row input,
+  .image-edit-modal .image-edit-caption-row input {
+    /* 16px stops mobile browsers from zooming the page when an input focuses. */
+    font-size: 1rem;
+  }
+  .image-edit-actions button {
+    flex: 1 1 0;
+    min-height: 42px;
+    padding: 0 10px;
+  }
 }
-#image-edit-apply {
-  color: var(--ie-apply);
+@media (max-height: 560px) {
+  .image-edit-modal .hint {
+    display: none;
+  }
+  .image-edit-viewport {
+    min-height: 90px;
+  }
 }
-.image-edit-modal #image-edit-apply:hover:not(:disabled) {
-  color: var(--ie-apply-hover);
-  background: transparent;
+/* Short landscape screens: compact controls keep the picture area and the
+   Apply/Cancel row on screen even with the text input open. */
+@media (max-height: 420px) {
+  .modal.image-edit-modal {
+    --ie-control: 30px;
+  }
+  #image-edit-modal .image-edit-modal {
+    padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  }
+  .image-edit-bar {
+    gap: 0;
+    margin: 4px 0;
+  }
+  .image-edit-tools {
+    gap: 0;
+  }
+  .image-edit-sep {
+    margin: 0 2px;
+  }
+  .image-edit-modal .image-edit-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .image-edit-modal .image-edit-zoom-field {
+    margin: 0;
+  }
+  .image-edit-modal .image-edit-zoom-field input {
+    width: 2.2em;
+  }
+  .image-edit-text-row,
+  .image-edit-caption-row {
+    margin-bottom: 4px;
+  }
+  .image-edit-caption-row {
+    margin-top: 4px;
+  }
+  .image-edit-modal .image-edit-text-row input,
+  .image-edit-modal .image-edit-caption-row input {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 1rem;
+  }
+  .image-edit-viewport {
+    min-height: 48px;
+    padding: 4px;
+  }
+  .image-edit-actions {
+    margin-top: 6px;
+  }
+  .image-edit-actions button {
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: 0.82rem;
+  }
 }
 nav button {
   display: block;
