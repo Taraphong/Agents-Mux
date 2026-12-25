@@ -34,6 +34,41 @@ test("right sidebar and Files button show only on the chat view", async () => {
   assert.ok(js.includes("new MutationObserver(syncChatVisibility)"));
 });
 
+test("Changes keeps a read-only file list and Git tab owns commit controls", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  const changesStart = html.indexOf('id="workspace-changes-pane"');
+  const gitStart = html.indexOf('id="workspace-git-pane"');
+  assert.ok(changesStart >= 0 && gitStart > changesStart);
+  const changesBlock = html.slice(changesStart, gitStart);
+  const gitBlock = html.slice(gitStart);
+  assert.ok(changesBlock.includes('id="workspace-changes-list"'));
+  assert.ok(changesBlock.includes('id="workspace-changes-diff"'));
+  assert.ok(!changesBlock.includes('id="workspace-commit"'));
+  assert.ok(!changesBlock.includes('id="workspace-stage-all"'));
+  assert.ok(gitBlock.includes('id="workspace-commit"'));
+  assert.ok(gitBlock.includes('id="workspace-git-branch"'));
+  assert.ok(gitBlock.includes('id="workspace-stage-all"'));
+  assert.match(
+    html,
+    /id="workspace-tab-git"[\s\S]*?data-workspace-tab="git"\s+hidden/,
+  );
+  assert.ok(js.includes("function renderChangesPane"));
+  assert.ok(js.includes("function renderGitPane"));
+  assert.ok(js.includes("function updateGitTabVisibility"));
+  assert.ok(js.includes("$('workspace-tab-git')") || js.includes('$("workspace-tab-git")'));
+});
+
 test("Changes diff highlights additions green and deletions red", async () => {
   const css = await readFile(
     new URL("../../templates/index/styles/workspace.css", import.meta.url),

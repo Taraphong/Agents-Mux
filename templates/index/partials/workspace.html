@@ -40,13 +40,25 @@
           <button
             type="button"
             class="workspace-tab"
+            id="workspace-tab-changes"
+            role="tab"
+            aria-selected="false"
+            aria-controls="workspace-changes-pane"
+            data-workspace-tab="changes"
+          >
+            <span data-i18n="workspace.tabChanges">การเปลี่ยนแปลง</span>
+          </button>
+          <button
+            type="button"
+            class="workspace-tab"
             id="workspace-tab-git"
             role="tab"
             aria-selected="false"
             aria-controls="workspace-git-pane"
             data-workspace-tab="git"
+            hidden
           >
-            <span data-i18n="workspace.tabGit">การเปลี่ยนแปลง</span>
+            <span data-i18n="workspace.tabGit">Git</span>
           </button>
         </div>
         <button
@@ -130,6 +142,16 @@
         </div>
       </div>
       <div
+        id="workspace-changes-pane"
+        class="workspace-pane"
+        role="tabpanel"
+        aria-labelledby="workspace-tab-changes"
+        hidden
+      >
+        <div id="workspace-changes-list" class="workspace-list workspace-git-list"></div>
+        <pre id="workspace-changes-diff" class="workspace-diff" hidden></pre>
+      </div>
+      <div
         id="workspace-git-pane"
         class="workspace-pane"
         role="tabpanel"
@@ -158,7 +180,7 @@
           </span>
         </div>
         <div id="workspace-git-list" class="workspace-list workspace-git-list"></div>
-        <pre id="workspace-diff" class="workspace-diff" hidden></pre>
+        <pre id="workspace-git-diff" class="workspace-diff" hidden></pre>
         <div class="workspace-commit">
           <label
             class="workspace-commit-label"

@@ -102,6 +102,7 @@ body.workspace-resizing * {
 }
 .workspace-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-right: auto;
   min-width: 0;

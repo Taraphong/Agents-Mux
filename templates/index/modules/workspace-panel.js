@@ -79,7 +79,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       localStorage.setItem(storageKey, state.open ? "1" : "0");
     }
     $("workspace-open").hidden = state.open;
-    if (state.open) refreshActiveTab();
+    if (state.open) {
+      refreshActiveTab();
+      if (state.tab === "files") void loadGitStatus();
+    }
   }
 
   const workspaceResizer = $("workspace-resizer");
@@ -171,19 +174,29 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     applyPanelWidth(panelWidth);
   });
 
-  function setTab(tab) {
-    state.tab = tab === "git" ? "git" : "files";
+  function applyTabState() {
     document.querySelectorAll("[data-workspace-tab]").forEach((button) => {
       const active = button.dataset.workspaceTab === state.tab;
       button.classList.toggle("active", active);
       button.setAttribute("aria-selected", String(active));
     });
     const filesPane = $("workspace-files-pane");
+    const changesPane = $("workspace-changes-pane");
     const gitPane = $("workspace-git-pane");
     filesPane.hidden = state.tab !== "files";
+    changesPane.hidden = state.tab !== "changes";
     gitPane.hidden = state.tab !== "git";
     filesPane.classList.toggle("active", state.tab === "files");
+    changesPane.classList.toggle("active", state.tab === "changes");
     gitPane.classList.toggle("active", state.tab === "git");
+  }
+
+  function setTab(tab) {
+    state.tab = tab === "git" ? "git" : tab === "changes" ? "changes" : "files";
+    if (state.tab === "git" && !(state.git && state.git.is_repo)) {
+      state.tab = "files";
+    }
+    applyTabState();
     refreshActiveTab();
   }
 
@@ -357,10 +370,78 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     return html + tail;
   }
 
-  function renderGit() {
+  function renderGitDiff(diffEl) {
+    if (state.diffLoading) {
+      diffEl.hidden = false;
+      diffEl.textContent = t("workspace.loading");
+    } else if (state.diffError) {
+      diffEl.hidden = false;
+      diffEl.textContent = state.diffError;
+    } else if (state.selectedPath && state.diff) {
+      diffEl.hidden = false;
+      diffEl.innerHTML = renderDiffMarkup(state.diff, state.diffTruncated);
+    } else if (state.selectedPath) {
+      diffEl.hidden = false;
+      diffEl.textContent = t("workspace.diffEmpty");
+    } else {
+      diffEl.hidden = true;
+    }
+  }
+
+  function gitListMarkup(files, withActions) {
+    return files
+      .map((file) => {
+        const selected = file.path === state.selectedPath;
+        const action = !withActions
+          ? ""
+          : file.staged
+            ? `<button type="button" class="workspace-mini-button" data-git-action="unstage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.unstage"))}</button>`
+            : file.unstaged
+              ? `<button type="button" class="workspace-mini-button" data-git-action="stage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.stage"))}</button>`
+              : "";
+        const label = file.old_path
+          ? `${file.old_path} → ${file.path}`
+          : file.path;
+        return `<div class="workspace-git-row${selected ? " active" : ""}">
+          <button type="button" class="workspace-git-open" data-git-file="${escapeHtml(file.path)}" data-git-staged="${file.staged && !file.unstaged ? "1" : "0"}" title="${escapeHtml(label)}">
+            <span class="workspace-badge">${escapeHtml(file.code || "M")}</span>
+            <span class="workspace-row-name">${escapeHtml(label)}</span>
+          </button>
+          ${action}
+        </div>`;
+      })
+      .join("");
+  }
+
+  function renderChangesPane() {
+    const list = $("workspace-changes-list");
+    const diffEl = $("workspace-changes-diff");
+    if (state.gitError) {
+      list.innerHTML = `<p class="workspace-hint workspace-error">${escapeHtml(state.gitError)}</p>`;
+      diffEl.hidden = true;
+      return;
+    }
+    if (state.gitLoading && !state.git) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
+      diffEl.hidden = true;
+      return;
+    }
+    if (!state.git || !state.git.is_repo) {
+      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.gitNotRepo"))}</p>`;
+      diffEl.hidden = true;
+      return;
+    }
+    const files = Array.isArray(state.git.files) ? state.git.files : [];
+    list.innerHTML = files.length
+      ? gitListMarkup(files, false)
+      : `<p class="workspace-hint">${escapeHtml(t("workspace.gitEmpty"))}</p>`;
+    renderGitDiff(diffEl);
+  }
+
+  function renderGitPane() {
     const list = $("workspace-git-list");
     const branch = $("workspace-git-branch");
-    const diffEl = $("workspace-diff");
+    const diffEl = $("workspace-git-diff");
     const stageAll = $("workspace-stage-all");
     const unstageAll = $("workspace-unstage-all");
     const commitButton = $("workspace-commit");
@@ -396,45 +477,26 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     stageAll.disabled = Boolean(state.busy) || !files.some((file) => file.unstaged);
     unstageAll.disabled = Boolean(state.busy) || !files.some((file) => file.staged);
     commitButton.disabled = Boolean(state.busy) || !files.some((file) => file.staged);
-    if (!files.length) {
-      list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.gitEmpty"))}</p>`;
-    } else {
-      list.innerHTML = files
-        .map((file) => {
-          const selected = file.path === state.selectedPath;
-          const action = file.staged
-            ? `<button type="button" class="workspace-mini-button" data-git-action="unstage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.unstage"))}</button>`
-            : file.unstaged
-              ? `<button type="button" class="workspace-mini-button" data-git-action="stage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.stage"))}</button>`
-              : "";
-          const label = file.old_path
-            ? `${file.old_path} → ${file.path}`
-            : file.path;
-          return `<div class="workspace-git-row${selected ? " active" : ""}">
-            <button type="button" class="workspace-git-open" data-git-file="${escapeHtml(file.path)}" data-git-staged="${file.staged && !file.unstaged ? "1" : "0"}" title="${escapeHtml(label)}">
-              <span class="workspace-badge">${escapeHtml(file.code || "M")}</span>
-              <span class="workspace-row-name">${escapeHtml(label)}</span>
-            </button>
-            ${action}
-          </div>`;
-        })
-        .join("");
+    list.innerHTML = files.length
+      ? gitListMarkup(files, true)
+      : `<p class="workspace-hint">${escapeHtml(t("workspace.gitEmpty"))}</p>`;
+    renderGitDiff(diffEl);
+  }
+
+  function updateGitTabVisibility() {
+    const isRepo = Boolean(state.git && state.git.is_repo);
+    $("workspace-tab-git").hidden = !isRepo;
+    if (!isRepo && state.tab === "git") {
+      state.tab = "files";
+      applyTabState();
+      if (state.open) void loadFiles(state.path);
     }
-    if (state.diffLoading) {
-      diffEl.hidden = false;
-      diffEl.textContent = t("workspace.loading");
-    } else if (state.diffError) {
-      diffEl.hidden = false;
-      diffEl.textContent = state.diffError;
-    } else if (state.selectedPath && state.diff) {
-      diffEl.hidden = false;
-      diffEl.innerHTML = renderDiffMarkup(state.diff, state.diffTruncated);
-    } else if (state.selectedPath) {
-      diffEl.hidden = false;
-      diffEl.textContent = t("workspace.diffEmpty");
-    } else {
-      diffEl.hidden = true;
-    }
+  }
+
+  function renderGit() {
+    renderChangesPane();
+    renderGitPane();
+    updateGitTabVisibility();
   }
 
   async function loadFiles(path = state.path) {
@@ -586,7 +648,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
 
   function refreshActiveTab() {
     if (!state.open) return;
-    if (state.tab === "git") void loadGitStatus();
+    if (state.tab === "changes" || state.tab === "git") void loadGitStatus();
     else if (state.filePath) void loadFileContent(state.filePath);
     else if (state.searchQuery.trim()) void runSearch();
     else void loadFiles(state.path);
@@ -688,6 +750,12 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     if (file) void loadFileContent(file.dataset.workspaceFile);
   });
   $("workspace-file-back").addEventListener("click", closeFileViewer);
+  $("workspace-changes-list").addEventListener("click", (event) => {
+    const open = event.target.closest("[data-git-file]");
+    if (open) {
+      void loadDiff(open.dataset.gitFile, open.dataset.gitStaged === "1");
+    }
+  });
   $("workspace-git-list").addEventListener("click", (event) => {
     const action = event.target.closest("[data-git-action]");
     if (action) {
