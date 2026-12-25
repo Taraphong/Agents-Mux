@@ -7,6 +7,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   const PANEL_MIN_WIDTH = 240;
   const PANEL_MAX_WIDTH = 560;
   const PANEL_DEFAULT_WIDTH = 310;
+  const DEFAULT_PATH = "workspace";
   const storedOpen = localStorage.getItem(storageKey);
   const state = {
     open:
@@ -14,7 +15,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
         ? window.matchMedia("(min-width: 1101px)").matches
         : storedOpen !== "0",
     tab: "files",
-    path: "",
+    path: DEFAULT_PATH,
     parent: "",
     entries: null,
     filesLoading: false,
@@ -52,7 +53,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       data = {};
     }
     if (!response.ok) {
-      throw new Error(data.error || t("workspace.requestError"));
+      const error = new Error(data.error || t("workspace.requestError"));
+      error.status = response.status;
+      throw error;
     }
     return data;
   }
@@ -294,7 +297,8 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   }
 
   async function loadFiles(path = state.path) {
-    state.path = path || "";
+    const requested = path || "";
+    state.path = requested;
     state.filesLoading = true;
     state.filesError = "";
     renderFiles();
@@ -306,6 +310,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       state.parent = typeof data.parent === "string" ? data.parent : "";
       state.entries = Array.isArray(data.entries) ? data.entries : [];
     } catch (error) {
+      if (requested === DEFAULT_PATH && error.status === 404) {
+        state.filesLoading = false;
+        return await loadFiles("");
+      }
       state.entries = [];
       state.filesError = error.message || t("workspace.loadError");
     } finally {
