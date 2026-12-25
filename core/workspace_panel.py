@@ -90,7 +90,8 @@ def _resolve_relative(raw: Any, root: Path) -> tuple[str, Path]:
 def list_workspace_files(
     relative_path: str = "", root: Path | None = None
 ) -> dict[str, Any]:
-    """List one project folder, hiding secrets, runtime state and symlinks."""
+    """List one project folder, showing hidden entries but hiding secrets,
+    runtime state and symlinks."""
     project_root = _project_root(root)
     relative, directory = _resolve_relative(relative_path, project_root)
     if not directory.exists():
@@ -101,7 +102,7 @@ def list_workspace_files(
     with os.scandir(directory) as scanner:
         for entry in scanner:
             name = entry.name
-            if name.startswith(".") or _blocked_name(name):
+            if _blocked_name(name):
                 continue
             if name in BLOCKED_PARTS or entry.is_symlink():
                 continue

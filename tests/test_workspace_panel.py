@@ -54,6 +54,30 @@ def test_listing_hides_secrets_runtime_state_and_symlinks(tmp_path: Path) -> Non
     assert listing["entries"][0]["size"] == 3
 
 
+def test_listing_shows_hidden_files_but_keeps_secrets_blocked(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "ci.yml").write_text("on: push\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (tmp_path / ".app-auth.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+
+    listing = panel.list_workspace_files("", root=tmp_path)
+    names = [entry["name"] for entry in listing["entries"]]
+    assert names == [".github", ".gitignore"]
+    nested = panel.list_workspace_files(".github", root=tmp_path)
+    assert [entry["path"] for entry in nested["entries"]] == [".github/ci.yml"]
+    assert panel.read_workspace_file(".gitignore", root=tmp_path)["content"] == (
+        "*.log\n"
+    )
+    for blocked in (".env", ".app-auth.json", ".git"):
+        with pytest.raises(ValueError):
+            panel.list_workspace_files(blocked, root=tmp_path)
+
+
 def test_listing_navigates_folders_and_rejects_escape(tmp_path: Path) -> None:
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.py").write_text("x = 1\n", encoding="utf-8")
@@ -138,11 +162,12 @@ def api(repo: Path, monkeypatch: pytest.MonkeyPatch):
 def test_api_lists_project_files_and_rejects_outside_paths(api) -> None:
     http, repo = api
     (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
 
     root = http.get("/api/workspace/files")
     assert root.status_code == 200
     names = {entry["name"] for entry in root.get_json()["entries"]}
-    assert {"README.md", "src", "workspace"} <= names
+    assert {"README.md", "src", "workspace", ".gitignore"} <= names
     assert ".env" not in names
 
     nested = http.get("/api/workspace/files?path=src")
