@@ -249,6 +249,49 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       .join("");
   }
 
+  function renderDiffMarkup(text, truncated) {
+    const lines = text.split("\n");
+    if (lines.length && lines[lines.length - 1] === "") lines.pop();
+    let inHunk = false;
+    const html = lines
+      .map((line) => {
+        let cls = "workspace-diff-line";
+        if (line.startsWith("@@")) {
+          inHunk = true;
+          cls += " workspace-diff-meta";
+        } else if (!inHunk) {
+          if (
+            line.startsWith("+++ ") ||
+            line.startsWith("--- ") ||
+            line.startsWith("diff ") ||
+            line.startsWith("index ") ||
+            line.startsWith("new file") ||
+            line.startsWith("deleted file") ||
+            line.startsWith("old mode") ||
+            line.startsWith("new mode") ||
+            line.startsWith("similarity") ||
+            line.startsWith("rename ")
+          ) {
+            cls += " workspace-diff-meta";
+          } else if (line.startsWith("+")) {
+            cls += " workspace-diff-add";
+          } else if (line.startsWith("-")) {
+            cls += " workspace-diff-remove";
+          }
+        } else if (line.startsWith("+")) {
+          cls += " workspace-diff-add";
+        } else if (line.startsWith("-")) {
+          cls += " workspace-diff-remove";
+        }
+        return `<span class="${cls}">${escapeHtml(line || " ")}</span>`;
+      })
+      .join("");
+    const tail = truncated
+      ? `<span class="workspace-diff-line workspace-diff-meta">… ${escapeHtml(t("workspace.diffTruncated"))}</span>`
+      : "";
+    return html + tail;
+  }
+
   function renderGit() {
     const list = $("workspace-git-list");
     const branch = $("workspace-git-branch");
@@ -320,8 +363,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       diffEl.textContent = state.diffError;
     } else if (state.selectedPath && state.diff) {
       diffEl.hidden = false;
-      diffEl.textContent =
-        state.diff + (state.diffTruncated ? `\n… ${t("workspace.diffTruncated")}` : "");
+      diffEl.innerHTML = renderDiffMarkup(state.diff, state.diffTruncated);
     } else if (state.selectedPath) {
       diffEl.hidden = false;
       diffEl.textContent = t("workspace.diffEmpty");
