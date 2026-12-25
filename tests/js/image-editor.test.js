@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import {
+  imageEditFormatZoom,
+  imageEditNextZoom,
+  imageEditNormalizeZoom,
+} from "../../templates/index/modules/image-editor-logic.js";
 
 function read(relativePath) {
   return readFile(new URL(relativePath, import.meta.url), "utf8");
@@ -62,9 +67,7 @@ test("the zoom level can be typed as a number", async () => {
   assert.ok(html.includes('data-i18n-aria-label="imageEdit.zoomLevel"'));
   assert.ok(dictionary.includes('"imageEdit.zoomLevel"'));
   // The typed value is clamped, rounded to one decimal, and anchored in place.
-  assert.ok(source.includes("IMAGE_EDIT_ZOOM_MAX = 8"));
-  assert.ok(source.includes("function imageEditNormalizeZoom(value)"));
-  assert.ok(source.includes("Math.round(number * 10) / 10"));
+  assert.ok(source.includes('image-editor-logic.js?v=1'));
   assert.ok(source.includes("function imageEditSetZoom(value)"));
   assert.ok(source.includes("function imageEditCommitZoomInput()"));
   assert.ok(source.includes('addEventListener("change", imageEditCommitZoomInput)'));
@@ -72,6 +75,20 @@ test("the zoom level can be typed as a number", async () => {
   // The input stays inside the compact toolbar on every screen.
   assert.ok(css.includes(".image-edit-modal .image-edit-zoom-field input"));
   assert.ok(css.includes("appearance: textfield"));
+});
+
+test("zoom helpers clamp, round, restore invalid input and step through presets", () => {
+  assert.equal(imageEditNormalizeZoom("2.55"), 2.6);
+  assert.equal(imageEditNormalizeZoom("99"), 8);
+  assert.equal(imageEditNormalizeZoom("0"), 1);
+  assert.equal(imageEditNormalizeZoom("bad"), null);
+  assert.equal(imageEditNormalizeZoom(""), null);
+  assert.equal(imageEditFormatZoom(2.6), "2.6");
+  assert.equal(imageEditNextZoom(1, 1), 2);
+  assert.equal(imageEditNextZoom(2.5, 1), 4);
+  assert.equal(imageEditNextZoom(8, 1), null);
+  assert.equal(imageEditNextZoom(1, -1), null);
+  assert.equal(imageEditNextZoom(4, -1), 2);
 });
 
 test("the image editor fits small, short and large screens and refits on resize", async () => {

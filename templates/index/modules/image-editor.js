@@ -1,3 +1,12 @@
+import {
+  IMAGE_EDIT_ZOOM_MAX,
+  IMAGE_EDIT_ZOOM_MIN,
+  IMAGE_EDIT_ZOOMS,
+  imageEditFormatZoom,
+  imageEditNextZoom,
+  imageEditNormalizeZoom,
+} from "./image-editor-logic.js?v=1";
+
 export function installImageEditor({
   $,
   attachmentKind,
@@ -27,7 +36,9 @@ const imageEdit = {
   baseUrl: "",
   zoom: 1,
   pan: null,
+  touchAction: null,
   opener: null,
+  session: 0,
   showOriginal: false,
   // "pending" edits the attachment in the composer, "composer" copies a sent
   // picture back into the composer as a new attachment.
@@ -35,9 +46,6 @@ const imageEdit = {
   attachment: null,
 };
 const IMAGE_EDIT_MAX_SIDE = 1600;
-const IMAGE_EDIT_ZOOM_MIN = 1;
-const IMAGE_EDIT_ZOOM_MAX = 8;
-const IMAGE_EDIT_ZOOMS = [1, 2, 4, 8];
 const imageEditTouch = new Map();
 // Browsers that cannot blur a canvas region get a blocky pixelate instead.
 const IMAGE_EDIT_FILTER = (() => {
@@ -317,18 +325,6 @@ function imageEditApplyZoom(anchor = null) {
     Math.round(point.y * height - viewport.clientHeight / 2),
   );
 }
-function imageEditFormatZoom(zoom) {
-  return String(Math.round(zoom * 10) / 10);
-}
-function imageEditNormalizeZoom(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return Math.min(
-    IMAGE_EDIT_ZOOM_MAX,
-    Math.max(IMAGE_EDIT_ZOOM_MIN, Math.round(number * 10) / 10),
-  );
-}
 function imageEditSyncZoomInput() {
   const input = $("image-edit-zoom");
   if (input) input.value = imageEditFormatZoom(imageEdit.zoom);
@@ -345,12 +341,7 @@ function imageEditSetZoom(value) {
   imageEditRedraw();
 }
 function imageEditStepZoom(direction) {
-  const next =
-    direction > 0
-      ? IMAGE_EDIT_ZOOMS.find((level) => level > imageEdit.zoom + 0.001)
-      : [...IMAGE_EDIT_ZOOMS]
-          .reverse()
-          .find((level) => level < imageEdit.zoom - 0.001);
+  const next = imageEditNextZoom(imageEdit.zoom, direction);
   if (next == null) return;
   imageEditSetZoom(next);
 }
@@ -475,6 +466,7 @@ function imageEditStartPan(clientX, clientY, pointerId, mode) {
   const viewport = $("image-edit-viewport");
   imageEdit.draft = null;
   imageEdit.move = null;
+  imageEdit.touchAction = null;
   imageEdit.pan = {
     mode,
     pointerId,
@@ -527,9 +519,11 @@ function setImageEditWidth(width) {
   setImageEditPressed("[data-image-width]", "imageWidth", imageEdit.width);
 }
 function closeImageEditor() {
+  imageEdit.session += 1;
   imageEdit.open = false;
   imageEdit.draft = null;
   imageEdit.move = null;
+  imageEdit.touchAction = null;
   imageEditEndPan();
   imageEdit.image = null;
   imageEdit.attachment = null;
@@ -546,10 +540,11 @@ async function openImageEditor(
   source = "pending",
 ) {
   if (!attachment || attachmentKind(attachment) !== "image") return;
+  const session = ++imageEdit.session;
   const opener = document.activeElement;
   const dataUrl = imageEditSourceUrl(attachment);
   const image = dataUrl ? await imageEditLoad(dataUrl) : null;
-  if (!image) return;
+  if (!image || session !== imageEdit.session) return;
   imageEdit.opener = opener;
   imageEdit.image = image;
   imageEdit.attachment = attachment;
@@ -560,6 +555,7 @@ async function openImageEditor(
   imageEdit.crops = [];
   imageEdit.draft = null;
   imageEdit.move = null;
+  imageEdit.touchAction = null;
   imageEditEndPan();
   imageEditTouch.clear();
   imageEdit.selected = -1;
@@ -597,6 +593,7 @@ function imageEditExport(canvas, asPng) {
   return { dataUrl, encoded, size: Math.round((encoded.length * 3) / 4) };
 }
 async function applyImageEdit() {
+  const session = imageEdit.session;
   const attachment = imageEdit.attachment;
   const source = imageEdit.source;
   if (!attachment || (source === "pending" && attachment !== getPendingAttachment())) {
@@ -612,6 +609,13 @@ async function applyImageEdit() {
     const thumbnail =
       attachment.thumbnail ||
       (await imageThumbnail(imageEditSourceUrl(attachment)));
+    if (
+      !imageEdit.open ||
+      imageEdit.session !== session ||
+      (source === "pending" && attachment !== getPendingAttachment())
+    ) {
+      return;
+    }
     edited = {
       name: attachment.name,
       mime_type: attachment.mime_type,
@@ -638,6 +642,13 @@ async function applyImageEdit() {
       size: output.size,
       thumbnail: await imageThumbnail(output.dataUrl),
     };
+  }
+  if (
+    !imageEdit.open ||
+    imageEdit.session !== session ||
+    (source === "pending" && attachment !== getPendingAttachment())
+  ) {
+    return;
   }
   const caption = $("image-edit-caption").value.trim();
   if (source === "pending") {
@@ -737,6 +748,15 @@ function imageEditAddNumber(point) {
   imageEdit.undone = [];
   imageEditRedraw();
 }
+function imageEditRebaseTouchPan() {
+  if (imageEdit.pan?.mode !== "touch" || imageEditTouch.size < 2) return;
+  const points = [...imageEditTouch.values()];
+  const viewport = $("image-edit-viewport");
+  imageEdit.pan.x = (points[0].x + points[1].x) / 2;
+  imageEdit.pan.y = (points[0].y + points[1].y) / 2;
+  imageEdit.pan.left = viewport.scrollLeft;
+  imageEdit.pan.top = viewport.scrollTop;
+}
 imageEditCanvas().addEventListener("pointerdown", (event) => {
   if (!imageEdit.open || !imageEdit.image || imageEdit.showOriginal) return;
   event.preventDefault();
@@ -755,6 +775,17 @@ imageEditCanvas().addEventListener("pointerdown", (event) => {
         imageEditCanvas().setPointerCapture?.(id),
       );
       imageEditRedraw();
+      return;
+    }
+    if (
+      imageEditTouch.size === 1 &&
+      (imageEdit.tool === "text" || imageEdit.tool === "number")
+    ) {
+      imageEdit.touchAction = {
+        pointerId: event.pointerId,
+        tool: imageEdit.tool,
+        point: imageEditPoint(event),
+      };
       return;
     }
   }
@@ -842,9 +873,21 @@ function finishImageEditStroke(event) {
   if (imageEdit.pan) {
     if (imageEdit.pan.mode === "touch") {
       if (imageEditTouch.size < 2) imageEditEndPan();
+      else imageEditRebaseTouchPan();
     } else if (imageEdit.pan.pointerId === event.pointerId) {
       imageEditEndPan();
     }
+    return;
+  }
+  const touchAction = imageEdit.touchAction;
+  imageEdit.touchAction = null;
+  if (
+    event.pointerType === "touch" &&
+    event.type === "pointerup" &&
+    touchAction?.pointerId === event.pointerId
+  ) {
+    if (touchAction.tool === "text") imageEditAddText(touchAction.point.x, touchAction.point.y);
+    else if (touchAction.tool === "number") imageEditAddNumber(touchAction.point);
     return;
   }
   if (imageEdit.move) {

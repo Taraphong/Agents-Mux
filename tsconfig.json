@@ -27,6 +27,7 @@
     "templates/index/modules/settings.js",
     "templates/index/modules/task-queue.js",
     "templates/index/modules/view-refresh.js",
-    "templates/index/modules/work-offer.js"
+    "templates/index/modules/work-offer.js",
+    "templates/index/modules/image-editor-logic.js"
   ]
 }
