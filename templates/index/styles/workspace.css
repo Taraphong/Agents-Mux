@@ -488,3 +488,19 @@ body.light-theme .workspace-tab.active {
     display: inline-flex;
   }
 }
+/* The project sidebar belongs to the chat view only. Hide its panel, resize
+   handle and Files button on every other view, and give the remaining views
+   the full content width even when the chat sidebar was left open. */
+@media (min-width: 1101px) {
+  .app.workspace-panel-open:not(.workspace-chat-active) {
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  }
+  .app.workspace-panel-open.sidebar-collapsed:not(.workspace-chat-active) {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+}
+.app:not(.workspace-chat-active) .workspace-panel,
+.app:not(.workspace-chat-active) .workspace-resizer,
+.app:not(.workspace-chat-active) .workspace-open-button {
+  display: none !important;
+}

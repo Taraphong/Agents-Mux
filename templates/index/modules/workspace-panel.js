@@ -544,6 +544,22 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     }
   });
 
+  const chatView = $("chat-view");
+  function syncChatVisibility() {
+    appRoot.classList.toggle(
+      "workspace-chat-active",
+      Boolean(chatView && chatView.classList.contains("active")),
+    );
+  }
+  syncChatVisibility();
+  if (chatView && "MutationObserver" in window) {
+    const observer = new MutationObserver(syncChatVisibility);
+    observer.observe(chatView, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
+
   applyOpen(state.open, { persist: false });
   if (!state.open) renderGit();
   return { refresh: refreshActiveTab, setTab };
