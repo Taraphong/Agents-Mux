@@ -40,6 +40,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     branchesError: "",
     branchSwitchBusy: false,
     selectedPath: "",
+    selectedStaged: false,
     diff: "",
     diffPath: "",
     diffLoading: false,
@@ -528,28 +529,61 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   function gitListMarkup(files, withActions) {
     const stageIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>`;
     const unstageIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>`;
-    return files
-      .map((file) => {
-        const selected = file.path === state.selectedPath;
-        const action = !withActions
-          ? ""
-          : file.staged
-            ? `<button type="button" class="workspace-mini-button workspace-stage-action" data-git-action="unstage" data-git-path="${escapeHtml(file.path)}" title="${escapeHtml(t("workspace.unstageFile", { name: file.path }))}" aria-label="${escapeHtml(t("workspace.unstageFile", { name: file.path }))}">${unstageIcon}</button>`
-            : file.unstaged
-              ? `<button type="button" class="workspace-mini-button workspace-stage-action" data-git-action="stage" data-git-path="${escapeHtml(file.path)}" title="${escapeHtml(t("workspace.stageFile", { name: file.path }))}" aria-label="${escapeHtml(t("workspace.stageFile", { name: file.path }))}">${stageIcon}</button>`
-              : "";
-        const label = file.old_path
-          ? `${file.old_path} → ${file.path}`
-          : file.path;
-        return `<div class="workspace-git-row${selected ? " active" : ""}">
-          <button type="button" class="workspace-git-open" data-git-file="${escapeHtml(file.path)}" data-git-staged="${file.staged && !file.unstaged ? "1" : "0"}" title="${escapeHtml(label)}">
-            <span class="workspace-badge">${escapeHtml(file.code || "M")}</span>
-            <span class="workspace-row-name">${escapeHtml(label)}</span>
-          </button>
-          ${action}
-        </div>`;
-      })
-      .join("");
+    function rowMarkup(file, sectionStaged) {
+      const selected =
+        file.path === state.selectedPath &&
+        (!withActions || sectionStaged === state.selectedStaged);
+      const actionLabel = sectionStaged
+        ? t("workspace.unstageFile", { name: file.path })
+        : t("workspace.stageFile", { name: file.path });
+      const action = !withActions
+        ? ""
+        : `<button type="button" class="workspace-mini-button workspace-stage-action" data-git-action="${sectionStaged ? "unstage" : "stage"}" data-git-path="${escapeHtml(file.path)}" title="${escapeHtml(actionLabel)}" aria-label="${escapeHtml(actionLabel)}">${sectionStaged ? unstageIcon : stageIcon}</button>`;
+      const label = file.old_path
+        ? `${file.old_path} → ${file.path}`
+        : file.path;
+      let badge = file.code || "M";
+      if (sectionStaged && file.index && file.index.trim()) {
+        badge = file.index;
+      } else if (!sectionStaged && file.worktree && file.worktree.trim()) {
+        badge = file.worktree === "?" ? file.code || "?" : file.worktree;
+      }
+      return `<div class="workspace-git-row${selected ? " active" : ""}">
+        <button type="button" class="workspace-git-open" data-git-file="${escapeHtml(file.path)}" data-git-staged="${sectionStaged ? "1" : "0"}" title="${escapeHtml(label)}">
+          <span class="workspace-badge">${escapeHtml(badge)}</span>
+          <span class="workspace-row-name">${escapeHtml(label)}</span>
+        </button>
+        ${action}
+      </div>`;
+    }
+    function sectionMarkup(titleKey, emptyKey, items, sectionStaged) {
+      const rows = items.length
+        ? items.map((file) => rowMarkup(file, sectionStaged)).join("")
+        : `<p class="workspace-hint workspace-git-section-empty">${escapeHtml(t(emptyKey))}</p>`;
+      return `<section class="workspace-git-section ${sectionStaged ? "is-staged" : "is-unstaged"}" aria-label="${escapeHtml(t(titleKey))}">
+        <div class="workspace-git-section-head">
+          <h4 class="workspace-git-section-title">${escapeHtml(t(titleKey))}</h4>
+          <span class="workspace-git-section-count">${items.length}</span>
+        </div>
+        <div class="workspace-git-section-list">${rows}</div>
+      </section>`;
+    }
+    const stagedFiles = files.filter((file) => file.staged);
+    const unstagedFiles = files.filter((file) => file.unstaged);
+    return (
+      sectionMarkup(
+        "workspace.stagedSection",
+        "workspace.stagedEmpty",
+        stagedFiles,
+        true,
+      ) +
+      sectionMarkup(
+        "workspace.unstagedSection",
+        "workspace.unstagedEmpty",
+        unstagedFiles,
+        false,
+      )
+    );
   }
 
   function renderChangesPane() {
@@ -797,12 +831,24 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     renderGit();
     try {
       state.git = await apiJson("/api/workspace/git/status", { cache: "no-store" });
-      if (
-        state.selectedPath &&
-        !(state.git.files || []).some((file) => file.path === state.selectedPath)
-      ) {
+      const files = state.git.files || [];
+      const selected = state.selectedPath
+        ? files.find((file) => file.path === state.selectedPath)
+        : null;
+      if (state.selectedPath && !selected) {
         state.selectedPath = "";
+        state.selectedStaged = false;
         state.diff = "";
+      } else if (selected) {
+        if (state.selectedStaged && !selected.staged) {
+          state.selectedStaged = false;
+        } else if (
+          !state.selectedStaged &&
+          !selected.unstaged &&
+          selected.staged
+        ) {
+          state.selectedStaged = true;
+        }
       }
     } catch (error) {
       state.git = null;
@@ -814,21 +860,27 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   }
 
   async function loadDiff(path, staged) {
+    const stagedFlag = Boolean(staged);
     state.selectedPath = path;
+    state.selectedStaged = stagedFlag;
     state.diffPath = path;
     state.diffLoading = true;
     state.diffError = "";
     renderGit();
     try {
       const data = await apiJson(
-        `/api/workspace/git/diff?path=${encodeURIComponent(path)}&staged=${staged ? "1" : "0"}`,
+        `/api/workspace/git/diff?path=${encodeURIComponent(path)}&staged=${stagedFlag ? "1" : "0"}`,
         { cache: "no-store" },
       );
-      if (state.selectedPath !== path) return;
+      if (state.selectedPath !== path || state.selectedStaged !== stagedFlag) {
+        return;
+      }
       state.diff = data.diff || "";
       state.diffTruncated = Boolean(data.truncated);
     } catch (error) {
-      if (state.selectedPath !== path) return;
+      if (state.selectedPath !== path || state.selectedStaged !== stagedFlag) {
+        return;
+      }
       state.diff = "";
       state.diffError = error.message || t("workspace.loadError");
     } finally {
@@ -859,6 +911,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
         body: JSON.stringify({ branch }),
       });
       state.selectedPath = "";
+      state.selectedStaged = false;
       state.diff = "";
       state.diffError = "";
       state.diffLoading = false;
@@ -888,7 +941,11 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       await loadGitStatus();
       if (state.selectedPath === path && path) {
         const file = (state.git?.files || []).find((item) => item.path === path);
-        if (file && file.unstaged) await loadDiff(path, false);
+        const keptSelection = state.selectedStaged
+          ? Boolean(file?.staged)
+          : Boolean(file?.unstaged);
+        if (keptSelection) await loadDiff(path, state.selectedStaged);
+        else if (file && file.unstaged) await loadDiff(path, false);
         else if (file && file.staged) await loadDiff(path, true);
       }
     } catch (error) {
@@ -918,6 +975,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       });
       input.value = "";
       state.selectedPath = "";
+      state.selectedStaged = false;
       state.diff = "";
       await loadGitStatus();
       showNotice(t("workspace.committed", { commit: data.commit || "" }));

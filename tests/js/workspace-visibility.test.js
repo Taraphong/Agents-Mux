@@ -70,6 +70,33 @@ test("Git changed files list has a vertical resize handle", async () => {
   assert.ok(js.includes('event.key === "ArrowDown"'));
 });
 
+test("Git staged and unstaged files are split into separate sections", async () => {
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.ok(js.includes("workspace.stagedSection"));
+  assert.ok(js.includes("workspace.unstagedSection"));
+  assert.ok(js.includes("workspace.stagedEmpty"));
+  assert.ok(js.includes("workspace.unstagedEmpty"));
+  assert.ok(js.includes("files.filter((file) => file.staged)"));
+  assert.ok(js.includes("files.filter((file) => file.unstaged)"));
+  assert.ok(js.includes("workspace-git-section-head"));
+  assert.ok(js.includes('data-git-staged="${sectionStaged ? "1" : "0"}"'));
+  assert.ok(js.includes("selectedStaged"));
+  assert.ok(css.includes(".workspace-git-section-head {"));
+  assert.ok(css.includes(".workspace-git-section + .workspace-git-section {"));
+  assert.ok(css.includes(".workspace-git-section-count {"));
+});
+
 test("Git stage and unstage controls use icon buttons", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/workspace.html", import.meta.url),

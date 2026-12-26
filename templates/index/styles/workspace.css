@@ -483,6 +483,47 @@ body.git-list-resizing *,
 body.changes-list-resizing * {
   cursor: row-resize !important;
 }
+.workspace-git-section + .workspace-git-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.workspace-git-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px 5px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.workspace-git-section-title {
+  margin: 0;
+  font: inherit;
+}
+.workspace-git-section-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--panel-hi);
+  color: var(--text);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: center;
+}
+.workspace-git-section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.workspace-git-section-empty {
+  margin: 4px 6px 8px;
+  font-size: 0.72rem;
+}
 .workspace-git-row {
   display: flex;
   align-items: center;
@@ -782,6 +823,13 @@ body.light-theme .workspace-tab.active {
     padding: 8px;
     border-radius: 8px;
     font-size: 0.86rem;
+  }
+  .workspace-git-section-head {
+    padding: 4px 6px 6px;
+    font-size: 0.74rem;
+  }
+  .workspace-git-section-count {
+    font-size: 0.68rem;
   }
   .workspace-git-row {
     gap: 6px;
