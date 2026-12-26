@@ -83,6 +83,8 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       localStorage.setItem(storageKey, state.open ? "1" : "0");
     }
     $("workspace-open").hidden = state.open;
+    const backdrop = $("workspace-backdrop");
+    if (backdrop) backdrop.hidden = !state.open;
     if (state.open) {
       refreshActiveTab();
       if (state.tab === "files") void loadGitStatus();
@@ -927,6 +929,15 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
 
   $("workspace-open").addEventListener("click", () => applyOpen(true));
   $("workspace-close").addEventListener("click", () => applyOpen(false));
+  const workspaceBackdrop = $("workspace-backdrop");
+  if (workspaceBackdrop) {
+    workspaceBackdrop.addEventListener("click", () => applyOpen(false));
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.open && window.innerWidth <= 1100) {
+      applyOpen(false);
+    }
+  });
   $("workspace-refresh").addEventListener("click", () => refreshActiveTab());
   document.querySelectorAll("[data-workspace-tab]").forEach((button) => {
     button.addEventListener("click", () => setTab(button.dataset.workspaceTab));

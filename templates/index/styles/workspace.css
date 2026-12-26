@@ -15,6 +15,9 @@
 .app:not(.workspace-panel-open) .workspace-panel {
   display: none;
 }
+.workspace-backdrop {
+  display: none;
+}
 .workspace-resizer {
   display: none;
 }
@@ -90,6 +93,7 @@ body.workspace-resizing * {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   color: var(--text);
+  overscroll-behavior: contain;
 }
 .workspace-panel [hidden] {
   display: none !important;
@@ -633,6 +637,22 @@ body.light-theme .workspace-tab.active {
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 8px 20px rgba(0, 0, 0, 0.1);
 }
+@keyframes workspace-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes workspace-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (max-width: 1100px) {
   .workspace-panel {
     display: none !important;
@@ -644,12 +664,176 @@ body.light-theme .workspace-tab.active {
     bottom: 0;
     z-index: 35;
     display: flex !important;
-    width: min(86vw, 340px);
+    width: min(92vw, 360px);
     height: 100dvh;
-    box-shadow: -14px 0 40px rgba(0, 0, 0, 0.45);
+    padding:
+      calc(14px + env(safe-area-inset-top))
+      calc(14px + env(safe-area-inset-right))
+      calc(14px + env(safe-area-inset-bottom)) 14px;
+    border-left: 1px solid var(--glass-border);
+    border-radius: 18px 0 0 18px;
+    box-shadow: -18px 0 50px rgba(0, 0, 0, 0.5);
+    animation: workspace-drawer-in 0.22s ease;
+  }
+  .app.workspace-panel-open .workspace-backdrop:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 34;
+    display: block;
+    background: rgba(3, 6, 21, 0.58);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    animation: workspace-backdrop-in 0.18s ease;
+  }
+  body.light-theme .app.workspace-panel-open .workspace-backdrop:not([hidden]) {
+    background: rgba(15, 23, 42, 0.36);
+  }
+  body.light-theme .app.workspace-panel-open .workspace-panel {
+    border-left-color: rgba(0, 0, 0, 0.12);
+    box-shadow: -18px 0 46px rgba(0, 0, 0, 0.22);
+  }
+  body:has(.app.workspace-panel-open.workspace-chat-active) {
+    overflow: hidden;
   }
   .workspace-open-button {
     display: inline-grid;
+  }
+}
+@media (max-width: 700px) {
+  .app.workspace-panel-open .workspace-panel {
+    width: min(88vw, 360px);
+    padding:
+      calc(12px + env(safe-area-inset-top))
+      calc(12px + env(safe-area-inset-right))
+      calc(12px + env(safe-area-inset-bottom)) 12px;
+    border-radius: 16px 0 0 16px;
+  }
+  .workspace-head {
+    gap: 6px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .workspace-tabs {
+    gap: 6px;
+  }
+  .workspace-tab {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .workspace-tab-icon {
+    width: 19px;
+    height: 19px;
+  }
+  .workspace-icon-button {
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .workspace-icon-button svg {
+    width: 19px;
+    height: 19px;
+  }
+  .workspace-open-button {
+    top: 8px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .workspace-pane {
+    gap: 10px;
+  }
+  .workspace-pathbar,
+  .workspace-git-bar {
+    gap: 8px;
+  }
+  .workspace-path {
+    font-size: 0.8rem;
+  }
+  .workspace-search-input {
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 1rem;
+  }
+  .workspace-list {
+    padding: 5px;
+    border-radius: 10px;
+  }
+  .workspace-row {
+    min-height: 42px;
+    padding: 8px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+  }
+  .workspace-git-row {
+    gap: 6px;
+  }
+  .workspace-git-open {
+    min-height: 42px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    font-size: 0.84rem;
+  }
+  .workspace-file-path {
+    font-size: 0.78rem;
+  }
+  .workspace-file-content,
+  .workspace-diff {
+    padding: 10px;
+    border-radius: 10px;
+    font-size: 0.75rem;
+  }
+  .workspace-branch-select {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 1rem;
+  }
+  .workspace-git-bulk {
+    width: 100%;
+    gap: 8px;
+  }
+  .workspace-git-bulk .workspace-mini-button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .workspace-mini-button {
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 0.76rem;
+  }
+  .workspace-commit {
+    flex: 0 0 auto;
+    gap: 8px;
+    padding-top: 4px;
+  }
+  .workspace-commit-label {
+    font-size: 0.8rem;
+  }
+  .workspace-commit textarea {
+    min-height: 68px;
+    padding: 10px;
+    border-radius: 10px;
+    font-size: 1rem;
+  }
+  .workspace-commit-button {
+    min-height: 44px;
+    border-radius: 12px;
+    font-size: 0.88rem;
+  }
+  .workspace-tab:active,
+  .workspace-icon-button:active,
+  .workspace-row:active,
+  .workspace-git-open:active {
+    background: var(--active-bg);
+    color: var(--text);
   }
 }
 /* The project sidebar belongs to the chat view only. Hide its panel, resize
@@ -664,6 +848,7 @@ body.light-theme .workspace-tab.active {
   }
 }
 .app:not(.workspace-chat-active) .workspace-panel,
+.app:not(.workspace-chat-active) .workspace-backdrop,
 .app:not(.workspace-chat-active) .workspace-resizer,
 .app:not(.workspace-chat-active) .workspace-open-button {
   display: none !important;

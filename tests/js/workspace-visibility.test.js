@@ -67,6 +67,36 @@ test("Git changed files list has a vertical resize handle", async () => {
   assert.ok(js.includes('event.key === "ArrowDown"'));
 });
 
+test("mobile workspace sidebar is a drawer with backdrop and touch controls", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.ok(html.includes('id="workspace-backdrop"'));
+  assert.ok(html.includes('aria-hidden="true"'));
+  assert.ok(css.includes(".workspace-backdrop"));
+  assert.ok(css.includes("@keyframes workspace-drawer-in"));
+  assert.ok(css.includes("env(safe-area-inset-bottom)"));
+  assert.ok(css.includes("@media (max-width: 700px)"));
+  assert.ok(css.includes("min-height: 42px;"));
+  assert.ok(css.includes("font-size: 1rem;"));
+  assert.ok(js.includes('$("workspace-backdrop")'));
+  assert.ok(js.includes("workspaceBackdrop.addEventListener(\"click\""));
+  assert.ok(js.includes('event.key === "Escape"'));
+});
+
 test("workspace navigation uses icon buttons with accessible labels", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/workspace.html", import.meta.url),
