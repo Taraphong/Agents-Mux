@@ -67,6 +67,47 @@ test("Git changed files list has a vertical resize handle", async () => {
   assert.ok(js.includes('event.key === "ArrowDown"'));
 });
 
+test("workspace navigation uses icon buttons with accessible labels", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+
+  assert.equal((html.match(/class="workspace-tab-icon"/g) || []).length, 3);
+  for (const id of [
+    "workspace-tab-files",
+    "workspace-tab-changes",
+    "workspace-tab-git",
+  ]) {
+    const start = html.indexOf(`id="${id}"`);
+    assert.ok(start >= 0, `#${id} exists`);
+    const block = html.slice(start, html.indexOf("</button>", start));
+    assert.ok(block.includes("<svg"), `#${id} draws an SVG icon`);
+    assert.ok(block.includes("data-i18n-aria-label="), `#${id} keeps its label`);
+  }
+  for (const id of [
+    "workspace-refresh",
+    "workspace-close",
+    "workspace-up",
+    "workspace-file-back",
+    "workspace-open",
+  ]) {
+    const start = html.indexOf(`id="${id}"`);
+    assert.ok(start >= 0, `#${id} exists`);
+    const block = html.slice(start, html.indexOf("</button>", start));
+    assert.ok(block.includes("<svg"), `#${id} draws an SVG icon`);
+  }
+  for (const glyph of ["↻", "›", "↑", "‹"]) {
+    assert.ok(!html.includes(glyph), `workspace navigation has no ${glyph} glyph`);
+  }
+  assert.ok(css.includes(".workspace-tab-icon svg"));
+  assert.ok(css.includes(".workspace-icon-button svg"));
+});
+
 test("Changes list and diff have a vertical resize handle", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/workspace.html", import.meta.url),
