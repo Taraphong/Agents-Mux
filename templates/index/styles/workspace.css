@@ -611,11 +611,6 @@ body.light-theme .workspace-diff-remove {
   color: var(--text);
   box-shadow: none;
 }
-/* Keep the expand button clear of the temporary-chat shortcut that floats in
-   the top-right corner of the chat view. */
-.app:has(#temporary-chat:not([hidden])) .workspace-open-button {
-  right: 54px;
-}
 .workspace-open-button[hidden] {
   display: none !important;
 }
@@ -710,6 +705,11 @@ body.light-theme .workspace-tab.active {
   .workspace-open-button {
     display: inline-grid;
   }
+  /* Keep the button on the right edge, below the temporary-chat shortcut
+     that shares the top-right corner on narrow screens. */
+  .app:has(#temporary-chat:not([hidden])) .workspace-open-button {
+    top: 66px;
+  }
 }
 @media (max-width: 700px) {
   .app.workspace-panel-open .workspace-panel {
@@ -753,6 +753,9 @@ body.light-theme .workspace-tab.active {
     width: 40px;
     height: 40px;
     border-radius: 12px;
+  }
+  .app:has(#temporary-chat:not([hidden])) .workspace-open-button {
+    top: 52px;
   }
   .workspace-pane {
     gap: 10px;
