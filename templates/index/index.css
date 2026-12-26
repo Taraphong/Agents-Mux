@@ -4,9 +4,10 @@
 /* The version query only makes the URL distinct from the copies browsers
    cached before nested assets revalidated; the server keeps these no-cache
    because the value is not the file's mtime. */
-@import "./styles/chat.css?v=6";
+@import "./styles/chat.css?v=8";
 @import "./styles/settings.css?v=2";
 @import "./styles/history.css?v=2";
+@import "./styles/workspace.css?v=23";
 
 :root {
   color-scheme: dark;

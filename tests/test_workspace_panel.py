@@ -1,0 +1,502 @@
+"""Tests for the right sidebar file listing and git helpers."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from flask import Flask
+
+import routes.workspace as workspace_routes
+from core import workspace_panel as panel
+from core.messages import status_message
+from routes.workspace import workspace_bp
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.email", "sidebar@test.invalid")
+    git(tmp_path, "config", "user.name", "Sidebar Test")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# Demo\n", encoding="utf-8")
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "note.txt").write_text("note\n", encoding="utf-8")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "Initial commit")
+    return tmp_path
+
+
+def test_listing_hides_secrets_runtime_state_and_symlinks(tmp_path: Path) -> None:
+    (tmp_path / "visible.txt").write_text("ok\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (tmp_path / ".app-settings.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "certs").mkdir()
+    (tmp_path / "certs" / "key.pem").write_text("secret\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("rules\n", encoding="utf-8")
+    (tmp_path / "alias.txt").symlink_to(tmp_path / "visible.txt")
+
+    listing = panel.list_workspace_files("", root=tmp_path)
+    names = [entry["name"] for entry in listing["entries"]]
+    assert names == ["visible.txt"]
+    assert listing["entries"][0]["kind"] == "file"
+    assert listing["entries"][0]["size"] == 3
+
+
+def test_listing_shows_hidden_files_but_keeps_secrets_blocked(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "ci.yml").write_text("on: push\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (tmp_path / ".app-auth.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+
+    listing = panel.list_workspace_files("", root=tmp_path)
+    names = [entry["name"] for entry in listing["entries"]]
+    assert names == [".github", ".gitignore"]
+    nested = panel.list_workspace_files(".github", root=tmp_path)
+    assert [entry["path"] for entry in nested["entries"]] == [".github/ci.yml"]
+    assert panel.read_workspace_file(".gitignore", root=tmp_path)["content"] == (
+        "*.log\n"
+    )
+    for blocked in (".env", ".app-auth.json", ".git"):
+        with pytest.raises(ValueError):
+            panel.list_workspace_files(blocked, root=tmp_path)
+
+
+def test_listing_navigates_folders_and_rejects_escape(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.py").write_text("x = 1\n", encoding="utf-8")
+
+    root_listing = panel.list_workspace_files("", root=tmp_path)
+    assert root_listing["entries"][0]["kind"] == "directory"
+
+    nested = panel.list_workspace_files("src", root=tmp_path)
+    assert nested["path"] == "src"
+    assert nested["parent"] == ""
+    assert [entry["path"] for entry in nested["entries"]] == ["src/main.py"]
+
+    for bad in ("../", "src/../../etc", "/etc", "~/.ssh", ".git", ".env"):
+        with pytest.raises(ValueError):
+            panel.list_workspace_files(bad, root=tmp_path)
+    with pytest.raises(FileNotFoundError):
+        panel.list_workspace_files("missing", root=tmp_path)
+
+
+def test_git_status_stage_diff_unstage_and_commit(repo: Path) -> None:
+    before = panel.git_status(root=repo)
+    assert before["is_repo"] is True
+    assert before["files"] == []
+
+    (repo / "src" / "app.py").write_text("print('changed')\n", encoding="utf-8")
+    (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
+
+    status = panel.git_status(root=repo)
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["unstaged"] is True
+    assert files["src/app.py"]["staged"] is False
+    assert files["new.txt"]["untracked"] is True
+
+    diff = panel.git_file_diff("src/app.py", root=repo)
+    assert "changed" in diff["diff"]
+    untracked_diff = panel.git_file_diff("new.txt", root=repo)
+    assert "fresh" in untracked_diff["diff"]
+
+    panel.git_stage("src/app.py", root=repo)
+    staged = {item["path"]: item for item in panel.git_status(root=repo)["files"]}
+    assert staged["src/app.py"]["staged"] is True
+    assert (
+        "changed" in panel.git_file_diff("src/app.py", staged=True, root=repo)["diff"]
+    )
+
+    panel.git_unstage("src/app.py", root=repo)
+    unstaged = {item["path"]: item for item in panel.git_status(root=repo)["files"]}
+    assert unstaged["src/app.py"]["staged"] is False
+
+    panel.git_stage(None, root=repo)
+    with pytest.raises(ValueError):
+        panel.git_commit("  ", root=repo)
+    committed = panel.git_commit("Update app and add new file", root=repo)
+    assert committed["commit"]
+    assert panel.git_status(root=repo)["files"] == []
+
+
+def test_git_helpers_reject_missing_repo_and_unsafe_paths(tmp_path: Path) -> None:
+    assert panel.git_status(root=tmp_path)["is_repo"] is False
+    with pytest.raises(RuntimeError):
+        panel.git_stage("x.txt", root=tmp_path)
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        panel.git_stage(".env", root=repo)
+    with pytest.raises(ValueError):
+        panel.git_file_diff("../outside.txt", root=repo)
+
+
+@pytest.fixture()
+def api(repo: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(panel, "PROJECT_ROOT", repo)
+    monkeypatch.setattr(workspace_routes, "log_event", lambda *_args, **_kwargs: None)
+    application = Flask(__name__)
+    application.register_blueprint(workspace_bp)
+    return application.test_client(), repo
+
+
+def test_api_lists_project_files_and_rejects_outside_paths(api) -> None:
+    http, repo = api
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+
+    root = http.get("/api/workspace/files")
+    assert root.status_code == 200
+    names = {entry["name"] for entry in root.get_json()["entries"]}
+    assert {"README.md", "src", "workspace", ".gitignore"} <= names
+    assert ".env" not in names
+
+    nested = http.get("/api/workspace/files?path=src")
+    assert nested.status_code == 200
+    body = nested.get_json()
+    assert body["path"] == "src"
+    assert [entry["path"] for entry in body["entries"]] == ["src/app.py"]
+
+    invalid = status_message("en", "workspace_path_invalid")
+    for unsafe in ("..", "src/../../etc", "/etc", "~/.ssh", ".git", ".env"):
+        response = http.get(f"/api/workspace/files?path={unsafe}")
+        assert response.status_code == 400, unsafe
+        assert response.get_json()["error"] == invalid
+
+    missing = http.get("/api/workspace/files?path=missing")
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == status_message(
+        "en", "workspace_path_not_found"
+    )
+
+    not_dir = http.get("/api/workspace/files?path=README.md")
+    assert not_dir.status_code == 400
+    assert not_dir.get_json()["error"] == invalid
+
+
+def test_api_git_diff_stage_unstage_and_commit_flow(api) -> None:
+    http, repo = api
+    before = http.get("/api/workspace/git/status")
+    assert before.status_code == 200
+    assert before.get_json()["is_repo"] is True
+    assert before.get_json()["files"] == []
+
+    (repo / "src" / "app.py").write_text("print('changed')\n", encoding="utf-8")
+    (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
+    assert http.get("/api/workspace/git/status").status_code == 200
+
+    status = http.get("/api/workspace/git/status").get_json()
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["unstaged"] is True
+    assert files["new.txt"]["untracked"] is True
+
+    diff = http.get("/api/workspace/git/diff?path=src/app.py")
+    assert diff.status_code == 200
+    assert "changed" in diff.get_json()["diff"]
+    untracked = http.get("/api/workspace/git/diff?path=new.txt")
+    assert untracked.status_code == 200
+    assert "fresh" in untracked.get_json()["diff"]
+
+    staged = http.post("/api/workspace/git/stage", json={"path": "src/app.py"})
+    assert staged.status_code == 200
+    assert staged.get_json()["ok"] is True
+    status = http.get("/api/workspace/git/status").get_json()
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["staged"] is True
+    cached_diff = http.get("/api/workspace/git/diff?path=src/app.py&staged=1")
+    assert cached_diff.status_code == 200
+    assert "changed" in cached_diff.get_json()["diff"]
+
+    unstaged = http.post("/api/workspace/git/unstage", json={"path": "src/app.py"})
+    assert unstaged.status_code == 200
+    assert unstaged.get_json()["ok"] is True
+    status = http.get("/api/workspace/git/status").get_json()
+    files = {item["path"]: item for item in status["files"]}
+    assert files["src/app.py"]["staged"] is False
+
+    stage_all = http.post("/api/workspace/git/stage", json={})
+    assert stage_all.status_code == 200
+    status = http.get("/api/workspace/git/status").get_json()
+    assert all(item["staged"] for item in status["files"])
+
+    unstage_all = http.post("/api/workspace/git/unstage", json={})
+    assert unstage_all.status_code == 200
+    assert not any(
+        item["staged"]
+        for item in http.get("/api/workspace/git/status").get_json()["files"]
+    )
+    assert http.post("/api/workspace/git/stage", json={}).status_code == 200
+
+    for payload in ({}, {"message": "   "}, {"message": 42}):
+        response = http.post("/api/workspace/git/commit", json=payload)
+        assert response.status_code == 400
+        assert response.get_json()["error"] == status_message(
+            "en", "workspace_git_message_required"
+        )
+
+    committed = http.post(
+        "/api/workspace/git/commit", json={"message": "API test commit"}
+    )
+    assert committed.status_code == 200
+    body = committed.get_json()
+    assert body["ok"] is True
+    assert body["commit"]
+    assert body["message"] == "API test commit"
+    assert http.get("/api/workspace/git/status").get_json()["files"] == []
+    log = subprocess.run(
+        ["git", "-C", str(repo), "log", "-1", "--pretty=%s"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert log.stdout.strip() == "API test commit"
+
+
+def test_git_lists_and_switches_branches(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    initial = panel.git_list_branches(root=repo)
+    current = initial["current"]
+    assert current
+    assert any(
+        item["name"] == current and item["current"] for item in initial["branches"]
+    )
+
+    git(repo, "branch", "feature/sidebar")
+    listed = panel.git_list_branches(root=repo)
+    assert "feature/sidebar" in {item["name"] for item in listed["branches"]}
+    assert listed["current"] == current
+
+    switched = panel.git_switch_branch("feature/sidebar", root=repo)
+    assert switched == {"ok": True, "branch": "feature/sidebar"}
+    assert panel.git_list_branches(root=repo)["current"] == "feature/sidebar"
+    assert panel.git_status(root=repo)["branch"] == "feature/sidebar"
+    assert panel.git_switch_branch("feature/sidebar", root=repo)["ok"] is True
+
+    for bad in ("", "missing", "--detach", "../main"):
+        with pytest.raises(ValueError):
+            panel.git_switch_branch(bad, root=repo)
+    non_repo = tmp_path_factory.mktemp("non-repo")
+    with pytest.raises(RuntimeError):
+        panel.git_list_branches(root=non_repo)
+
+
+def test_api_lists_and_switches_branches(api) -> None:
+    http, repo = api
+    initial = http.get("/api/workspace/git/branches")
+    assert initial.status_code == 200
+    current = initial.get_json()["current"]
+    assert current
+    assert current in {item["name"] for item in initial.get_json()["branches"]}
+
+    git(repo, "branch", "feature/api")
+    listed = http.get("/api/workspace/git/branches").get_json()
+    assert "feature/api" in {item["name"] for item in listed["branches"]}
+
+    switched = http.post("/api/workspace/git/checkout", json={"branch": "feature/api"})
+    assert switched.status_code == 200
+    assert switched.get_json() == {"ok": True, "branch": "feature/api"}
+    assert http.get("/api/workspace/git/status").get_json()["branch"] == ("feature/api")
+    assert "feature/api" in {
+        item["name"]
+        for item in http.get("/api/workspace/git/branches").get_json()["branches"]
+    }
+
+    required = status_message("en", "workspace_git_branch_required")
+    for payload in ({}, {"branch": ""}, {"branch": "   "}, {"branch": 42}):
+        response = http.post("/api/workspace/git/checkout", json=payload)
+        assert response.status_code == 400
+        assert response.get_json()["error"] == required
+
+    invalid = status_message("en", "workspace_git_branch_invalid")
+    for branch in ("missing", "--detach"):
+        response = http.post("/api/workspace/git/checkout", json={"branch": branch})
+        assert response.status_code == 400
+        assert response.get_json()["error"] == invalid
+
+
+def test_api_rejects_unsafe_git_paths(api) -> None:
+    http, repo = api
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    invalid = status_message("en", "workspace_path_invalid")
+
+    for path in ("../outside.txt", "/etc/passwd", ".env"):
+        diff = http.get(f"/api/workspace/git/diff?path={path}")
+        assert diff.status_code == 400, path
+        assert diff.get_json()["error"] == invalid
+
+        stage = http.post("/api/workspace/git/stage", json={"path": path})
+        assert stage.status_code == 400, path
+        assert stage.get_json()["error"] == invalid
+
+        unstage = http.post("/api/workspace/git/unstage", json={"path": path})
+        assert unstage.status_code == 400, path
+        assert unstage.get_json()["error"] == invalid
+
+
+def test_read_file_returns_text_and_handles_binary_and_size_limit(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "note.txt").write_text("hello\nworld\n", encoding="utf-8")
+    (tmp_path / "image.bin").write_bytes(b"\x89PNG\x00\x01\x02")
+    (tmp_path / "big.txt").write_text(
+        "a" * (panel.MAX_FILE_BYTES + 10), encoding="utf-8"
+    )
+    (tmp_path / "folder").mkdir()
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+    result = panel.read_workspace_file("note.txt", root=tmp_path)
+    assert result["path"] == "note.txt"
+    assert result["content"] == "hello\nworld\n"
+    assert result["binary"] is False
+    assert result["truncated"] is False
+
+    binary = panel.read_workspace_file("image.bin", root=tmp_path)
+    assert binary["binary"] is True
+    assert binary["content"] == ""
+
+    truncated = panel.read_workspace_file("big.txt", root=tmp_path)
+    assert truncated["truncated"] is True
+    assert len(truncated["content"]) == panel.MAX_FILE_BYTES
+
+    with pytest.raises(IsADirectoryError):
+        panel.read_workspace_file("folder", root=tmp_path)
+    with pytest.raises(FileNotFoundError):
+        panel.read_workspace_file("missing.txt", root=tmp_path)
+    for bad in ("", ".", "../outside.txt", "/etc/passwd", ".env"):
+        with pytest.raises(ValueError):
+            panel.read_workspace_file(bad, root=tmp_path)
+
+
+def test_search_matches_names_and_hides_secrets_and_runtime_state(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "WorkspaceFilter.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src" / "notes.txt").write_text("notes\n", encoding="utf-8")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "ci.yml").write_text("on: push\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (tmp_path / ".app-auth.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "workspace.log").write_text("log\n", encoding="utf-8")
+    (tmp_path / "certs").mkdir()
+    (tmp_path / "certs" / "workspace.pem").write_text("secret\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "workspace-config").write_text("git\n", encoding="utf-8")
+    (tmp_path / "src" / "workspace-link.txt").symlink_to(tmp_path / "src" / "notes.txt")
+
+    result = panel.search_workspace_files("WORKSPACE", root=tmp_path)
+    paths = [entry["path"] for entry in result["entries"]]
+    assert paths == ["src/WorkspaceFilter.py"]
+    assert result["truncated"] is False
+
+    hidden = panel.search_workspace_files("ci", root=tmp_path)
+    assert [entry["path"] for entry in hidden["entries"]] == [".github/ci.yml"]
+    assert (
+        panel.search_workspace_files(".gitignore", root=tmp_path)["entries"][0]["path"]
+        == ".gitignore"
+    )
+    assert panel.search_workspace_files(".env", root=tmp_path)["entries"] == []
+    assert panel.search_workspace_files("", root=tmp_path)["entries"] == []
+
+    limited = panel.search_workspace_files("work", root=tmp_path, limit=1)
+    assert len(limited["entries"]) == 1
+    assert limited["truncated"] is True
+    with pytest.raises(ValueError):
+        panel.search_workspace_files("x" * 201, root=tmp_path)
+
+
+def test_api_searches_files_and_hides_blocked_paths(api) -> None:
+    http, repo = api
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (repo / "src" / "workspace_search.py").write_text("x = 1\n", encoding="utf-8")
+
+    response = http.get("/api/workspace/search?q=note")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["query"] == "note"
+    assert [entry["path"] for entry in body["entries"]] == ["workspace/note.txt"]
+
+    hidden = http.get("/api/workspace/search?q=gitignore")
+    assert hidden.status_code == 200
+    assert [entry["path"] for entry in hidden.get_json()["entries"]] == [".gitignore"]
+    assert http.get("/api/workspace/search?q=env").get_json()["entries"] == []
+    assert http.get("/api/workspace/search").get_json()["entries"] == []
+
+    too_long = http.get(f"/api/workspace/search?q={'x' * 201}")
+    assert too_long.status_code == 400
+    assert too_long.get_json()["error"] == status_message(
+        "en", "workspace_search_invalid"
+    )
+
+
+def test_api_reads_file_content_and_rejects_bad_paths(api) -> None:
+    http, repo = api
+    (repo / "image.bin").write_bytes(b"\x00\x01")
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+
+    response = http.get("/api/workspace/file?path=workspace/note.txt")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["path"] == "workspace/note.txt"
+    assert body["content"] == "note\n"
+    assert body["binary"] is False
+    assert body["truncated"] is False
+
+    binary = http.get("/api/workspace/file?path=image.bin")
+    assert binary.status_code == 200
+    assert binary.get_json()["binary"] is True
+
+    missing = http.get("/api/workspace/file?path=missing.txt")
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == status_message(
+        "en", "workspace_path_not_found"
+    )
+
+    invalid = status_message("en", "workspace_path_invalid")
+    for path in ("", ".", "../outside.txt", "/etc/passwd", ".env", "src"):
+        response = http.get(f"/api/workspace/file?path={path}")
+        assert response.status_code == 400, path
+        assert response.get_json()["error"] == invalid
+
+
+def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
+    monkeypatch.setenv("AI_WEB_ENABLE_SCHEDULER", "0")
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    import app as app_module
+
+    rules = {rule.rule for rule in app_module.app.url_map.iter_rules()}
+    assert {
+        "/api/workspace/files",
+        "/api/workspace/search",
+        "/api/workspace/file",
+        "/api/workspace/git/status",
+        "/api/workspace/git/branches",
+        "/api/workspace/git/checkout",
+        "/api/workspace/git/diff",
+        "/api/workspace/git/stage",
+        "/api/workspace/git/unstage",
+        "/api/workspace/git/commit",
+    } <= rules
