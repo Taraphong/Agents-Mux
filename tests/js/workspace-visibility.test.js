@@ -30,14 +30,74 @@ test("right sidebar and Files button show only on the chat view", async () => {
     ),
   );
   assert.ok(css.includes("grid-template-columns: var(--sidebar-width) minmax(0, 1fr);"));
-  assert.ok(
-    css.includes(".app:has(#temporary-chat:not([hidden])) .workspace-open-button"),
-  );
-  assert.ok(!css.includes("right: 54px;"));
-  assert.ok(css.includes("top: 66px;"));
-  assert.ok(css.includes("top: 52px;"));
+  assert.ok(!css.includes(".app:has(#temporary-chat:not([hidden])) .workspace-open-button"));
   assert.ok(js.includes('appRoot.classList.toggle(\n      "workspace-chat-active",'));
   assert.ok(js.includes("new MutationObserver(syncChatVisibility)"));
+});
+
+test("temporary chat and sidebar open buttons share a borderless top-right row", async () => {
+  const chatHtml = await readFile(
+    new URL("../../templates/index/partials/chat.html", import.meta.url),
+    "utf8",
+  );
+  const workspaceHtml = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const chatCss = await readFile(
+    new URL("../../templates/index/styles/chat.css", import.meta.url),
+    "utf8",
+  );
+  const workspaceCss = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+
+  const tempBlock = chatCss.slice(
+    chatCss.indexOf(".temp-chat {"),
+    chatCss.indexOf("}", chatCss.indexOf(".temp-chat {")) + 1,
+  );
+  assert.ok(tempBlock.includes("position: fixed;"));
+  assert.ok(tempBlock.includes("right: 52px;"));
+  assert.ok(tempBlock.includes("border: 0;"));
+  assert.ok(tempBlock.includes("background: transparent;"));
+  assert.ok(chatCss.includes("right: 58px;"));
+  assert.ok(
+    chatCss.includes(
+      "right: calc(var(--workspace-panel-width) + 12px);",
+    ),
+  );
+  assert.ok(!chatCss.includes("temporary-chat-slash"));
+  assert.ok(!tempBlock.includes("dashed"));
+  assert.ok(
+    chatCss.includes(
+      ".temp-chat:hover:not(:disabled),\n.temp-chat:focus-visible {\n  color: var(--text);\n  background: transparent;",
+    ),
+  );
+
+  const openBlock = workspaceCss.slice(
+    workspaceCss.indexOf(".workspace-open-button {"),
+    workspaceCss.indexOf("}", workspaceCss.indexOf(".workspace-open-button {")) + 1,
+  );
+  assert.ok(openBlock.includes("right: 12px;"));
+  assert.ok(openBlock.includes("border: 0;"));
+  assert.ok(openBlock.includes("background: transparent;"));
+  assert.ok(
+    workspaceCss.includes(
+      ".workspace-open-button:hover:not(:disabled),\n.workspace-open-button:focus-visible {\n  background: transparent;",
+    ),
+  );
+
+  const tempStart = chatHtml.indexOf('id="temporary-chat"');
+  const tempMarkup = chatHtml.slice(
+    tempStart,
+    chatHtml.indexOf("</button>", tempStart),
+  );
+  assert.ok(tempStart < chatHtml.indexOf('id="chat-view"'));
+  assert.ok(tempMarkup.includes("<circle"));
+  assert.ok(!tempMarkup.includes("temporary-chat-slash"));
+  assert.ok(chatCss.includes(".app:not(.workspace-chat-active) #temporary-chat") || chatCss.includes(".app:not(.workspace-chat-active) #temporary-chat {"));
+  assert.ok(workspaceHtml.includes('id="workspace-open"'));
 });
 
 test("Git changed files list has a vertical resize handle", async () => {

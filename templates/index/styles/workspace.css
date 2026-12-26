@@ -650,9 +650,9 @@ body.light-theme .workspace-diff-remove {
   width: 34px;
   height: 34px;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 10px;
-  background: var(--panel-hi);
+  background: transparent;
   color: var(--text);
   box-shadow: none;
 }
@@ -671,9 +671,17 @@ body.light-theme .workspace-diff-remove {
 }
 .workspace-open-button:hover:not(:disabled),
 .workspace-open-button:focus-visible {
-  background: var(--hover-bg);
+  background: transparent;
   color: var(--text);
   box-shadow: none;
+  transform: none;
+}
+.workspace-open-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.workspace-open-button:active:not(:disabled) {
+  background: transparent;
   transform: none;
 }
 body.light-theme .workspace-panel {
@@ -750,11 +758,6 @@ body.light-theme .workspace-tab.active {
   .workspace-open-button {
     display: inline-grid;
   }
-  /* Keep the button on the right edge, below the temporary-chat shortcut
-     that shares the top-right corner on narrow screens. */
-  .app:has(#temporary-chat:not([hidden])) .workspace-open-button {
-    top: 66px;
-  }
 }
 @media (max-width: 700px) {
   .app.workspace-panel-open .workspace-panel {
@@ -798,9 +801,6 @@ body.light-theme .workspace-tab.active {
     width: 40px;
     height: 40px;
     border-radius: 12px;
-  }
-  .app:has(#temporary-chat:not([hidden])) .workspace-open-button {
-    top: 52px;
   }
   .workspace-pane {
     gap: 10px;
