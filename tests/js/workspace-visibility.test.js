@@ -70,6 +70,25 @@ test("Git changed files list has a vertical resize handle", async () => {
   assert.ok(js.includes('event.key === "ArrowDown"'));
 });
 
+test("file names keep enough line height to show underscores", async () => {
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+
+  for (const selector of [
+    ".workspace-row-name {",
+    ".workspace-file-path {",
+    ".workspace-path {",
+    ".workspace-branch {",
+  ]) {
+    const start = css.indexOf(selector);
+    assert.ok(start >= 0, `${selector} exists`);
+    const block = css.slice(start, css.indexOf("}", start));
+    assert.ok(block.includes("line-height: 1.4;"), `${selector} keeps underscores visible`);
+  }
+});
+
 test("Git staged and unstaged files are split into separate sections", async () => {
   const css = await readFile(
     new URL("../../templates/index/styles/workspace.css", import.meta.url),
