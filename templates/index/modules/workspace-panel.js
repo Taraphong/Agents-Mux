@@ -185,21 +185,33 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     minHeight,
     maxHeightLimit,
     defaultHeight,
+    compactDefaultHeight,
     reserve,
+    compactReserve,
     resizingClass,
   }) {
-    let height = defaultHeight;
+    function defaultForViewport() {
+      return window.innerWidth <= 700 && compactDefaultHeight
+        ? compactDefaultHeight
+        : defaultHeight;
+    }
+    function reserveForViewport() {
+      return window.innerWidth <= 700 && compactReserve
+        ? compactReserve
+        : reserve;
+    }
+    let height = defaultForViewport();
     function maxHeight() {
       const paneHeight = pane ? pane.getBoundingClientRect().height : 0;
       if (!paneHeight) return maxHeightLimit;
       return Math.max(
         minHeight,
-        Math.min(maxHeightLimit, paneHeight - reserve),
+        Math.min(maxHeightLimit, paneHeight - reserveForViewport()),
       );
     }
     function apply(nextHeight, persist = false) {
       const value = Number(nextHeight);
-      const base = Number.isFinite(value) ? value : defaultHeight;
+      const base = Number.isFinite(value) ? value : defaultForViewport();
       height = Math.round(Math.min(Math.max(base, minHeight), maxHeight()));
       if (list) list.style.height = `${height}px`;
       if (resizer) {
@@ -212,7 +224,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       }
       return height;
     }
-    apply(localStorage.getItem(heightKey) ?? defaultHeight);
+    apply(localStorage.getItem(heightKey) ?? defaultForViewport());
     if (resizer && list) {
       let drag = null;
       resizer.addEventListener("pointerdown", (event) => {
@@ -248,7 +260,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       resizer.addEventListener("pointerup", finishDrag);
       resizer.addEventListener("pointercancel", finishDrag);
       resizer.addEventListener("dblclick", () => {
-        apply(defaultHeight, true);
+        apply(defaultForViewport(), true);
       });
       resizer.addEventListener("keydown", (event) => {
         if (state.tab !== tab) return;
@@ -258,7 +270,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
           apply(height + (event.key === "ArrowDown" ? step : -step), true);
         } else if (event.key === "Home") {
           event.preventDefault();
-          apply(defaultHeight, true);
+          apply(defaultForViewport(), true);
         } else if (event.key === "End") {
           event.preventDefault();
           apply(maxHeight(), true);
@@ -277,7 +289,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     minHeight: 80,
     maxHeightLimit: 560,
     defaultHeight: 200,
+    compactDefaultHeight: 360,
     reserve: 240,
+    compactReserve: 300,
     resizingClass: "git-list-resizing",
   });
   function applyGitListHeight(height, persist = false) {
@@ -293,7 +307,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     minHeight: 80,
     maxHeightLimit: 560,
     defaultHeight: 180,
+    compactDefaultHeight: 220,
     reserve: 120,
+    compactReserve: 140,
     resizingClass: "changes-list-resizing",
   });
   function applyChangesListHeight(height, persist = false) {

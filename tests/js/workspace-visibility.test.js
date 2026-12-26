@@ -233,11 +233,41 @@ test("mobile workspace sidebar is a drawer with backdrop and touch controls", as
   assert.ok(css.includes("@keyframes workspace-drawer-in"));
   assert.ok(css.includes("env(safe-area-inset-bottom)"));
   assert.ok(css.includes("@media (max-width: 700px)"));
-  assert.ok(css.includes("min-height: 42px;"));
+  assert.ok(css.includes("min-height: 48px;"));
   assert.ok(css.includes("font-size: 1rem;"));
   assert.ok(js.includes('$("workspace-backdrop")'));
   assert.ok(js.includes("workspaceBackdrop.addEventListener(\"click\""));
   assert.ok(js.includes('event.key === "Escape"'));
+});
+
+test("mobile Git sections keep headings and touch controls clear", async () => {
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.ok(css.includes("width: min(90vw, 380px);"));
+  assert.ok(css.includes("min-height: 32px;"));
+  assert.ok(css.includes("gap: 10px;"));
+  assert.ok(css.includes("text-overflow: ellipsis;"));
+  assert.ok(css.includes(".workspace-tab {\n    width: 44px;\n    height: 44px;"));
+  assert.ok(css.includes(".workspace-icon-button {\n    flex-basis: 44px;\n    width: 44px;\n    height: 44px;"));
+  assert.ok(css.includes(".workspace-git-open {\n    min-height: 48px;"));
+  assert.ok(css.includes("flex: 0 0 44px;\n    width: 44px;\n    min-height: 44px;\n    height: 44px;"));
+  assert.ok(css.includes(".workspace-branch-select {\n    flex: 1 1 100%;"));
+  assert.ok(css.includes("min-height: 44px;"));
+  assert.ok(js.includes("compactDefaultHeight: 360"));
+  assert.ok(js.includes("compactDefaultHeight: 220"));
+  assert.ok(js.includes("compactReserve: 300"));
+  assert.ok(js.includes("function defaultForViewport()"));
+  assert.ok(js.includes("function reserveForViewport()"));
 });
 
 test("workspace navigation uses icon buttons with accessible labels", async () => {
