@@ -67,6 +67,40 @@ test("Git changed files list has a vertical resize handle", async () => {
   assert.ok(js.includes('event.key === "ArrowDown"'));
 });
 
+test("Git stage and unstage controls use icon buttons", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  for (const id of ["workspace-stage-all", "workspace-unstage-all"]) {
+    const start = html.indexOf(`id="${id}"`);
+    assert.ok(start >= 0, `#${id} exists`);
+    const block = html.slice(start, html.indexOf("</button>", start));
+    assert.ok(block.includes("<svg"), `#${id} draws an SVG icon`);
+    assert.ok(block.includes("aria-label="), `#${id} keeps its label`);
+    assert.ok(block.includes("data-i18n-aria-label="), `#${id} is localized`);
+  }
+  assert.ok(js.includes("const stageIcon ="));
+  assert.ok(js.includes("const unstageIcon ="));
+  assert.ok(js.includes("workspace.stageFile"));
+  assert.ok(js.includes("workspace.unstageFile"));
+  assert.ok(js.includes("workspace-stage-action"));
+  assert.ok(css.includes(".workspace-mini-button svg"));
+  assert.ok(css.includes(".workspace-git-row .workspace-mini-button"));
+});
+
 test("mobile workspace sidebar is a drawer with backdrop and touch controls", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/workspace.html", import.meta.url),

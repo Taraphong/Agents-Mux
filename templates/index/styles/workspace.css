@@ -375,15 +375,27 @@ body.workspace-resizing * {
   flex: 0 0 auto;
 }
 .workspace-mini-button {
-  padding: 4px 7px;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel-hi);
   color: var(--text);
-  font-size: 0.68rem;
-  font-weight: 600;
-  line-height: 1.2;
+  line-height: 1;
   box-shadow: none;
+}
+.workspace-mini-button svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .workspace-mini-button:hover:not(:disabled),
 .workspace-mini-button:focus-visible {
@@ -805,9 +817,17 @@ body.light-theme .workspace-tab.active {
   }
   .workspace-mini-button {
     min-height: 36px;
-    padding: 6px 10px;
+    height: 36px;
+    padding: 0;
     border-radius: 8px;
-    font-size: 0.76rem;
+  }
+  .workspace-git-row .workspace-mini-button {
+    flex: 0 0 36px;
+    width: 36px;
+  }
+  .workspace-mini-button svg {
+    width: 17px;
+    height: 17px;
   }
   .workspace-commit {
     flex: 0 0 auto;

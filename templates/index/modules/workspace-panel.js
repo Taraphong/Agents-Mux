@@ -526,15 +526,17 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   }
 
   function gitListMarkup(files, withActions) {
+    const stageIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>`;
+    const unstageIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>`;
     return files
       .map((file) => {
         const selected = file.path === state.selectedPath;
         const action = !withActions
           ? ""
           : file.staged
-            ? `<button type="button" class="workspace-mini-button" data-git-action="unstage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.unstage"))}</button>`
+            ? `<button type="button" class="workspace-mini-button workspace-stage-action" data-git-action="unstage" data-git-path="${escapeHtml(file.path)}" title="${escapeHtml(t("workspace.unstageFile", { name: file.path }))}" aria-label="${escapeHtml(t("workspace.unstageFile", { name: file.path }))}">${unstageIcon}</button>`
             : file.unstaged
-              ? `<button type="button" class="workspace-mini-button" data-git-action="stage" data-git-path="${escapeHtml(file.path)}">${escapeHtml(t("workspace.stage"))}</button>`
+              ? `<button type="button" class="workspace-mini-button workspace-stage-action" data-git-action="stage" data-git-path="${escapeHtml(file.path)}" title="${escapeHtml(t("workspace.stageFile", { name: file.path }))}" aria-label="${escapeHtml(t("workspace.stageFile", { name: file.path }))}">${stageIcon}</button>`
               : "";
         const label = file.old_path
           ? `${file.old_path} → ${file.path}`
