@@ -67,6 +67,33 @@ test("Git changed files list has a vertical resize handle", async () => {
   assert.ok(js.includes('event.key === "ArrowDown"'));
 });
 
+test("Changes list and diff have a vertical resize handle", async () => {
+  const html = await readFile(
+    new URL("../../templates/index/partials/workspace.html", import.meta.url),
+    "utf8",
+  );
+  const css = await readFile(
+    new URL("../../templates/index/styles/workspace.css", import.meta.url),
+    "utf8",
+  );
+  const js = await readFile(
+    new URL(
+      "../../templates/index/modules/workspace-panel.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.ok(html.includes('id="workspace-changes-resizer"'));
+  assert.ok(html.includes('data-i18n-aria-label="workspace.changesResize"'));
+  assert.ok(css.includes(".workspace-changes-resizer {"));
+  assert.ok(css.includes("#workspace-changes-list {"));
+  assert.ok(css.includes("body.changes-list-resizing"));
+  assert.ok(js.includes("function applyChangesListHeight"));
+  assert.ok(js.includes('$("workspace-changes-resizer")'));
+  assert.ok(js.includes('resizingClass: "changes-list-resizing"'));
+});
+
 test("Changes keeps a read-only file list and Git tab owns commit controls", async () => {
   const html = await readFile(
     new URL("../../templates/index/partials/workspace.html", import.meta.url),

@@ -380,6 +380,12 @@ body.workspace-resizing * {
   min-height: 80px;
   height: var(--workspace-git-list-height, 200px);
 }
+#workspace-changes-list {
+  flex: 0 0 auto;
+  max-height: none;
+  min-height: 80px;
+  height: var(--workspace-changes-list-height, 180px);
+}
 .workspace-git-resizer {
   position: relative;
   display: flex;
@@ -392,7 +398,20 @@ body.workspace-resizing * {
   cursor: row-resize;
   touch-action: none;
 }
-.workspace-git-resizer::after {
+.workspace-changes-resizer {
+  position: relative;
+  display: flex;
+  flex: 0 0 8px;
+  align-items: center;
+  justify-content: center;
+  height: 8px;
+  margin: -4px 0;
+  border-radius: 5px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.workspace-git-resizer::after,
+.workspace-changes-resizer::after {
   content: "";
   width: 34px;
   height: 2px;
@@ -402,18 +421,24 @@ body.workspace-resizing * {
 }
 .workspace-git-resizer:hover::after,
 .workspace-git-resizer:focus-visible::after,
-body.git-list-resizing .workspace-git-resizer::after {
+body.git-list-resizing .workspace-git-resizer::after,
+.workspace-changes-resizer:hover::after,
+.workspace-changes-resizer:focus-visible::after,
+body.changes-list-resizing .workspace-changes-resizer::after {
   background: var(--muted);
 }
-.workspace-git-resizer:focus-visible {
+.workspace-git-resizer:focus-visible,
+.workspace-changes-resizer:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 1px;
 }
-body.git-list-resizing {
+body.git-list-resizing,
+body.changes-list-resizing {
   cursor: row-resize;
   user-select: none;
 }
-body.git-list-resizing * {
+body.git-list-resizing *,
+body.changes-list-resizing * {
   cursor: row-resize !important;
 }
 .workspace-git-row {
