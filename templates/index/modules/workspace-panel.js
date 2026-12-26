@@ -35,6 +35,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     git: null,
     gitLoading: false,
     gitError: "",
+    branches: null,
+    branchesLoading: false,
+    branchesError: "",
+    branchSwitchBusy: false,
     selectedPath: "",
     diff: "",
     diffPath: "",
@@ -530,15 +534,49 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     renderGitDiff(diffEl);
   }
 
+  function setBranchPlaceholder(labelKey) {
+    const select = $("workspace-git-branch");
+    select.innerHTML = `<option value="">${escapeHtml(t(labelKey))}</option>`;
+    select.disabled = true;
+  }
+
+  function renderBranchSelect() {
+    const select = $("workspace-git-branch");
+    const current = state.git && state.git.branch ? state.git.branch : "HEAD";
+    const names = (Array.isArray(state.branches) ? state.branches : [])
+      .map((item) => item && item.name)
+      .filter(Boolean);
+    if (current && !names.includes(current)) names.unshift(current);
+    const unique = [...new Set(names)];
+    if (!unique.length) {
+      setBranchPlaceholder(
+        state.branchesError ? "workspace.branchLoadError" : "workspace.branchNone",
+      );
+      return;
+    }
+    select.innerHTML = unique
+      .map(
+        (name) =>
+          `<option value="${escapeHtml(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`,
+      )
+      .join("");
+    select.disabled = Boolean(
+      state.busy ||
+        state.branchSwitchBusy ||
+        state.branchesLoading ||
+        state.branchesError,
+    );
+    select.title = state.branchesError || t("workspace.branchSelectAria");
+  }
+
   function renderGitPane() {
     const list = $("workspace-git-list");
-    const branch = $("workspace-git-branch");
     const diffEl = $("workspace-git-diff");
     const stageAll = $("workspace-stage-all");
     const unstageAll = $("workspace-unstage-all");
     const commitButton = $("workspace-commit");
     if (state.gitError) {
-      branch.textContent = "";
+      setBranchPlaceholder("workspace.branchNone");
       list.innerHTML = `<p class="workspace-hint workspace-error">${escapeHtml(state.gitError)}</p>`;
       diffEl.hidden = true;
       stageAll.disabled = true;
@@ -547,6 +585,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       return;
     }
     if (state.gitLoading && !state.git) {
+      setBranchPlaceholder("workspace.loading");
       list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.loading"))}</p>`;
       stageAll.disabled = true;
       unstageAll.disabled = true;
@@ -554,7 +593,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       return;
     }
     if (!state.git || !state.git.is_repo) {
-      branch.textContent = "";
+      setBranchPlaceholder("workspace.branchNone");
       list.innerHTML = `<p class="workspace-hint">${escapeHtml(t("workspace.gitNotRepo"))}</p>`;
       diffEl.hidden = true;
       stageAll.disabled = true;
@@ -562,9 +601,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       commitButton.disabled = true;
       return;
     }
-    branch.textContent = t("workspace.branch", {
-      branch: state.git.branch || "HEAD",
-    });
+    renderBranchSelect();
     const files = Array.isArray(state.git.files) ? state.git.files : [];
     stageAll.disabled = Boolean(state.busy) || !files.some((file) => file.unstaged);
     unstageAll.disabled = Boolean(state.busy) || !files.some((file) => file.staged);
@@ -692,6 +729,25 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     }
   }
 
+  async function loadGitBranches() {
+    if (state.branchesLoading) return;
+    state.branchesLoading = true;
+    state.branchesError = "";
+    renderGit();
+    try {
+      const data = await apiJson("/api/workspace/git/branches", {
+        cache: "no-store",
+      });
+      state.branches = Array.isArray(data.branches) ? data.branches : [];
+    } catch (error) {
+      state.branches = [];
+      state.branchesError = error.message || t("workspace.loadError");
+    } finally {
+      state.branchesLoading = false;
+      renderGit();
+    }
+  }
+
   async function loadGitStatus() {
     state.gitLoading = true;
     state.gitError = "";
@@ -740,10 +796,40 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
 
   function refreshActiveTab() {
     if (!state.open) return;
-    if (state.tab === "changes" || state.tab === "git") void loadGitStatus();
-    else if (state.filePath) void loadFileContent(state.filePath);
+    if (state.tab === "changes" || state.tab === "git") {
+      void loadGitStatus();
+      if (state.tab === "git") void loadGitBranches();
+    } else if (state.filePath) void loadFileContent(state.filePath);
     else if (state.searchQuery.trim()) void runSearch();
     else void loadFiles(state.path);
+  }
+
+  async function switchBranch(branch) {
+    if (!branch || state.branchSwitchBusy) return;
+    if (state.git && branch === state.git.branch) return;
+    state.branchSwitchBusy = true;
+    renderGit();
+    try {
+      const data = await apiJson("/api/workspace/git/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branch }),
+      });
+      state.selectedPath = "";
+      state.diff = "";
+      state.diffError = "";
+      state.diffLoading = false;
+      await loadGitStatus();
+      await loadGitBranches();
+      showNotice(t("workspace.branchSwitched", { branch: data.branch || branch }));
+    } catch (error) {
+      showNotice(error.message || t("workspace.requestError"), true);
+      await loadGitStatus();
+      await loadGitBranches();
+    } finally {
+      state.branchSwitchBusy = false;
+      renderGit();
+    }
   }
 
   async function gitAction(action, path) {
@@ -859,6 +945,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     if (open) {
       void loadDiff(open.dataset.gitFile, open.dataset.gitStaged === "1");
     }
+  });
+  $("workspace-git-branch").addEventListener("change", (event) => {
+    void switchBranch(event.target.value);
   });
   $("workspace-stage-all").addEventListener("click", () => void gitAction("stage", ""));
   $("workspace-unstage-all").addEventListener("click", () => void gitAction("unstage", ""));

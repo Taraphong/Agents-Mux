@@ -30,6 +30,9 @@ test("right sidebar and Files button show only on the chat view", async () => {
     ),
   );
   assert.ok(css.includes("grid-template-columns: var(--sidebar-width) minmax(0, 1fr);"));
+  assert.ok(
+    css.includes(".app:has(#temporary-chat:not([hidden])) .workspace-open-button"),
+  );
   assert.ok(js.includes('appRoot.classList.toggle(\n      "workspace-chat-active",'));
   assert.ok(js.includes("new MutationObserver(syncChatVisibility)"));
 });

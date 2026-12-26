@@ -271,6 +271,69 @@ def test_api_git_diff_stage_unstage_and_commit_flow(api) -> None:
     assert log.stdout.strip() == "API test commit"
 
 
+def test_git_lists_and_switches_branches(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    initial = panel.git_list_branches(root=repo)
+    current = initial["current"]
+    assert current
+    assert any(
+        item["name"] == current and item["current"] for item in initial["branches"]
+    )
+
+    git(repo, "branch", "feature/sidebar")
+    listed = panel.git_list_branches(root=repo)
+    assert "feature/sidebar" in {item["name"] for item in listed["branches"]}
+    assert listed["current"] == current
+
+    switched = panel.git_switch_branch("feature/sidebar", root=repo)
+    assert switched == {"ok": True, "branch": "feature/sidebar"}
+    assert panel.git_list_branches(root=repo)["current"] == "feature/sidebar"
+    assert panel.git_status(root=repo)["branch"] == "feature/sidebar"
+    assert panel.git_switch_branch("feature/sidebar", root=repo)["ok"] is True
+
+    for bad in ("", "missing", "--detach", "../main"):
+        with pytest.raises(ValueError):
+            panel.git_switch_branch(bad, root=repo)
+    non_repo = tmp_path_factory.mktemp("non-repo")
+    with pytest.raises(RuntimeError):
+        panel.git_list_branches(root=non_repo)
+
+
+def test_api_lists_and_switches_branches(api) -> None:
+    http, repo = api
+    initial = http.get("/api/workspace/git/branches")
+    assert initial.status_code == 200
+    current = initial.get_json()["current"]
+    assert current
+    assert current in {item["name"] for item in initial.get_json()["branches"]}
+
+    git(repo, "branch", "feature/api")
+    listed = http.get("/api/workspace/git/branches").get_json()
+    assert "feature/api" in {item["name"] for item in listed["branches"]}
+
+    switched = http.post("/api/workspace/git/checkout", json={"branch": "feature/api"})
+    assert switched.status_code == 200
+    assert switched.get_json() == {"ok": True, "branch": "feature/api"}
+    assert http.get("/api/workspace/git/status").get_json()["branch"] == ("feature/api")
+    assert "feature/api" in {
+        item["name"]
+        for item in http.get("/api/workspace/git/branches").get_json()["branches"]
+    }
+
+    required = status_message("en", "workspace_git_branch_required")
+    for payload in ({}, {"branch": ""}, {"branch": "   "}, {"branch": 42}):
+        response = http.post("/api/workspace/git/checkout", json=payload)
+        assert response.status_code == 400
+        assert response.get_json()["error"] == required
+
+    invalid = status_message("en", "workspace_git_branch_invalid")
+    for branch in ("missing", "--detach"):
+        response = http.post("/api/workspace/git/checkout", json={"branch": branch})
+        assert response.status_code == 400
+        assert response.get_json()["error"] == invalid
+
+
 def test_api_rejects_unsafe_git_paths(api) -> None:
     http, repo = api
     (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
@@ -430,6 +493,8 @@ def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
         "/api/workspace/search",
         "/api/workspace/file",
         "/api/workspace/git/status",
+        "/api/workspace/git/branches",
+        "/api/workspace/git/checkout",
         "/api/workspace/git/diff",
         "/api/workspace/git/stage",
         "/api/workspace/git/unstage",

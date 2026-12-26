@@ -152,6 +152,9 @@ STATUS_MESSAGES = {
         "workspace_git_failed": "คำสั่ง git ไม่สำเร็จ กรุณาดู system log แล้วลองใหม่",
         "workspace_git_identity": "ยังไม่ได้ตั้งชื่อและอีเมลของ git สำหรับ commit",
         "workspace_git_message_required": "กรุณาพิมพ์ข้อความ commit",
+        "workspace_git_branch_required": "กรุณาเลือก branch",
+        "workspace_git_branch_invalid": "ไม่พบ branch นี้",
+        "workspace_git_checkout_failed": "สลับ branch ไม่สำเร็จ กรุณาบันทึกหรือ stash การเปลี่ยนแปลงก่อน",
     },
     "en": {
         "invalid_key": "{label} API key is invalid or unauthorized",
@@ -295,6 +298,9 @@ STATUS_MESSAGES = {
         "workspace_git_failed": "The git command failed; check the system log and try again",
         "workspace_git_identity": "git has no user name and email configured for commits",
         "workspace_git_message_required": "Enter a commit message",
+        "workspace_git_branch_required": "Choose a branch",
+        "workspace_git_branch_invalid": "That branch was not found",
+        "workspace_git_checkout_failed": "Could not switch branch; commit or stash your changes first",
     },
 }
 

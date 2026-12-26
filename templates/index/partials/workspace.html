@@ -159,7 +159,12 @@
         hidden
       >
         <div class="workspace-git-bar">
-          <span id="workspace-git-branch" class="workspace-branch"></span>
+          <select
+            id="workspace-git-branch"
+            class="workspace-branch workspace-branch-select"
+            aria-label="สลับ branch"
+            data-i18n-aria-label="workspace.branchSelectAria"
+          ></select>
           <span class="workspace-git-bulk">
             <button
               type="button"

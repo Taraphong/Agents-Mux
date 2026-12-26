@@ -320,6 +320,25 @@ body.workspace-resizing * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.workspace-branch-select {
+  flex: 0 1 auto;
+  max-width: 55%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.72rem;
+}
+.workspace-branch-select:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.workspace-branch-select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .workspace-git-bulk {
   display: flex;
   gap: 4px;
@@ -525,6 +544,11 @@ body.light-theme .workspace-diff-remove {
   font-size: 0.76rem;
   font-weight: 600;
   box-shadow: none;
+}
+/* Keep the expand button clear of the temporary-chat shortcut that floats in
+   the top-right corner of the chat view. */
+.app:has(#temporary-chat:not([hidden])) .workspace-open-button {
+  right: 54px;
 }
 .workspace-open-button[hidden] {
   display: none !important;

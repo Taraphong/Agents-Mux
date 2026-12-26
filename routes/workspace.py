@@ -10,8 +10,10 @@ from core.workspace_panel import (
     GitUnavailableError,
     git_commit,
     git_file_diff,
+    git_list_branches,
     git_stage,
     git_status,
+    git_switch_branch,
     git_unstage,
     list_workspace_files,
     read_workspace_file,
@@ -82,6 +84,37 @@ def workspace_git_status():
         return _error("workspace_git_unavailable", 503)
     except RuntimeError:
         return _error("workspace_git_failed", 500)
+
+
+@workspace_bp.get("/api/workspace/git/branches")
+def workspace_git_branches():
+    """Return local branches and the current branch."""
+    try:
+        return jsonify(git_list_branches())
+    except GitUnavailableError:
+        return _error("workspace_git_unavailable", 503)
+    except RuntimeError:
+        return _error("workspace_git_failed", 500)
+
+
+@workspace_bp.post("/api/workspace/git/checkout")
+def workspace_git_checkout():
+    """Switch the project repository to an existing local branch."""
+    body = request.get_json(silent=True) or {}
+    branch = body.get("branch")
+    if not isinstance(branch, str) or not branch.strip():
+        return _error("workspace_git_branch_required", 400)
+    try:
+        result = git_switch_branch(branch)
+    except ValueError:
+        return _error("workspace_git_branch_invalid", 400)
+    except GitUnavailableError:
+        return _error("workspace_git_unavailable", 503)
+    except RuntimeError as exc:
+        log_event("workspace.git", "Branch switch failed", error=str(exc)[:300])
+        return _error("workspace_git_checkout_failed", 400)
+    log_event("workspace.git", "Switched branch", branch=result.get("branch"))
+    return jsonify(result)
 
 
 @workspace_bp.get("/api/workspace/git/diff")

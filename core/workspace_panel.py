@@ -346,6 +346,52 @@ def git_status(root: Path | None = None) -> dict[str, Any]:
     }
 
 
+def git_list_branches(root: Path | None = None) -> dict[str, Any]:
+    """Return local branches and the current branch."""
+    project_root = _project_root(root)
+    _require_repo(project_root)
+    result = _run_git(
+        ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        project_root,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git branches failed")
+    names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    current_result = _run_git(["symbolic-ref", "--short", "-q", "HEAD"], project_root)
+    current = current_result.stdout.strip() if current_result.returncode == 0 else ""
+    if current and current not in names:
+        names.append(current)
+    branches = [
+        {"name": name, "current": name == current}
+        for name in sorted(names, key=str.lower)
+    ]
+    return {"current": current, "detached": not current, "branches": branches}
+
+
+def git_switch_branch(branch: Any, root: Path | None = None) -> dict[str, Any]:
+    """Switch to an existing local branch."""
+    project_root = _project_root(root)
+    _require_repo(project_root)
+    text = "" if branch is None else str(branch).strip()
+    if not text or len(text) > 200 or "\x00" in text or text.startswith("-"):
+        raise ValueError("A valid branch name is required")
+    listing = git_list_branches(root=project_root)
+    if text not in {item["name"] for item in listing["branches"]}:
+        raise ValueError("The branch does not exist")
+    if listing["current"] == text:
+        return {"ok": True, "branch": text}
+    result = _run_git(["switch", text], project_root)
+    if (
+        result.returncode != 0
+        and "is not a git command" in (result.stderr or "").lower()
+    ):
+        result = _run_git(["checkout", text], project_root)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(detail or "git switch failed")
+    return {"ok": True, "branch": text}
+
+
 def _is_untracked(relative: str, root: Path) -> bool:
     result = _run_git(["ls-files", "--error-unmatch", "--", relative], root)
     return result.returncode != 0
