@@ -35,7 +35,7 @@ test("right sidebar and Files button show only on the chat view", async () => {
   assert.ok(js.includes("new MutationObserver(syncChatVisibility)"));
 });
 
-test("temporary chat and sidebar open buttons share a borderless top-right row", async () => {
+test("temporary chat button shows labelled on and off states in the top-right row", async () => {
   const chatHtml = await readFile(
     new URL("../../templates/index/partials/chat.html", import.meta.url),
     "utf8",
@@ -52,6 +52,14 @@ test("temporary chat and sidebar open buttons share a borderless top-right row",
     new URL("../../templates/index/styles/workspace.css", import.meta.url),
     "utf8",
   );
+  const navigationJs = await readFile(
+    new URL("../../templates/index/modules/navigation-page.js", import.meta.url),
+    "utf8",
+  );
+  const dictionary = await readFile(
+    new URL("../../templates/index/modules/i18n-dictionary.js", import.meta.url),
+    "utf8",
+  );
 
   const tempBlock = chatCss.slice(
     chatCss.indexOf(".temp-chat {"),
@@ -59,8 +67,12 @@ test("temporary chat and sidebar open buttons share a borderless top-right row",
   );
   assert.ok(tempBlock.includes("position: fixed;"));
   assert.ok(tempBlock.includes("right: 52px;"));
-  assert.ok(tempBlock.includes("border: 0;"));
-  assert.ok(tempBlock.includes("background: transparent;"));
+  assert.ok(tempBlock.includes("display: inline-flex;"));
+  assert.ok(tempBlock.includes("border: 1px solid var(--line);"));
+  assert.ok(tempBlock.includes("border-radius: 999px;"));
+  assert.ok(tempBlock.includes("background: var(--field-bg);"));
+  assert.ok(chatCss.includes(".temp-chat-label"));
+  assert.ok(chatCss.includes(".temp-chat-icon svg"));
   assert.ok(chatCss.includes("right: 58px;"));
   assert.ok(
     chatCss.includes(
@@ -71,7 +83,17 @@ test("temporary chat and sidebar open buttons share a borderless top-right row",
   assert.ok(!tempBlock.includes("dashed"));
   assert.ok(
     chatCss.includes(
-      ".temp-chat:hover:not(:disabled),\n.temp-chat:focus-visible {\n  color: var(--text);\n  background: transparent;",
+      ".temp-chat:hover:not(:disabled),\n.temp-chat:focus-visible {\n  color: var(--text);\n  background: var(--hover-bg);\n  border-color: var(--text);",
+    ),
+  );
+  assert.ok(
+    chatCss.includes(
+      "#temporary-chat[aria-pressed=\"true\"] {\n  border-color: var(--text);\n  background: var(--text);\n  color: #0a0a0a;",
+    ),
+  );
+  assert.ok(
+    chatCss.includes(
+      "body.light-theme #temporary-chat[aria-pressed=\"true\"] {\n  border-color: #101010;\n  background: #101010;\n  color: #ffffff;",
     ),
   );
 
@@ -95,9 +117,19 @@ test("temporary chat and sidebar open buttons share a borderless top-right row",
   );
   assert.ok(tempStart < chatHtml.indexOf('id="chat-view"'));
   assert.ok(tempMarkup.includes("<circle"));
+  assert.ok(tempMarkup.includes("temp-chat-label"));
+  assert.ok(tempMarkup.includes('data-i18n="chat.tempLabel"'));
   assert.ok(!tempMarkup.includes("temporary-chat-slash"));
   assert.ok(chatCss.includes(".app:not(.workspace-chat-active) #temporary-chat") || chatCss.includes(".app:not(.workspace-chat-active) #temporary-chat {"));
   assert.ok(workspaceHtml.includes('id="workspace-open"'));
+  assert.ok(navigationJs.includes('.querySelector(".temp-chat-label")'));
+  assert.ok(navigationJs.includes('active ? "chat.tempOn" : "chat.tempLabel"'));
+  assert.ok(navigationJs.includes("visibleLabel.textContent = t(visibleLabel.dataset.i18n)"));
+  assert.ok(dictionary.includes('"chat.tempLabel": "ชั่วคราว"'));
+  assert.ok(dictionary.includes('"chat.tempOn": "ชั่วคราว · เปิด"'));
+  assert.ok(dictionary.includes('"chat.tempLabel": "Temporary"'));
+  assert.ok(dictionary.includes('"chat.tempOn": "Temporary · on"'));
+  assert.ok(chatCss.includes("#temporary-chat {\n    position: fixed;\n    top: 8px;\n    right: 58px;\n    min-width: 40px;"));
 });
 
 test("Git changed files list has a vertical resize handle", async () => {

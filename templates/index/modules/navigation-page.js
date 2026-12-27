@@ -97,10 +97,16 @@ function applyPageMode(mode, { reloadHistory } = {}) {
 }
 function updateTemporaryIndicator() {
   const button = $("temporary-chat");
-  const label = t(getTemporaryChat() ? "chat.tempStop" : "chat.tempStart");
-  button.setAttribute("aria-pressed", String(getTemporaryChat()));
+  const active = getTemporaryChat();
+  const label = t(active ? "chat.tempStop" : "chat.tempStart");
+  button.setAttribute("aria-pressed", String(active));
   button.title = label;
   button.setAttribute("aria-label", label);
+  const visibleLabel = button.querySelector(".temp-chat-label");
+  if (visibleLabel) {
+    visibleLabel.dataset.i18n = active ? "chat.tempOn" : "chat.tempLabel";
+    visibleLabel.textContent = t(visibleLabel.dataset.i18n);
+  }
   // The shortcut is only an entry point: the other views never show it, and
   // it goes away once the conversation has its first message.
   const view = activeView();
