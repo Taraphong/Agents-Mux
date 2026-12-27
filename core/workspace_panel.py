@@ -354,7 +354,7 @@ def list_git_repos(root: Path | None = None) -> dict[str, Any]:
         kept_dirs: list[str] = []
         for name in dirnames:
             visited += 1
-            if visited > MAX_REPO_SCAN_VISITS or len(folders) >= MAX_GIT_FOLDERS:
+            if visited > MAX_REPO_SCAN_VISITS or len(repos) >= MAX_GIT_REPOS:
                 truncated = True
                 break
             candidate = current_path / name
@@ -363,10 +363,12 @@ def list_git_repos(root: Path | None = None) -> dict[str, Any]:
             if not candidate.is_dir():
                 continue
             relative = candidate.relative_to(project_root).as_posix()
-            folders.append({"path": relative})
-            if os.path.lexists(candidate / ".git") and len(repos) < MAX_GIT_REPOS:
+            if len(folders) < MAX_GIT_FOLDERS:
+                folders.append({"path": relative})
+            if os.path.lexists(candidate / ".git"):
                 if _repo_root_inside(candidate, project_root) is not None:
                     repos.append({"path": relative})
+                    continue
             if depth + 1 < MAX_REPO_SCAN_DEPTH:
                 kept_dirs.append(name)
         dirnames[:] = kept_dirs

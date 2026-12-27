@@ -684,8 +684,6 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     const select = $("workspace-git-folder");
     if (!bar || !select) return;
     const show = state.tab === "changes" || state.tab === "git";
-    bar.hidden = !show;
-    if (!show) return;
     const repos = (Array.isArray(state.gitRepos) ? state.gitRepos : []).map(
       (repo) => (repo && typeof repo.path === "string" ? repo.path : ""),
     );
@@ -703,6 +701,8 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     if (state.gitFolder && !paths.includes(state.gitFolder)) {
       paths.unshift(state.gitFolder);
     }
+    bar.hidden = !(show && paths.length > 1);
+    if (!show) return;
     select.innerHTML = paths
       .map((path) => {
         const label = path ? `/${path}` : t("workspace.root");

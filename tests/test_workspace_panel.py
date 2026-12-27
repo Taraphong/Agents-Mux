@@ -328,6 +328,41 @@ def test_git_folder_selection_uses_nested_repository(
         panel.git_status(root=repo, folder="README.md")
 
 
+def test_git_folder_listing_keeps_scanning_after_folder_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a", "b", "c"):
+        (tmp_path / name).mkdir()
+    nested = tmp_path / "c" / "repo"
+    nested.mkdir()
+    git(nested, "init", "-q")
+
+    monkeypatch.setattr(panel, "MAX_GIT_FOLDERS", 2)
+    listing = panel.list_git_repos(root=tmp_path)
+
+    assert len(listing["folders"]) == 2
+    assert "c/repo" in {item["path"] for item in listing["repos"]}
+
+
+def test_git_folder_listing_does_not_descend_into_repositories(
+    tmp_path: Path,
+) -> None:
+    outer = tmp_path / "outer"
+    inner = outer / "inner"
+    inner.mkdir(parents=True)
+    git(outer, "init", "-q")
+    git(inner, "init", "-q")
+
+    listing = panel.list_git_repos(root=tmp_path)
+
+    repos = {item["path"] for item in listing["repos"]}
+    folders = {item["path"] for item in listing["folders"]}
+    assert "outer" in repos
+    assert "outer/inner" not in repos
+    assert "outer" in folders
+    assert "outer/inner" not in folders
+
+
 def test_api_lists_repos_and_uses_selected_git_folder(api) -> None:
     http, repo = api
     nested = repo / "workspace" / "nested"

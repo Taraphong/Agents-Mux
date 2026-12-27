@@ -35,6 +35,17 @@ test("Git tab lets the user choose the repository folder", async () => {
   assert.ok(js.includes("folders.forEach((path) => {"));
   assert.ok(js.includes("function loadGitRepos"));
   assert.ok(js.includes("function renderGitFolderBar"));
+  assert.ok(js.includes("bar.hidden = !(show && paths.length > 1);"));
+  const folderBarStart = js.indexOf("function renderGitFolderBar");
+  const folderBarBlock = js.slice(
+    folderBarStart,
+    js.indexOf("function renderGitPane", folderBarStart),
+  );
+  assert.ok(
+    folderBarBlock.indexOf("const paths = [...repos];") <
+      folderBarBlock.indexOf("bar.hidden = !(show && paths.length > 1);"),
+  );
+  assert.ok(!folderBarBlock.includes("bar.hidden = !show;"));
   assert.ok(js.includes("function selectGitFolder"));
   assert.ok(js.includes("function resetGitSelection"));
   assert.ok(js.includes("?folder=${encodeURIComponent(state.gitFolder)}"));
