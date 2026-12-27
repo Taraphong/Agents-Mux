@@ -20,6 +20,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     entries: null,
     filesLoading: false,
     filesError: "",
+    filesToken: 0,
     searchQuery: "",
     searchEntries: null,
     searchTruncated: false,
@@ -43,6 +44,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     selectedStaged: false,
     diff: "",
     diffPath: "",
+    diffToken: 0,
     diffLoading: false,
     diffError: "",
     busy: false,
@@ -723,6 +725,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
 
   async function loadFiles(path = state.path) {
     const requested = path || "";
+    const token = ++state.filesToken;
     clearSearch();
     state.path = requested;
     state.filePath = "";
@@ -736,10 +739,12 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       const data = await apiJson(
         `/api/workspace/files?path=${encodeURIComponent(state.path)}`,
       );
+      if (token !== state.filesToken) return;
       state.path = data.path || "";
       state.parent = typeof data.parent === "string" ? data.parent : "";
       state.entries = Array.isArray(data.entries) ? data.entries : [];
     } catch (error) {
+      if (token !== state.filesToken) return;
       if (requested === DEFAULT_PATH && error.status === 404) {
         state.filesLoading = false;
         return await loadFiles("");
@@ -747,8 +752,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       state.entries = [];
       state.filesError = error.message || t("workspace.loadError");
     } finally {
-      state.filesLoading = false;
-      renderFiles();
+      if (token === state.filesToken) {
+        state.filesLoading = false;
+        renderFiles();
+      }
     }
   }
 
@@ -855,6 +862,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
         state.selectedPath = "";
         state.selectedStaged = false;
         state.diff = "";
+        state.diffTruncated = false;
+        state.diffLoading = false;
+        state.diffError = "";
+        state.diffToken += 1;
       } else if (selected) {
         if (state.selectedStaged && !selected.staged) {
           state.selectedStaged = false;
@@ -877,6 +888,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
 
   async function loadDiff(path, staged) {
     const stagedFlag = Boolean(staged);
+    const token = ++state.diffToken;
     state.selectedPath = path;
     state.selectedStaged = stagedFlag;
     state.diffPath = path;
@@ -888,20 +900,30 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
         `/api/workspace/git/diff?path=${encodeURIComponent(path)}&staged=${stagedFlag ? "1" : "0"}`,
         { cache: "no-store" },
       );
-      if (state.selectedPath !== path || state.selectedStaged !== stagedFlag) {
+      if (
+        token !== state.diffToken ||
+        state.selectedPath !== path ||
+        state.selectedStaged !== stagedFlag
+      ) {
         return;
       }
       state.diff = data.diff || "";
       state.diffTruncated = Boolean(data.truncated);
     } catch (error) {
-      if (state.selectedPath !== path || state.selectedStaged !== stagedFlag) {
+      if (
+        token !== state.diffToken ||
+        state.selectedPath !== path ||
+        state.selectedStaged !== stagedFlag
+      ) {
         return;
       }
       state.diff = "";
       state.diffError = error.message || t("workspace.loadError");
     } finally {
-      state.diffLoading = false;
-      renderGit();
+      if (token === state.diffToken) {
+        state.diffLoading = false;
+        renderGit();
+      }
     }
   }
 
@@ -929,8 +951,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       state.selectedPath = "";
       state.selectedStaged = false;
       state.diff = "";
+      state.diffTruncated = false;
       state.diffError = "";
       state.diffLoading = false;
+      state.diffToken += 1;
       await loadGitStatus();
       await loadGitBranches();
       showNotice(t("workspace.branchSwitched", { branch: data.branch || branch }));
@@ -963,6 +987,8 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
         if (keptSelection) await loadDiff(path, state.selectedStaged);
         else if (file && file.unstaged) await loadDiff(path, false);
         else if (file && file.staged) await loadDiff(path, true);
+      } else if (!path && state.selectedPath) {
+        void loadDiff(state.selectedPath, state.selectedStaged);
       }
     } catch (error) {
       showNotice(error.message || t("workspace.requestError"), true);
@@ -993,6 +1019,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       state.selectedPath = "";
       state.selectedStaged = false;
       state.diff = "";
+      state.diffTruncated = false;
+      state.diffError = "";
+      state.diffLoading = false;
+      state.diffToken += 1;
       await loadGitStatus();
       showNotice(t("workspace.committed", { commit: data.commit || "" }));
     } catch (error) {

@@ -427,6 +427,23 @@ def test_search_matches_names_and_hides_secrets_and_runtime_state(
         panel.search_workspace_files("x" * 201, root=tmp_path)
 
 
+def test_search_stops_when_visit_budget_is_reached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for index in range(10):
+        folder = tmp_path / f"match-dir-{index}"
+        folder.mkdir()
+        (folder / f"match-file-{index}.txt").write_text("x\n", encoding="utf-8")
+
+    monkeypatch.setattr(panel, "MAX_SEARCH_VISITS", 4)
+    result = panel.search_workspace_files("match", root=tmp_path)
+
+    assert result["truncated"] is True
+    assert result["entries"]
+    assert len(result["entries"]) < 10
+    assert any(entry["path"].startswith("match-") for entry in result["entries"])
+
+
 def test_api_searches_files_and_hides_blocked_paths(api) -> None:
     http, repo = api
     (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")

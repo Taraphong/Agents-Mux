@@ -43,6 +43,7 @@ BLOCKED_PREFIXES = (".app-", ".env.", "scheduled-jobs.json")
 MAX_DIFF_CHARS = 120_000
 MAX_FILE_BYTES = 200_000
 MAX_SEARCH_RESULTS = 100
+MAX_SEARCH_VISITS = 50_000
 GIT_TIMEOUT_SECONDS = 15
 
 
@@ -147,12 +148,21 @@ def search_workspace_files(
     needle = text.casefold()
     entries: list[dict[str, Any]] = []
     truncated = False
+    visited = 0
     for current, dirnames, filenames in os.walk(
         project_root, topdown=True, followlinks=False
     ):
+        visited += 1
+        if visited > MAX_SEARCH_VISITS:
+            truncated = True
+            break
         current_path = Path(current)
         kept_dirs: list[str] = []
         for name in dirnames:
+            visited += 1
+            if visited > MAX_SEARCH_VISITS:
+                truncated = True
+                break
             candidate = current_path / name
             if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
                 continue
@@ -173,6 +183,10 @@ def search_workspace_files(
         if truncated:
             break
         for name in filenames:
+            visited += 1
+            if visited > MAX_SEARCH_VISITS:
+                truncated = True
+                break
             candidate = current_path / name
             if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
                 continue
