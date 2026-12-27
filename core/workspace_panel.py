@@ -47,6 +47,7 @@ MAX_SEARCH_VISITS = 50_000
 MAX_REPO_SCAN_VISITS = 5_000
 MAX_REPO_SCAN_DEPTH = 6
 MAX_GIT_REPOS = 50
+MAX_GIT_FOLDERS = 200
 GIT_TIMEOUT_SECONDS = 15
 
 
@@ -334,14 +335,16 @@ def _parse_branch(line: str) -> tuple[str, bool]:
 
 
 def list_git_repos(root: Path | None = None) -> dict[str, Any]:
-    """List the project folder and nested folders that are Git repositories."""
+    """List the project folders and the ones that are Git repositories."""
     project_root = _project_root(root)
     repos: list[dict[str, str]] = []
+    folders: list[dict[str, str]] = []
     truncated = False
     if not project_root.is_dir():
-        return {"repos": repos, "truncated": truncated}
+        return {"repos": repos, "folders": folders, "truncated": truncated}
     if _repo_root_inside(project_root, project_root) is not None:
         repos.append({"path": ""})
+    folders.append({"path": ""})
     visited = 0
     for current, dirnames, _filenames in os.walk(
         project_root, topdown=True, followlinks=False
@@ -351,7 +354,7 @@ def list_git_repos(root: Path | None = None) -> dict[str, Any]:
         kept_dirs: list[str] = []
         for name in dirnames:
             visited += 1
-            if visited > MAX_REPO_SCAN_VISITS or len(repos) >= MAX_GIT_REPOS:
+            if visited > MAX_REPO_SCAN_VISITS or len(folders) >= MAX_GIT_FOLDERS:
                 truncated = True
                 break
             candidate = current_path / name
@@ -359,19 +362,19 @@ def list_git_repos(root: Path | None = None) -> dict[str, Any]:
                 continue
             if not candidate.is_dir():
                 continue
-            if os.path.lexists(candidate / ".git"):
+            relative = candidate.relative_to(project_root).as_posix()
+            folders.append({"path": relative})
+            if os.path.lexists(candidate / ".git") and len(repos) < MAX_GIT_REPOS:
                 if _repo_root_inside(candidate, project_root) is not None:
-                    repos.append(
-                        {"path": candidate.relative_to(project_root).as_posix()}
-                    )
-                continue
+                    repos.append({"path": relative})
             if depth + 1 < MAX_REPO_SCAN_DEPTH:
                 kept_dirs.append(name)
         dirnames[:] = kept_dirs
         if truncated:
             break
     repos[1:] = sorted(repos[1:], key=lambda item: item["path"].lower())
-    return {"repos": repos, "truncated": truncated}
+    folders[1:] = sorted(folders[1:], key=lambda item: item["path"].lower())
+    return {"repos": repos, "folders": folders, "truncated": truncated}
 
 
 def git_status(root: Path | None = None, folder: Any = None) -> dict[str, Any]:

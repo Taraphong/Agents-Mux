@@ -79,7 +79,7 @@ def workspace_file():
 
 @workspace_bp.get("/api/workspace/git/repos")
 def workspace_git_repos():
-    """List Git repositories inside the project folder."""
+    """List project folders and the ones that are Git repositories."""
     try:
         return jsonify(list_git_repos())
     except GitUnavailableError:

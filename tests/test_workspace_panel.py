@@ -285,6 +285,9 @@ def test_git_folder_selection_uses_nested_repository(
 
     repos = panel.list_git_repos(root=repo)
     assert [item["path"] for item in repos["repos"]] == ["", "workspace/nested"]
+    assert {"", "src", "workspace", "workspace/nested"} <= {
+        item["path"] for item in repos["folders"]
+    }
     assert repos["truncated"] is False
 
     status = panel.git_status(root=repo, folder="workspace/nested")
@@ -313,6 +316,9 @@ def test_git_folder_selection_uses_nested_repository(
     assert panel.git_status(root=plain, folder="notes")["is_repo"] is False
     with pytest.raises(RuntimeError):
         panel.git_stage(None, root=plain, folder="notes")
+    plain_listing = panel.list_git_repos(root=plain)
+    assert plain_listing["repos"] == []
+    assert [item["path"] for item in plain_listing["folders"]] == ["", "notes"]
     for bad in ("../outside", ".git", "workspace/../.."):
         with pytest.raises(ValueError):
             panel.git_status(root=repo, folder=bad)
@@ -339,6 +345,8 @@ def test_api_lists_repos_and_uses_selected_git_folder(api) -> None:
         "",
         "workspace/nested",
     ]
+    assert "" in {item["path"] for item in repos.get_json()["folders"]}
+    assert "workspace/nested" in {item["path"] for item in repos.get_json()["folders"]}
 
     status = http.get("/api/workspace/git/status?folder=workspace/nested")
     assert status.status_code == 200

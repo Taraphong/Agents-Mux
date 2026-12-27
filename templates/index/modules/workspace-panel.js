@@ -36,6 +36,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     fileError: "",
     gitFolder: localStorage.getItem(gitFolderStorageKey) || "",
     gitRepos: [],
+    gitFolders: [],
     gitReposToken: 0,
     gitReposLoading: false,
     gitReposError: "",
@@ -682,14 +683,23 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     const bar = $("workspace-git-folderbar");
     const select = $("workspace-git-folder");
     if (!bar || !select) return;
-    const repos = Array.isArray(state.gitRepos) ? state.gitRepos : [];
-    const show =
-      (state.tab === "changes" || state.tab === "git") && repos.length > 1;
+    const show = state.tab === "changes" || state.tab === "git";
     bar.hidden = !show;
     if (!show) return;
-    const paths = repos.map((repo) =>
-      repo && typeof repo.path === "string" ? repo.path : "",
+    const repos = (Array.isArray(state.gitRepos) ? state.gitRepos : []).map(
+      (repo) => (repo && typeof repo.path === "string" ? repo.path : ""),
     );
+    const folders = (Array.isArray(state.gitFolders)
+      ? state.gitFolders
+      : []
+    ).map((folder) =>
+      folder && typeof folder.path === "string" ? folder.path : "",
+    );
+    const paths = [...repos];
+    if (!paths.includes("")) paths.unshift("");
+    folders.forEach((path) => {
+      if (!paths.includes(path)) paths.push(path);
+    });
     if (state.gitFolder && !paths.includes(state.gitFolder)) {
       paths.unshift(state.gitFolder);
     }
@@ -881,11 +891,16 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       });
       if (token !== state.gitReposToken) return;
       state.gitRepos = Array.isArray(data.repos) ? data.repos : [];
-      const paths = state.gitRepos.map((repo) =>
-        repo && typeof repo.path === "string" ? repo.path : "",
-      );
-      if (paths.length && !paths.includes(state.gitFolder)) {
-        state.gitFolder = paths.includes("") ? "" : paths[0];
+      state.gitFolders = Array.isArray(data.folders) ? data.folders : [];
+      const paths = new Set([""]);
+      state.gitRepos.forEach((repo) => {
+        if (repo && typeof repo.path === "string") paths.add(repo.path);
+      });
+      state.gitFolders.forEach((folder) => {
+        if (folder && typeof folder.path === "string") paths.add(folder.path);
+      });
+      if (!paths.has(state.gitFolder)) {
+        state.gitFolder = "";
         localStorage.setItem(gitFolderStorageKey, state.gitFolder);
         resetGitSelection();
         state.git = null;
@@ -901,6 +916,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     } catch (error) {
       if (token !== state.gitReposToken) return;
       state.gitRepos = [];
+      state.gitFolders = [];
       state.gitReposError = error.message || t("workspace.loadError");
     } finally {
       if (token === state.gitReposToken) {

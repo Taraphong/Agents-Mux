@@ -29,6 +29,10 @@ test("Git tab lets the user choose the repository folder", async () => {
   assert.ok(css.includes(".workspace-folder-select {"));
   assert.ok(js.includes("/api/workspace/git/repos"));
   assert.ok(js.includes("ai-control-center-workspace-git-folder"));
+  assert.ok(js.includes("gitFolders: []"));
+  assert.ok(js.includes("state.gitFolders = Array.isArray(data.folders)"));
+  assert.ok(js.includes('if (!paths.includes("")) paths.unshift("");'));
+  assert.ok(js.includes("folders.forEach((path) => {"));
   assert.ok(js.includes("function loadGitRepos"));
   assert.ok(js.includes("function renderGitFolderBar"));
   assert.ok(js.includes("function selectGitFolder"));
