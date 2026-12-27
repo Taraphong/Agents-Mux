@@ -8,6 +8,7 @@ from core.log import log_event
 from core.messages import request_language, status_message
 from core.workspace_panel import (
     GitUnavailableError,
+    InvalidGitFolderError,
     git_commit,
     git_file_diff,
     git_list_branches,
@@ -15,6 +16,7 @@ from core.workspace_panel import (
     git_status,
     git_switch_branch,
     git_unstage,
+    list_git_repos,
     list_workspace_files,
     read_workspace_file,
     search_workspace_files,
@@ -75,11 +77,26 @@ def workspace_file():
         return _error("workspace_file_read_failed", 500)
 
 
+@workspace_bp.get("/api/workspace/git/repos")
+def workspace_git_repos():
+    """List Git repositories inside the project folder."""
+    try:
+        return jsonify(list_git_repos())
+    except GitUnavailableError:
+        return _error("workspace_git_unavailable", 503)
+    except RuntimeError:
+        return _error("workspace_git_failed", 500)
+
+
 @workspace_bp.get("/api/workspace/git/status")
 def workspace_git_status():
-    """Return git branch and changed files."""
+    """Return git branch and changed files for the chosen folder."""
     try:
-        return jsonify(git_status())
+        return jsonify(git_status(folder=request.args.get("folder", "")))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except GitUnavailableError:
         return _error("workspace_git_unavailable", 503)
     except RuntimeError:
@@ -88,9 +105,13 @@ def workspace_git_status():
 
 @workspace_bp.get("/api/workspace/git/branches")
 def workspace_git_branches():
-    """Return local branches and the current branch."""
+    """Return local branches and the current branch for the chosen folder."""
     try:
-        return jsonify(git_list_branches())
+        return jsonify(git_list_branches(folder=request.args.get("folder", "")))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except GitUnavailableError:
         return _error("workspace_git_unavailable", 503)
     except RuntimeError:
@@ -105,7 +126,11 @@ def workspace_git_checkout():
     if not isinstance(branch, str) or not branch.strip():
         return _error("workspace_git_branch_required", 400)
     try:
-        result = git_switch_branch(branch)
+        result = git_switch_branch(branch, folder=body.get("folder"))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except ValueError:
         return _error("workspace_git_branch_invalid", 400)
     except GitUnavailableError:
@@ -122,8 +147,13 @@ def workspace_git_diff():
     """Return the diff for one changed file."""
     path = request.args.get("path", "")
     staged = _parse_bool(request.args.get("staged"))
+    folder = request.args.get("folder", "")
     try:
-        return jsonify(git_file_diff(path, staged=staged))
+        return jsonify(git_file_diff(path, staged=staged, folder=folder))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except ValueError:
         return _error("workspace_path_invalid", 400)
     except GitUnavailableError:
@@ -137,7 +167,11 @@ def workspace_git_stage():
     """Stage one file, or every change when no path is sent."""
     body = request.get_json(silent=True) or {}
     try:
-        result = git_stage(body.get("path"))
+        result = git_stage(body.get("path"), folder=body.get("folder"))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except ValueError:
         return _error("workspace_path_invalid", 400)
     except GitUnavailableError:
@@ -153,7 +187,11 @@ def workspace_git_unstage():
     """Unstage one file, or every staged change when no path is sent."""
     body = request.get_json(silent=True) or {}
     try:
-        result = git_unstage(body.get("path"))
+        result = git_unstage(body.get("path"), folder=body.get("folder"))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except ValueError:
         return _error("workspace_path_invalid", 400)
     except GitUnavailableError:
@@ -172,7 +210,11 @@ def workspace_git_commit_route():
     if not isinstance(message, str) or not message.strip():
         return _error("workspace_git_message_required", 400)
     try:
-        result = git_commit(message)
+        result = git_commit(message, folder=body.get("folder"))
+    except (InvalidGitFolderError, NotADirectoryError):
+        return _error("workspace_path_invalid", 400)
+    except FileNotFoundError:
+        return _error("workspace_path_not_found", 404)
     except ValueError:
         return _error("workspace_git_message_required", 400)
     except GitUnavailableError:

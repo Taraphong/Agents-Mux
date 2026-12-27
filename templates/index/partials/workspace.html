@@ -125,6 +125,24 @@
         ></button>
       </div>
       <div
+        class="workspace-git-folderbar"
+        id="workspace-git-folderbar"
+        hidden
+      >
+        <label
+          class="workspace-folder-label"
+          for="workspace-git-folder"
+          data-i18n="workspace.gitFolder"
+          >โฟลเดอร์ Git</label
+        >
+        <select
+          id="workspace-git-folder"
+          class="workspace-branch workspace-branch-select workspace-folder-select"
+          aria-label="เลือกโฟลเดอร์สำหรับ Git"
+          data-i18n-aria-label="workspace.gitFolderAria"
+        ></select>
+      </div>
+      <div
         id="workspace-files-pane"
         class="workspace-pane active"
         role="tabpanel"

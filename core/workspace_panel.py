@@ -44,11 +44,18 @@ MAX_DIFF_CHARS = 120_000
 MAX_FILE_BYTES = 200_000
 MAX_SEARCH_RESULTS = 100
 MAX_SEARCH_VISITS = 50_000
+MAX_REPO_SCAN_VISITS = 5_000
+MAX_REPO_SCAN_DEPTH = 6
+MAX_GIT_REPOS = 50
 GIT_TIMEOUT_SECONDS = 15
 
 
 class GitUnavailableError(RuntimeError):
     """Raised when the git command is missing or cannot be started."""
+
+
+class InvalidGitFolderError(ValueError):
+    """Raised when the chosen git folder is outside the project or blocked."""
 
 
 def _project_root(root: Path | None) -> Path:
@@ -265,15 +272,42 @@ def _run_git(
         raise RuntimeError("Git command timed out") from exc
 
 
-def _require_repo(root: Path) -> None:
-    result = _run_git(["rev-parse", "--is-inside-work-tree"], root)
-    if result.returncode != 0 or result.stdout.strip() != "true":
+def _repo_root_inside(target: Path, project_root: Path) -> Path | None:
+    """Return the repository top level that holds target, or None when target
+    is not in a work tree or that repository is outside the project folder."""
+    result = _run_git(["rev-parse", "--show-toplevel"], target)
+    if result.returncode != 0:
+        return None
+    raw = result.stdout.strip()
+    if not raw:
+        return None
+    repo_text = os.path.normpath(os.path.realpath(raw))
+    project_text = os.path.normpath(os.path.realpath(str(project_root)))
+    if repo_text != project_text and not repo_text.startswith(project_text + os.sep):
+        return None
+    return Path(repo_text)
+
+
+def _git_folder(folder: Any, project_root: Path) -> tuple[str, Path]:
+    """Resolve the chosen project-relative git folder."""
+    try:
+        relative, absolute = _resolve_relative(folder, project_root)
+    except ValueError as exc:
+        raise InvalidGitFolderError(str(exc)) from exc
+    if not absolute.exists():
+        raise FileNotFoundError(relative or ".")
+    if not absolute.is_dir():
+        raise NotADirectoryError(relative)
+    return relative, absolute
+
+
+def _require_git_repo(project_root: Path, folder: Any = None) -> tuple[Path, str]:
+    """Return the repository top level and chosen folder for git actions."""
+    relative, absolute = _git_folder(folder, project_root)
+    repo_root = _repo_root_inside(absolute, project_root)
+    if repo_root is None:
         raise RuntimeError("The project folder is not a Git repository")
-
-
-def _is_repo(root: Path) -> bool:
-    result = _run_git(["rev-parse", "--is-inside-work-tree"], root)
-    return result.returncode == 0 and result.stdout.strip() == "true"
+    return repo_root, relative
 
 
 def _safe_status_path(path: str) -> bool:
@@ -299,14 +333,63 @@ def _parse_branch(line: str) -> tuple[str, bool]:
     return match or "HEAD", False
 
 
-def git_status(root: Path | None = None) -> dict[str, Any]:
+def list_git_repos(root: Path | None = None) -> dict[str, Any]:
+    """List the project folder and nested folders that are Git repositories."""
+    project_root = _project_root(root)
+    repos: list[dict[str, str]] = []
+    truncated = False
+    if not project_root.is_dir():
+        return {"repos": repos, "truncated": truncated}
+    if _repo_root_inside(project_root, project_root) is not None:
+        repos.append({"path": ""})
+    visited = 0
+    for current, dirnames, _filenames in os.walk(
+        project_root, topdown=True, followlinks=False
+    ):
+        current_path = Path(current)
+        depth = len(current_path.relative_to(project_root).parts)
+        kept_dirs: list[str] = []
+        for name in dirnames:
+            visited += 1
+            if visited > MAX_REPO_SCAN_VISITS or len(repos) >= MAX_GIT_REPOS:
+                truncated = True
+                break
+            candidate = current_path / name
+            if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
+                continue
+            if not candidate.is_dir():
+                continue
+            if os.path.lexists(candidate / ".git"):
+                if _repo_root_inside(candidate, project_root) is not None:
+                    repos.append(
+                        {"path": candidate.relative_to(project_root).as_posix()}
+                    )
+                continue
+            if depth + 1 < MAX_REPO_SCAN_DEPTH:
+                kept_dirs.append(name)
+        dirnames[:] = kept_dirs
+        if truncated:
+            break
+    repos[1:] = sorted(repos[1:], key=lambda item: item["path"].lower())
+    return {"repos": repos, "truncated": truncated}
+
+
+def git_status(root: Path | None = None, folder: Any = None) -> dict[str, Any]:
     """Return the branch and changed files from git status."""
     project_root = _project_root(root)
-    if not _is_repo(project_root):
-        return {"is_repo": False, "branch": "", "detached": False, "files": []}
+    relative, absolute = _git_folder(folder, project_root)
+    repo_root = _repo_root_inside(absolute, project_root)
+    if repo_root is None:
+        return {
+            "is_repo": False,
+            "branch": "",
+            "detached": False,
+            "files": [],
+            "folder": relative,
+        }
     result = _run_git(
         ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all"],
-        project_root,
+        repo_root,
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "git status failed")
@@ -357,21 +440,22 @@ def git_status(root: Path | None = None) -> dict[str, Any]:
         "branch": branch,
         "detached": detached,
         "files": files,
+        "folder": relative,
     }
 
 
-def git_list_branches(root: Path | None = None) -> dict[str, Any]:
+def git_list_branches(root: Path | None = None, folder: Any = None) -> dict[str, Any]:
     """Return local branches and the current branch."""
     project_root = _project_root(root)
-    _require_repo(project_root)
+    repo_root, _relative = _require_git_repo(project_root, folder)
     result = _run_git(
         ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-        project_root,
+        repo_root,
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "git branches failed")
     names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    current_result = _run_git(["symbolic-ref", "--short", "-q", "HEAD"], project_root)
+    current_result = _run_git(["symbolic-ref", "--short", "-q", "HEAD"], repo_root)
     current = current_result.stdout.strip() if current_result.returncode == 0 else ""
     if current and current not in names:
         names.append(current)
@@ -382,24 +466,26 @@ def git_list_branches(root: Path | None = None) -> dict[str, Any]:
     return {"current": current, "detached": not current, "branches": branches}
 
 
-def git_switch_branch(branch: Any, root: Path | None = None) -> dict[str, Any]:
+def git_switch_branch(
+    branch: Any, root: Path | None = None, folder: Any = None
+) -> dict[str, Any]:
     """Switch to an existing local branch."""
     project_root = _project_root(root)
-    _require_repo(project_root)
+    repo_root, relative = _require_git_repo(project_root, folder)
     text = "" if branch is None else str(branch).strip()
     if not text or len(text) > 200 or "\x00" in text or text.startswith("-"):
         raise ValueError("A valid branch name is required")
-    listing = git_list_branches(root=project_root)
+    listing = git_list_branches(root=project_root, folder=relative)
     if text not in {item["name"] for item in listing["branches"]}:
         raise ValueError("The branch does not exist")
     if listing["current"] == text:
         return {"ok": True, "branch": text}
-    result = _run_git(["switch", text], project_root)
+    result = _run_git(["switch", text], repo_root)
     if (
         result.returncode != 0
         and "is not a git command" in (result.stderr or "").lower()
     ):
-        result = _run_git(["checkout", text], project_root)
+        result = _run_git(["checkout", text], repo_root)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(detail or "git switch failed")
@@ -412,12 +498,15 @@ def _is_untracked(relative: str, root: Path) -> bool:
 
 
 def git_file_diff(
-    relative_path: str, staged: bool = False, root: Path | None = None
+    relative_path: str,
+    staged: bool = False,
+    root: Path | None = None,
+    folder: Any = None,
 ) -> dict[str, Any]:
     """Return the unified diff for one changed project file."""
     project_root = _project_root(root)
-    _require_repo(project_root)
-    relative, absolute = _resolve_relative(relative_path, project_root)
+    repo_root, _folder = _require_git_repo(project_root, folder)
+    relative, absolute = _resolve_relative(relative_path, repo_root)
     if not relative:
         raise ValueError("A file path is required")
     if not absolute.exists() and not staged:
@@ -425,22 +514,20 @@ def git_file_diff(
         pass
     diff_text = ""
     if staged:
-        result = _run_git(
-            ["diff", "--cached", "--no-color", "--", relative], project_root
-        )
+        result = _run_git(["diff", "--cached", "--no-color", "--", relative], repo_root)
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or "git diff failed")
         diff_text = result.stdout
-    elif _is_untracked(relative, project_root):
+    elif _is_untracked(relative, repo_root):
         result = _run_git(
             ["diff", "--no-index", "--no-color", "--", os.devnull, relative],
-            project_root,
+            repo_root,
         )
         if result.returncode not in {0, 1}:
             raise RuntimeError(result.stderr.strip() or "git diff failed")
         diff_text = result.stdout
     else:
-        result = _run_git(["diff", "--no-color", "--", relative], project_root)
+        result = _run_git(["diff", "--no-color", "--", relative], repo_root)
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or "git diff failed")
         diff_text = result.stdout
@@ -462,45 +549,51 @@ def _path_argument(relative_path: Any, root: Path) -> str | None:
     return relative or None
 
 
-def git_stage(relative_path: Any = None, root: Path | None = None) -> dict[str, Any]:
+def git_stage(
+    relative_path: Any = None, root: Path | None = None, folder: Any = None
+) -> dict[str, Any]:
     """Stage one file or every change in the repository."""
     project_root = _project_root(root)
-    _require_repo(project_root)
-    relative = _path_argument(relative_path, project_root)
+    repo_root, _folder = _require_git_repo(project_root, folder)
+    relative = _path_argument(relative_path, repo_root)
     args = ["add", "-A"] if relative is None else ["add", "-A", "--", relative]
-    result = _run_git(args, project_root)
+    result = _run_git(args, repo_root)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "git add failed")
     return {"ok": True, "path": relative or ""}
 
 
-def git_unstage(relative_path: Any = None, root: Path | None = None) -> dict[str, Any]:
+def git_unstage(
+    relative_path: Any = None, root: Path | None = None, folder: Any = None
+) -> dict[str, Any]:
     """Unstage one file or every staged change."""
     project_root = _project_root(root)
-    _require_repo(project_root)
-    relative = _path_argument(relative_path, project_root)
+    repo_root, _folder = _require_git_repo(project_root, folder)
+    relative = _path_argument(relative_path, repo_root)
     target = relative if relative is not None else "."
-    result = _run_git(["restore", "--staged", "--", target], project_root)
+    result = _run_git(["restore", "--staged", "--", target], repo_root)
     if result.returncode != 0:
-        result = _run_git(["reset", "-q", "--", target], project_root)
+        result = _run_git(["reset", "-q", "--", target], repo_root)
     if result.returncode != 0:
         # A repository without an initial commit has no HEAD to reset from.
-        result = _run_git(["rm", "--cached", "-r", "-q", "--", target], project_root)
+        result = _run_git(["rm", "--cached", "-r", "-q", "--", target], repo_root)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "git unstage failed")
     return {"ok": True, "path": relative or ""}
 
 
-def git_commit(message: Any, root: Path | None = None) -> dict[str, Any]:
+def git_commit(
+    message: Any, root: Path | None = None, folder: Any = None
+) -> dict[str, Any]:
     """Create a commit with the given message in the project repository."""
     project_root = _project_root(root)
-    _require_repo(project_root)
+    repo_root, _folder = _require_git_repo(project_root, folder)
     text = "" if message is None else str(message).strip()
     if not text:
         raise ValueError("A commit message is required")
     if "\x00" in text or len(text) > 2000:
         raise ValueError("The commit message is invalid or too long")
-    result = _run_git(["commit", "-m", text], project_root)
+    result = _run_git(["commit", "-m", text], repo_root)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         if (
@@ -509,6 +602,6 @@ def git_commit(message: Any, root: Path | None = None) -> dict[str, Any]:
         ):
             raise RuntimeError("Git user name and email are not configured")
         raise RuntimeError(detail or "git commit failed")
-    rev = _run_git(["rev-parse", "--short", "HEAD"], project_root)
+    rev = _run_git(["rev-parse", "--short", "HEAD"], repo_root)
     commit = rev.stdout.strip() if rev.returncode == 0 else ""
     return {"ok": True, "commit": commit, "message": text}

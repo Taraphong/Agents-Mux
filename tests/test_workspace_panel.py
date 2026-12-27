@@ -271,6 +271,120 @@ def test_api_git_diff_stage_unstage_and_commit_flow(api) -> None:
     assert log.stdout.strip() == "API test commit"
 
 
+def test_git_folder_selection_uses_nested_repository(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    nested = repo / "workspace" / "nested"
+    nested.mkdir(parents=True)
+    git(nested, "init", "-q")
+    git(nested, "config", "user.email", "sidebar@test.invalid")
+    git(nested, "config", "user.name", "Sidebar Test")
+    (nested / "file.txt").write_text("first\n", encoding="utf-8")
+    git(nested, "add", "-A")
+    git(nested, "commit", "-q", "-m", "Nested init")
+
+    repos = panel.list_git_repos(root=repo)
+    assert [item["path"] for item in repos["repos"]] == ["", "workspace/nested"]
+    assert repos["truncated"] is False
+
+    status = panel.git_status(root=repo, folder="workspace/nested")
+    assert status["is_repo"] is True
+    assert status["branch"]
+    assert status["folder"] == "workspace/nested"
+
+    (nested / "file.txt").write_text("second\n", encoding="utf-8")
+    files = {
+        item["path"]: item
+        for item in panel.git_status(root=repo, folder="workspace/nested")["files"]
+    }
+    assert files["file.txt"]["unstaged"] is True
+    diff = panel.git_file_diff("file.txt", root=repo, folder="workspace/nested")
+    assert "second" in diff["diff"]
+
+    panel.git_stage("file.txt", root=repo, folder="workspace/nested")
+    committed = panel.git_commit("Nested change", root=repo, folder="workspace/nested")
+    assert committed["commit"]
+    assert panel.git_status(root=repo, folder="workspace/nested")["files"] == []
+    branches = panel.git_list_branches(root=repo, folder="workspace/nested")
+    assert branches["current"]
+
+    plain = tmp_path_factory.mktemp("plain")
+    (plain / "notes").mkdir()
+    assert panel.git_status(root=plain, folder="notes")["is_repo"] is False
+    with pytest.raises(RuntimeError):
+        panel.git_stage(None, root=plain, folder="notes")
+    for bad in ("../outside", ".git", "workspace/../.."):
+        with pytest.raises(ValueError):
+            panel.git_status(root=repo, folder=bad)
+    with pytest.raises(FileNotFoundError):
+        panel.git_status(root=repo, folder="workspace/missing")
+    with pytest.raises(NotADirectoryError):
+        panel.git_status(root=repo, folder="README.md")
+
+
+def test_api_lists_repos_and_uses_selected_git_folder(api) -> None:
+    http, repo = api
+    nested = repo / "workspace" / "nested"
+    nested.mkdir(parents=True)
+    git(nested, "init", "-q")
+    git(nested, "config", "user.email", "sidebar@test.invalid")
+    git(nested, "config", "user.name", "Sidebar Test")
+    (nested / "note.txt").write_text("one\n", encoding="utf-8")
+    git(nested, "add", "-A")
+    git(nested, "commit", "-q", "-m", "Nested init")
+
+    repos = http.get("/api/workspace/git/repos")
+    assert repos.status_code == 200
+    assert [item["path"] for item in repos.get_json()["repos"]] == [
+        "",
+        "workspace/nested",
+    ]
+
+    status = http.get("/api/workspace/git/status?folder=workspace/nested")
+    assert status.status_code == 200
+    assert status.get_json()["is_repo"] is True
+    assert status.get_json()["folder"] == "workspace/nested"
+
+    (nested / "note.txt").write_text("two\n", encoding="utf-8")
+    diff = http.get("/api/workspace/git/diff?path=note.txt&folder=workspace/nested")
+    assert diff.status_code == 200
+    assert "two" in diff.get_json()["diff"]
+
+    staged = http.post(
+        "/api/workspace/git/stage",
+        json={"path": "note.txt", "folder": "workspace/nested"},
+    )
+    assert staged.status_code == 200
+    branches = http.get("/api/workspace/git/branches?folder=workspace/nested")
+    assert branches.status_code == 200
+    assert branches.get_json()["current"]
+
+    committed = http.post(
+        "/api/workspace/git/commit",
+        json={"message": "Folder commit", "folder": "workspace/nested"},
+    )
+    assert committed.status_code == 200
+    assert committed.get_json()["commit"]
+    log = subprocess.run(
+        ["git", "-C", str(nested), "log", "-1", "--pretty=%s"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert log.stdout.strip() == "Folder commit"
+
+    invalid = status_message("en", "workspace_path_invalid")
+    for bad in ("../outside", ".git"):
+        response = http.get(f"/api/workspace/git/status?folder={bad}")
+        assert response.status_code == 400, bad
+        assert response.get_json()["error"] == invalid
+    missing = http.get("/api/workspace/git/status?folder=workspace/missing")
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == status_message(
+        "en", "workspace_path_not_found"
+    )
+
+
 def test_git_lists_and_switches_branches(
     repo: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
@@ -509,6 +623,7 @@ def test_workspace_routes_are_registered_on_full_app(monkeypatch) -> None:
         "/api/workspace/files",
         "/api/workspace/search",
         "/api/workspace/file",
+        "/api/workspace/git/repos",
         "/api/workspace/git/status",
         "/api/workspace/git/branches",
         "/api/workspace/git/checkout",

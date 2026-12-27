@@ -373,6 +373,25 @@ body.workspace-resizing * {
   opacity: 0.55;
   cursor: default;
 }
+.workspace-git-folderbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.workspace-folder-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.workspace-folder-select {
+  flex: 1 1 160px;
+  max-width: 100%;
+  min-width: 0;
+}
 .workspace-git-bulk {
   display: flex;
   gap: 4px;
@@ -875,6 +894,14 @@ body.light-theme .workspace-tab.active {
     padding: 10px;
     border-radius: 10px;
     font-size: 0.75rem;
+  }
+  .workspace-git-folderbar {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .workspace-folder-label {
+    flex: 1 1 100%;
+    font-size: 0.8rem;
   }
   .workspace-branch-select {
     flex: 1 1 100%;

@@ -4,6 +4,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   const appRoot = document.querySelector(".app");
   const storageKey = "ai-control-center-workspace-panel-open";
   const widthStorageKey = "ai-control-center-workspace-panel-width";
+  const gitFolderStorageKey = "ai-control-center-workspace-git-folder";
   const PANEL_MIN_WIDTH = 240;
   const PANEL_MAX_WIDTH = 560;
   const PANEL_DEFAULT_WIDTH = 310;
@@ -33,12 +34,19 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     fileTruncated: false,
     fileLoading: false,
     fileError: "",
+    gitFolder: localStorage.getItem(gitFolderStorageKey) || "",
+    gitRepos: [],
+    gitReposToken: 0,
+    gitReposLoading: false,
+    gitReposError: "",
     git: null,
     gitLoading: false,
     gitError: "",
+    gitToken: 0,
     branches: null,
     branchesLoading: false,
     branchesError: "",
+    branchesToken: 0,
     branchSwitchBusy: false,
     selectedPath: "",
     selectedStaged: false,
@@ -345,11 +353,17 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     if (state.tab === "changes") {
       applyChangesListHeight(changesListState.getHeight());
     }
+    renderGitFolderBar();
   }
 
   function setTab(tab) {
     state.tab = tab === "git" ? "git" : tab === "changes" ? "changes" : "files";
-    if (state.tab === "git" && !(state.git && state.git.is_repo)) {
+    const gitLoading = state.gitLoading && !state.git;
+    if (
+      state.tab === "git" &&
+      !(state.git && state.git.is_repo) &&
+      !gitLoading
+    ) {
       state.tab = "files";
     }
     applyTabState();
@@ -664,6 +678,31 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     select.title = state.branchesError || t("workspace.branchSelectAria");
   }
 
+  function renderGitFolderBar() {
+    const bar = $("workspace-git-folderbar");
+    const select = $("workspace-git-folder");
+    if (!bar || !select) return;
+    const repos = Array.isArray(state.gitRepos) ? state.gitRepos : [];
+    const show =
+      (state.tab === "changes" || state.tab === "git") && repos.length > 1;
+    bar.hidden = !show;
+    if (!show) return;
+    const paths = repos.map((repo) =>
+      repo && typeof repo.path === "string" ? repo.path : "",
+    );
+    if (state.gitFolder && !paths.includes(state.gitFolder)) {
+      paths.unshift(state.gitFolder);
+    }
+    select.innerHTML = paths
+      .map((path) => {
+        const label = path ? `/${path}` : t("workspace.root");
+        return `<option value="${escapeHtml(path)}"${path === state.gitFolder ? " selected" : ""}>${escapeHtml(label)}</option>`;
+      })
+      .join("");
+    select.disabled = state.gitLoading || Boolean(state.busy);
+    select.title = state.gitReposError || t("workspace.gitFolderAria");
+  }
+
   function renderGitPane() {
     const list = $("workspace-git-list");
     const diffEl = $("workspace-git-diff");
@@ -708,9 +747,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   }
 
   function updateGitTabVisibility() {
+    const loading = state.gitLoading && !state.git;
     const isRepo = Boolean(state.git && state.git.is_repo);
-    $("workspace-tab-git").hidden = !isRepo;
-    if (!isRepo && state.tab === "git") {
+    $("workspace-tab-git").hidden = !isRepo && !(loading && state.tab === "git");
+    if (!isRepo && !loading && state.tab === "git") {
       state.tab = "files";
       applyTabState();
       if (state.open) void loadFiles(state.path);
@@ -721,6 +761,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     renderChangesPane();
     renderGitPane();
     updateGitTabVisibility();
+    renderGitFolderBar();
   }
 
   async function loadFiles(path = state.path) {
@@ -829,43 +870,98 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     }
   }
 
+  async function loadGitRepos() {
+    const token = ++state.gitReposToken;
+    state.gitReposLoading = true;
+    state.gitReposError = "";
+    renderGitFolderBar();
+    try {
+      const data = await apiJson("/api/workspace/git/repos", {
+        cache: "no-store",
+      });
+      if (token !== state.gitReposToken) return;
+      state.gitRepos = Array.isArray(data.repos) ? data.repos : [];
+      const paths = state.gitRepos.map((repo) =>
+        repo && typeof repo.path === "string" ? repo.path : "",
+      );
+      if (paths.length && !paths.includes(state.gitFolder)) {
+        state.gitFolder = paths.includes("") ? "" : paths[0];
+        localStorage.setItem(gitFolderStorageKey, state.gitFolder);
+        resetGitSelection();
+        state.git = null;
+        state.branches = null;
+        if (
+          state.open &&
+          (state.tab === "changes" || state.tab === "git")
+        ) {
+          void loadGitStatus();
+          if (state.tab === "git") void loadGitBranches();
+        }
+      }
+    } catch (error) {
+      if (token !== state.gitReposToken) return;
+      state.gitRepos = [];
+      state.gitReposError = error.message || t("workspace.loadError");
+    } finally {
+      if (token === state.gitReposToken) {
+        state.gitReposLoading = false;
+        renderGitFolderBar();
+      }
+    }
+  }
+
+  function resetGitSelection() {
+    state.selectedPath = "";
+    state.selectedStaged = false;
+    state.diff = "";
+    state.diffTruncated = false;
+    state.diffLoading = false;
+    state.diffError = "";
+    state.diffToken += 1;
+  }
+
   async function loadGitBranches() {
-    if (state.branchesLoading) return;
+    const token = ++state.branchesToken;
     state.branchesLoading = true;
     state.branchesError = "";
     renderGit();
     try {
-      const data = await apiJson("/api/workspace/git/branches", {
-        cache: "no-store",
-      });
+      const data = await apiJson(
+        `/api/workspace/git/branches?folder=${encodeURIComponent(state.gitFolder)}`,
+        { cache: "no-store" },
+      );
+      if (token !== state.branchesToken) return;
       state.branches = Array.isArray(data.branches) ? data.branches : [];
     } catch (error) {
+      if (token !== state.branchesToken) return;
       state.branches = [];
       state.branchesError = error.message || t("workspace.loadError");
     } finally {
-      state.branchesLoading = false;
-      renderGit();
+      if (token === state.branchesToken) {
+        state.branchesLoading = false;
+        renderGit();
+      }
     }
   }
 
   async function loadGitStatus() {
+    const token = ++state.gitToken;
     state.gitLoading = true;
     state.gitError = "";
     renderGit();
     try {
-      state.git = await apiJson("/api/workspace/git/status", { cache: "no-store" });
+      const data = await apiJson(
+        `/api/workspace/git/status?folder=${encodeURIComponent(state.gitFolder)}`,
+        { cache: "no-store" },
+      );
+      if (token !== state.gitToken) return;
+      state.git = data;
       const files = state.git.files || [];
       const selected = state.selectedPath
         ? files.find((file) => file.path === state.selectedPath)
         : null;
       if (state.selectedPath && !selected) {
-        state.selectedPath = "";
-        state.selectedStaged = false;
-        state.diff = "";
-        state.diffTruncated = false;
-        state.diffLoading = false;
-        state.diffError = "";
-        state.diffToken += 1;
+        resetGitSelection();
       } else if (selected) {
         if (state.selectedStaged && !selected.staged) {
           state.selectedStaged = false;
@@ -878,10 +974,29 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
         }
       }
     } catch (error) {
+      if (token !== state.gitToken) return;
       state.git = null;
       state.gitError = error.message || t("workspace.loadError");
     } finally {
-      state.gitLoading = false;
+      if (token === state.gitToken) {
+        state.gitLoading = false;
+        renderGit();
+      }
+    }
+  }
+
+  function selectGitFolder(folder) {
+    const next = typeof folder === "string" ? folder : "";
+    if (next === state.gitFolder) return;
+    state.gitFolder = next;
+    localStorage.setItem(gitFolderStorageKey, state.gitFolder);
+    resetGitSelection();
+    state.git = null;
+    state.branches = null;
+    if (state.open && (state.tab === "changes" || state.tab === "git")) {
+      void loadGitStatus();
+      if (state.tab === "git") void loadGitBranches();
+    } else {
       renderGit();
     }
   }
@@ -897,7 +1012,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
     renderGit();
     try {
       const data = await apiJson(
-        `/api/workspace/git/diff?path=${encodeURIComponent(path)}&staged=${stagedFlag ? "1" : "0"}`,
+        `/api/workspace/git/diff?path=${encodeURIComponent(path)}&staged=${stagedFlag ? "1" : "0"}&folder=${encodeURIComponent(state.gitFolder)}`,
         { cache: "no-store" },
       );
       if (
@@ -930,6 +1045,7 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   function refreshActiveTab() {
     if (!state.open) return;
     if (state.tab === "changes" || state.tab === "git") {
+      void loadGitRepos();
       void loadGitStatus();
       if (state.tab === "git") void loadGitBranches();
     } else if (state.filePath) void loadFileContent(state.filePath);
@@ -946,15 +1062,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       const data = await apiJson("/api/workspace/git/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ branch }),
+        body: JSON.stringify({ branch, folder: state.gitFolder }),
       });
-      state.selectedPath = "";
-      state.selectedStaged = false;
-      state.diff = "";
-      state.diffTruncated = false;
-      state.diffError = "";
-      state.diffLoading = false;
-      state.diffToken += 1;
+      resetGitSelection();
       await loadGitStatus();
       await loadGitBranches();
       showNotice(t("workspace.branchSwitched", { branch: data.branch || branch }));
@@ -976,7 +1086,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       await apiJson(`/api/workspace/git/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(path ? { path } : {}),
+        body: JSON.stringify(
+          path ? { path, folder: state.gitFolder } : { folder: state.gitFolder },
+        ),
       });
       await loadGitStatus();
       if (state.selectedPath === path && path) {
@@ -1013,16 +1125,10 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
       const data = await apiJson("/api/workspace/git/commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, folder: state.gitFolder }),
       });
       input.value = "";
-      state.selectedPath = "";
-      state.selectedStaged = false;
-      state.diff = "";
-      state.diffTruncated = false;
-      state.diffError = "";
-      state.diffLoading = false;
-      state.diffToken += 1;
+      resetGitSelection();
       await loadGitStatus();
       showNotice(t("workspace.committed", { commit: data.commit || "" }));
     } catch (error) {
@@ -1104,6 +1210,9 @@ export function installWorkspacePanel({ $, t, escapeHtml, showNotice }) {
   });
   $("workspace-git-branch").addEventListener("change", (event) => {
     void switchBranch(event.target.value);
+  });
+  $("workspace-git-folder").addEventListener("change", (event) => {
+    selectGitFolder(event.target.value);
   });
   $("workspace-stage-all").addEventListener("click", () => void gitAction("stage", ""));
   $("workspace-unstage-all").addEventListener("click", () => void gitAction("unstage", ""));
