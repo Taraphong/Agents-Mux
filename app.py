@@ -52,6 +52,7 @@ from core.tools import workspace_directory  # noqa: E402
 from core.update_job import start_update_watcher  # noqa: E402
 from routes.index import index_bp, start_task_queue_worker  # noqa: E402
 from routes.pair import pair_bp  # noqa: E402
+from routes.workspace import workspace_bp  # noqa: E402
 from services.discord_bot import start_discord_bot  # noqa: E402
 from services.scheduler import start_scheduler  # noqa: E402
 
@@ -275,6 +276,7 @@ start_background_tasks()
 
 app.register_blueprint(pair_bp)
 app.register_blueprint(index_bp)
+app.register_blueprint(workspace_bp)
 
 
 if __name__ == "__main__":

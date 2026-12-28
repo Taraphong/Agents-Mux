@@ -1491,28 +1491,60 @@ body.light-theme .gemini-status.missing {
   border: 0;
   box-shadow: none;
 }
-/* The temporary-chat shortcut is the only control left from the old title
-   band. It floats over the empty conversation and, once the chat has its first
-   message, index.js hides it again. */
+/* The temporary-chat shortcut sits in the top-right row, directly to the left
+   of the workspace sidebar open button. It is a labelled pill so the on and
+   off states are easy to tell apart. */
 .temp-chat {
-  position: absolute;
-  top: 0;
-  right: 0;
+  position: fixed;
+  top: 10px;
+  right: 52px;
   z-index: 23;
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 34px;
   height: 34px;
-  padding: 0;
-  border: 1px dashed var(--muted);
+  padding: 0 10px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: transparent;
+  background: var(--field-bg);
   color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   box-shadow: none;
   cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
-/* Outrank the app-wide `button:hover` accent fill, which would leave a dark
-   glyph on a dark square in the light theme. */
+.temp-chat-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+}
+.temp-chat-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.temp-chat-label {
+  line-height: 1;
+}
+/* Outrank the app-wide `button:hover` accent fill; the pill only strengthens
+   its outline when the mode is off. */
 .temp-chat:hover:not(:disabled),
 .temp-chat:focus-visible {
   color: var(--text);
@@ -1522,35 +1554,57 @@ body.light-theme .gemini-status.missing {
   transform: none;
   box-shadow: none;
 }
+.temp-chat:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.temp-chat:active:not(:disabled) {
+  background: var(--active-bg);
+  transform: none;
+}
 .temp-chat[hidden] {
   display: none;
 }
-/* Temporary chat: a header icon with a dashed outline. Pressed while the mode
-   is on: the icon gains its slash and the button the same filled look as a
-   hovered header icon. The id is needed to beat
-   `body.light-theme .header-icon`'s radius. */
-#temporary-chat {
-  border: 1px dashed currentColor;
-  border-radius: 999px;
+.app:not(.workspace-chat-active) #temporary-chat {
+  display: none !important;
 }
-#temporary-chat[hidden] {
-  display: none;
-}
-/* Pressed while the mode is on: the icon gains its slash and the button the
-   same filled look as a hovered header icon. */
-#temporary-chat .temporary-chat-slash {
-  display: none;
-}
-#temporary-chat[aria-pressed="true"] .temporary-chat-slash {
-  display: inline;
-}
+/* Temporary mode on: a filled pill that inverts the text colour, so the
+   active state stands out in both themes. */
 #temporary-chat[aria-pressed="true"] {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--text);
+  background: var(--text);
+  color: #0a0a0a;
+}
+#temporary-chat[aria-pressed="true"]:hover:not(:disabled),
+#temporary-chat[aria-pressed="true"]:focus-visible {
+  border-color: var(--text);
+  background: var(--text);
+  color: #0a0a0a;
+}
+#temporary-chat[aria-pressed="true"]:focus-visible {
+  outline-color: var(--text);
 }
 body.light-theme #temporary-chat[aria-pressed="true"] {
-  color: #172033;
-  background: #e9edf5;
+  border-color: #101010;
+  background: #101010;
+  color: #ffffff;
+}
+body.light-theme #temporary-chat[aria-pressed="true"]:hover:not(:disabled),
+body.light-theme #temporary-chat[aria-pressed="true"]:focus-visible {
+  border-color: #101010;
+  background: #101010;
+  color: #ffffff;
+}
+body.light-theme #temporary-chat[aria-pressed="true"]:focus-visible {
+  outline-color: #101010;
+}
+/* The temporary-chat shortcut sits to the left of the open button. With the
+   desktop panel open, the open button is hidden, so move the shortcut next to
+   the panel edge instead of over the panel. */
+@media (min-width: 1101px) {
+  .app.workspace-panel-open #temporary-chat {
+    right: calc(var(--workspace-panel-width) + 12px);
+  }
 }
 /* Brand mark above the mode switch on a fresh chat, matching the sidebar
    logo. It only shows while the empty-chat composer is centered. */
@@ -2396,16 +2450,19 @@ body.light-theme .chat-form .stop-round,
 /* Phones have less width for the work question: give each answer a full-size
    tap target and let a longer label wrap instead of pushing the card wider. */
 @media (max-width: 700px) {
-  /* The view entrance animation keeps a transform on #chat-view. That makes
-     it the reference box for fixed children, so drop the animation here and
-     let the shortcut use the viewport like the menu button. */
   #chat-view.active {
     animation: none;
   }
   #temporary-chat {
     position: fixed;
-    top: 11px;
-    right: 12px;
+    top: 8px;
+    right: 58px;
+    min-width: 40px;
+    width: auto;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
     z-index: 23;
   }
   #chat-view.chat-empty .messages {

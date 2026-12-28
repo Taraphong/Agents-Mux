@@ -38,11 +38,12 @@ import { installSlashCommands } from "./slash-commands.js?v=3";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=5";
 import { installComposer } from "./composer-page.js?v=2";
-import { installNavigation } from "./navigation-page.js?v=4";
+import { installNavigation } from "./navigation-page.js?v=5";
 import { installRuntimeState } from "./runtime-state.js?v=2";
 import { installStartup } from "./startup-page.js?v=2";
 import { installWorkOffer } from "./work-offer-page.js?v=2";
 import { installConnection } from "./connection-page.js?v=1";
+import { installWorkspacePanel } from "./workspace-panel.js?v=20";
 
 export function bootPage() {
 // The chat surface runs in one of two modes: chat only talks and attaches
@@ -784,6 +785,12 @@ const serverControl = installServer({
   getLanguage: () => currentLanguage,
 });
 const geminiLive = installGeminiLive({ $, t });
+const workspacePanel = installWorkspacePanel({
+  $,
+  t,
+  escapeHtml,
+  showNotice,
+});
 const settingsPanel = installSettings({
   $,
   t,
