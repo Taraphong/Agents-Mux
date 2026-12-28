@@ -38,7 +38,6 @@ BLOCKED_PARTS = {
 # filesystem. The template .env.example holds no secrets and stays readable.
 ENV_EXAMPLE_NAME = ".env.example"
 BLOCKED_NAMES = {
-    ".env",
     ".coverage",
     ".deps-pending",
     ".git-credentials",
@@ -47,7 +46,17 @@ BLOCKED_NAMES = {
     ".pypirc",
     "agents.md",
 }
-BLOCKED_PREFIXES = (".app-", ".env.", "scheduled-jobs.json")
+# ".env" itself is blocked by the ".env" suffix below; ".env." catches files
+# such as .env.local while the .env.example template stays allowed.
+BLOCKED_PREFIXES = (
+    ".app-",
+    ".env.",
+    "scheduled-jobs.json",
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+)
 BLOCKED_SUFFIXES = (
     ".pem",
     ".key",
@@ -58,7 +67,6 @@ BLOCKED_SUFFIXES = (
     ".cer",
     ".env",
 )
-SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 MAX_DIFF_CHARS = 120_000
 MAX_FILE_BYTES = 200_000
 MAX_SEARCH_RESULTS = 100
@@ -90,7 +98,6 @@ def _blocked_name(name: str) -> bool:
         folded in BLOCKED_NAMES
         or folded.endswith(BLOCKED_SUFFIXES)
         or folded.startswith(BLOCKED_PREFIXES)
-        or folded.startswith(SECRET_KEY_PREFIXES)
     )
 
 
@@ -354,7 +361,7 @@ def _safe_status_path(path: str) -> bool:
     ]
     if not parts or any(part == ".." for part in parts):
         return False
-    return not any(_blocked_part(part) for part in parts)
+    return not _blocked_relative_path(path)
 
 
 def _parse_branch(line: str) -> tuple[str, bool]:

@@ -425,7 +425,6 @@ def test_stage_all_and_commit_skip_hidden_files(repo: Path) -> None:
 
 
 def test_commit_excludes_hidden_files_already_staged(repo: Path) -> None:
-    git(repo, "config", "user.email", "sidebar@test.invalid")
     (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
     (repo / ".NETRC").write_text("machine example\n", encoding="utf-8")
     git(repo, "add", ".env", ".NETRC")
