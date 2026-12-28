@@ -328,6 +328,138 @@ def test_git_folder_selection_uses_nested_repository(
         panel.git_status(root=repo, folder="README.md")
 
 
+def test_secret_names_are_hidden_case_insensitively_and_env_example_is_readable(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "README.md").write_text("readme\n", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("KEY=value\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "Certs").mkdir()
+    (tmp_path / "Certs" / "note.txt").write_text("secret\n", encoding="utf-8")
+    blocked_files = (
+        ".ENV",
+        ".Env.Local",
+        ".env.production",
+        "id_rsa",
+        "ID_RSA.pub",
+        "id_ed25519",
+        ".git-credentials",
+        ".NETRC",
+        ".npmrc",
+        ".pypirc",
+        "cert.p12",
+        "cert.PFX",
+        "cert.pem",
+        "cert.KEY",
+        "AGENTS.md",
+    )
+    for name in blocked_files:
+        (tmp_path / name).write_text("dummy\n", encoding="utf-8")
+
+    names = {
+        entry["name"]
+        for entry in panel.list_workspace_files("", root=tmp_path)["entries"]
+    }
+    assert names == {"README.md", ".env.example", "src"}
+    assert [
+        entry["path"]
+        for entry in panel.search_workspace_files("env", root=tmp_path)["entries"]
+    ] == [".env.example"]
+    assert panel.search_workspace_files("rsa", root=tmp_path)["entries"] == []
+    assert panel.search_workspace_files("cert", root=tmp_path)["entries"] == []
+    assert panel.search_workspace_files("agents", root=tmp_path)["entries"] == []
+    assert panel.read_workspace_file(".env.example", root=tmp_path)["content"] == (
+        "KEY=value\n"
+    )
+    for name in blocked_files + (".env", "Certs", "Certs/note.txt"):
+        with pytest.raises(ValueError):
+            panel.read_workspace_file(name, root=tmp_path)
+        with pytest.raises(ValueError):
+            panel.list_workspace_files(name, root=tmp_path)
+
+
+def test_stage_all_and_commit_skip_hidden_files(repo: Path) -> None:
+    for name in (".env", ".git-credentials", "AGENTS.md", "Certs"):
+        if name == "Certs":
+            (repo / name).mkdir()
+            (repo / name / "note.txt").write_text("dummy\n", encoding="utf-8")
+        else:
+            (repo / name).write_text("dummy\n", encoding="utf-8")
+    (repo / "src" / "app.py").write_text("print('changed')\n", encoding="utf-8")
+    (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
+
+    status = panel.git_status(root=repo)
+    assert {item["path"] for item in status["files"]} == {
+        "src/app.py",
+        "new.txt",
+    }
+
+    panel.git_stage(None, root=repo)
+    cached = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--cached", "--name-only", "-z"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    assert {path for path in cached if path} == {"src/app.py", "new.txt"}
+
+    committed = panel.git_commit("Visible changes only", root=repo)
+    assert committed["commit"]
+    committed_files = subprocess.run(
+        ["git", "-C", str(repo), "show", "--name-only", "--pretty=", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert set(committed_files) == {"src/app.py", "new.txt"}
+    tracked = subprocess.run(
+        ["git", "-C", str(repo), "ls-files"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    for name in (".env", ".git-credentials", "AGENTS.md", "Certs/note.txt"):
+        assert name not in tracked
+    assert panel.git_status(root=repo)["files"] == []
+
+
+def test_commit_excludes_hidden_files_already_staged(repo: Path) -> None:
+    git(repo, "config", "user.email", "sidebar@test.invalid")
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / ".NETRC").write_text("machine example\n", encoding="utf-8")
+    git(repo, "add", ".env", ".NETRC")
+    (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
+    panel.git_stage(None, root=repo)
+
+    head_before = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    committed = panel.git_commit("Only visible work", root=repo)
+    assert committed["commit"]
+    assert committed["commit"] != head_before
+    committed_files = subprocess.run(
+        ["git", "-C", str(repo), "show", "--name-only", "--pretty=", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert committed_files == ["new.txt"]
+    status = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain", "-z"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    assert "?? .env" in status
+    assert "?? .NETRC" in status
+    with pytest.raises(RuntimeError):
+        panel.git_commit("Nothing visible", root=repo)
+
+
 def test_git_folder_listing_keeps_scanning_after_folder_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

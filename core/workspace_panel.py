@@ -34,12 +34,31 @@ BLOCKED_PARTS = {
     ".kilo",
     ".freebuff",
 }
+# Names are stored in casefold form so matching ignores letter case on every
+# filesystem. The template .env.example holds no secrets and stays readable.
+ENV_EXAMPLE_NAME = ".env.example"
 BLOCKED_NAMES = {
     ".env",
     ".coverage",
-    "AGENTS.md",
+    ".deps-pending",
+    ".git-credentials",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "agents.md",
 }
 BLOCKED_PREFIXES = (".app-", ".env.", "scheduled-jobs.json")
+BLOCKED_SUFFIXES = (
+    ".pem",
+    ".key",
+    ".log",
+    ".p12",
+    ".pfx",
+    ".crt",
+    ".cer",
+    ".env",
+)
+SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 MAX_DIFF_CHARS = 120_000
 MAX_FILE_BYTES = 200_000
 MAX_SEARCH_RESULTS = 100
@@ -64,11 +83,27 @@ def _project_root(root: Path | None) -> Path:
 
 
 def _blocked_name(name: str) -> bool:
+    folded = name.casefold()
+    if folded == ENV_EXAMPLE_NAME:
+        return False
     return (
-        name in BLOCKED_NAMES
-        or name.endswith((".pem", ".key", ".log"))
-        or name.startswith(BLOCKED_PREFIXES)
+        folded in BLOCKED_NAMES
+        or folded.endswith(BLOCKED_SUFFIXES)
+        or folded.startswith(BLOCKED_PREFIXES)
+        or folded.startswith(SECRET_KEY_PREFIXES)
     )
+
+
+def _blocked_part(part: str) -> bool:
+    return part.casefold() in BLOCKED_PARTS or _blocked_name(part)
+
+
+def _blocked_relative_path(path: str) -> bool:
+    """Report whether any part of a repository-relative path is hidden."""
+    parts = [
+        part for part in path.replace("\\", "/").split("/") if part not in {"", "."}
+    ]
+    return any(_blocked_part(part) for part in parts)
 
 
 def _resolve_relative(raw: Any, root: Path) -> tuple[str, Path]:
@@ -86,7 +121,7 @@ def _resolve_relative(raw: Any, root: Path) -> tuple[str, Path]:
         return "", root
     if any(part == ".." for part in parts):
         raise ValueError("Only paths inside the project folder are allowed")
-    if any(part in BLOCKED_PARTS or _blocked_name(part) for part in parts):
+    if any(_blocked_part(part) for part in parts):
         raise ValueError("Access to files or folders holding secrets is not allowed")
     root_text = os.path.normpath(os.path.realpath(str(root)))
     candidate_text = os.path.normpath(os.path.realpath(os.path.join(root_text, *parts)))
@@ -112,9 +147,9 @@ def list_workspace_files(
     with os.scandir(directory) as scanner:
         for entry in scanner:
             name = entry.name
-            if _blocked_name(name):
+            if _blocked_part(name):
                 continue
-            if name in BLOCKED_PARTS or entry.is_symlink():
+            if entry.is_symlink():
                 continue
             try:
                 is_dir = entry.is_dir(follow_symlinks=False)
@@ -172,7 +207,7 @@ def search_workspace_files(
                 truncated = True
                 break
             candidate = current_path / name
-            if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
+            if _blocked_part(name) or candidate.is_symlink():
                 continue
             kept_dirs.append(name)
             if needle in name.casefold():
@@ -196,7 +231,7 @@ def search_workspace_files(
                 truncated = True
                 break
             candidate = current_path / name
-            if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
+            if _blocked_part(name) or candidate.is_symlink():
                 continue
             if needle not in name.casefold():
                 continue
@@ -319,7 +354,7 @@ def _safe_status_path(path: str) -> bool:
     ]
     if not parts or any(part == ".." for part in parts):
         return False
-    return not any(part in BLOCKED_PARTS or _blocked_name(part) for part in parts)
+    return not any(_blocked_part(part) for part in parts)
 
 
 def _parse_branch(line: str) -> tuple[str, bool]:
@@ -358,7 +393,7 @@ def list_git_repos(root: Path | None = None) -> dict[str, Any]:
                 truncated = True
                 break
             candidate = current_path / name
-            if name in BLOCKED_PARTS or _blocked_name(name) or candidate.is_symlink():
+            if _blocked_part(name) or candidate.is_symlink():
                 continue
             if not candidate.is_dir():
                 continue
@@ -554,10 +589,34 @@ def _path_argument(relative_path: Any, root: Path) -> str | None:
     return relative or None
 
 
+def _unstage_paths(repo_root: Path, target: str) -> None:
+    """Unstage one path or the whole index, also before the first commit."""
+    result = _run_git(["restore", "--staged", "--", target], repo_root)
+    if result.returncode != 0:
+        result = _run_git(["reset", "-q", "--", target], repo_root)
+    if result.returncode != 0:
+        # A repository without an initial commit has no HEAD to reset from.
+        result = _run_git(["rm", "--cached", "-r", "-q", "--", target], repo_root)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git unstage failed")
+
+
+def _unstage_blocked_entries(repo_root: Path) -> None:
+    """Take hidden files back out of the index so bulk actions skip them."""
+    result = _run_git(
+        ["diff", "--cached", "--name-only", "-z", "--no-renames"], repo_root
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git diff failed")
+    for path in result.stdout.split("\0"):
+        if path and _blocked_relative_path(path):
+            _unstage_paths(repo_root, path)
+
+
 def git_stage(
     relative_path: Any = None, root: Path | None = None, folder: Any = None
 ) -> dict[str, Any]:
-    """Stage one file or every change in the repository."""
+    """Stage one file or every visible change in the repository."""
     project_root = _project_root(root)
     repo_root, _folder = _require_git_repo(project_root, folder)
     relative = _path_argument(relative_path, repo_root)
@@ -565,6 +624,9 @@ def git_stage(
     result = _run_git(args, repo_root)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "git add failed")
+    if relative is None:
+        # Stage all follows the same secret filter as the file list.
+        _unstage_blocked_entries(repo_root)
     return {"ok": True, "path": relative or ""}
 
 
@@ -576,14 +638,7 @@ def git_unstage(
     repo_root, _folder = _require_git_repo(project_root, folder)
     relative = _path_argument(relative_path, repo_root)
     target = relative if relative is not None else "."
-    result = _run_git(["restore", "--staged", "--", target], repo_root)
-    if result.returncode != 0:
-        result = _run_git(["reset", "-q", "--", target], repo_root)
-    if result.returncode != 0:
-        # A repository without an initial commit has no HEAD to reset from.
-        result = _run_git(["rm", "--cached", "-r", "-q", "--", target], repo_root)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "git unstage failed")
+    _unstage_paths(repo_root, target)
     return {"ok": True, "path": relative or ""}
 
 
@@ -598,6 +653,8 @@ def git_commit(
         raise ValueError("A commit message is required")
     if "\x00" in text or len(text) > 2000:
         raise ValueError("The commit message is invalid or too long")
+    # A hidden file staged outside the sidebar must not ride along in a commit.
+    _unstage_blocked_entries(repo_root)
     result = _run_git(["commit", "-m", text], repo_root)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
