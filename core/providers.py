@@ -72,6 +72,11 @@ STATUS_CACHE_LIMIT = 512
 # Each entry keeps the checked key so a result is only reused for the same key;
 # the key stays in memory, where the loaded settings already hold it.
 STATUS_CACHE: dict[str, tuple[float, str, dict[str, Any]]] = {}
+STATUS_CACHE_LOCK = threading.Lock()
+STATUS_CACHE_CONDITION = threading.Condition(STATUS_CACHE_LOCK)
+# Keys whose readiness probe is in flight, so another thread waits for that
+# probe instead of sending the same provider request again.
+STATUS_CACHE_PROBES: set[str] = set()
 # Gemini exposes several feature groups behind one API key. The capability
 # report below groups the models the key can actually reach, so the UI can say
 # what is available instead of guessing from the key alone.
@@ -491,14 +496,20 @@ def provider_key_check(
     # A verified answer and a lenient one are different results for the same
     # target, so the cache must not hand one out for the other.
     cache_key = f"{provider}|{base_url}|{model}|{language}|{int(verify_model)}"
-    cached = STATUS_CACHE.get(cache_key)
-    if (
-        cached
-        and time.time() - cached[0] < STATUS_CACHE_TTL
-        and same_secret(cached[1], key)
-    ):
-        return {**cached[2], "cached": True}
-    result: dict[str, Any]
+    while True:
+        with STATUS_CACHE_CONDITION:
+            cached = STATUS_CACHE.get(cache_key)
+            if (
+                cached
+                and time.time() - cached[0] < STATUS_CACHE_TTL
+                and same_secret(cached[1], key)
+            ):
+                return {**cached[2], "cached": True}
+            if cache_key not in STATUS_CACHE_PROBES:
+                STATUS_CACHE_PROBES.add(cache_key)
+                break
+            STATUS_CACHE_CONDITION.wait()
+    result: dict[str, Any] | None = None
     try:
         # The key must not travel in clear text or follow a redirect here either;
         # the same guard protects the model-list fetch.
@@ -617,9 +628,15 @@ def provider_key_check(
             ),
             "status": None,
         }
-    STATUS_CACHE[cache_key] = (time.time(), key, result)
-    while len(STATUS_CACHE) > STATUS_CACHE_LIMIT:
-        STATUS_CACHE.pop(next(iter(STATUS_CACHE)))
+    finally:
+        with STATUS_CACHE_CONDITION:
+            if result is not None:
+                STATUS_CACHE[cache_key] = (time.time(), key, result)
+                while len(STATUS_CACHE) > STATUS_CACHE_LIMIT:
+                    STATUS_CACHE.pop(next(iter(STATUS_CACHE)))
+            STATUS_CACHE_PROBES.discard(cache_key)
+            STATUS_CACHE_CONDITION.notify_all()
+    assert result is not None
     return {**result, "cached": False}
 
 
