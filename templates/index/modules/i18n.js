@@ -3,12 +3,12 @@ export { I18N } from "./i18n-dictionary.js";
 const LANGUAGE_STORAGE_KEY = "ai-control-center-language";
 export const SUPPORTED_LANGUAGES = ["th", "en"];
 function getSavedLanguage(storage = globalThis.localStorage) {
-  try { const saved = storage?.getItem(LANGUAGE_STORAGE_KEY); return SUPPORTED_LANGUAGES.includes(saved) ? saved : "en"; } catch (error) { return "en"; }
+  try { const saved = storage?.getItem(LANGUAGE_STORAGE_KEY); return SUPPORTED_LANGUAGES.includes(saved) ? saved : "th"; } catch (error) { return "th"; }
 }
 export let currentLanguage = getSavedLanguage();
 /** @param {string} language */
 export function setCurrentLanguage(language, storage = globalThis.localStorage) {
-  currentLanguage = SUPPORTED_LANGUAGES.includes(language) ? language : "en";
+  currentLanguage = SUPPORTED_LANGUAGES.includes(language) ? language : "th";
   try { storage?.setItem(LANGUAGE_STORAGE_KEY, currentLanguage); } catch (error) { /* storage is optional */ }
   return currentLanguage;
 }

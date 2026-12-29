@@ -209,7 +209,13 @@ function updateModelOptions(provider, selected = "", models = null) {
       : "__custom__";
     $("model_custom").style.display = choices.length ? "none" : "block";
   }
+  syncModelSelectTitle(select);
   rememberSelectedModel(provider);
+}
+// A long model id is clipped by the native select; the title shows it in full.
+function syncModelSelectTitle(select) {
+  const option = select?.options?.[select.selectedIndex];
+  if (select) select.title = (option?.textContent || select.value || "").trim();
 }
 let modelsRequestGeneration = 0;
 async function fetchModels(provider, selected = "", apiKey = "") {
@@ -282,6 +288,7 @@ function updateFallbackModelOptions(models, selected = "") {
     );
   }
   select.value = selected || "";
+  syncModelSelectTitle(select);
   currentFallbackModels = choices;
   currentFallbackSelected = select.value;
 }
@@ -349,10 +356,12 @@ $("fallback_provider_select").addEventListener("change", (event) => {
 $("model_select").addEventListener("change", () => {
   $("model_custom").style.display =
     $("model_select").value === "__custom__" ? "block" : "none";
+  syncModelSelectTitle($("model_select"));
   if ($("model_select").value === "__custom__") $("model_custom").focus();
 });
 $("fallback_model_select").addEventListener("change", (event) => {
   currentFallbackSelected = event.target.value;
+  syncModelSelectTitle(event.target);
 });
 function visibleModelIds(provider) {
   // An empty array is a real restriction ("hide every model"); only a missing

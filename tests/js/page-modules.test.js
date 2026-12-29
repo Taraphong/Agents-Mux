@@ -103,7 +103,7 @@ test("translations switch language and interpolate values", () => {
   const storage = { value: "", getItem() { return this.value; }, setItem(_key, value) { this.value = value; } };
   assert.equal(setCurrentLanguage("th", storage), "th");
   assert.equal(t("chat.typingElapsed", { seconds: 4 }), "· 4 วิ");
-  assert.equal(setCurrentLanguage("xx", storage), "en");
+  assert.equal(setCurrentLanguage("xx", storage), "th");
   assert.ok(I18N.en["chat.typingElapsed"]);
 });
 

@@ -41,6 +41,7 @@
                   role="tab"
                   aria-selected="true"
                   data-logs-filter="system"
+                  aria-label="แสดง Log ระบบ"
                   data-i18n-aria-label="logs.systemTabAria"
                 >
                   <span data-i18n="logs.system">Log ระบบ</span>
@@ -52,6 +53,7 @@
                   role="tab"
                   aria-selected="false"
                   data-logs-filter="agent"
+                  aria-label="แสดง Log Agent"
                   data-i18n-aria-label="logs.agentTabAria"
                 >
                   <span data-i18n="logs.agent">Log Agent</span>
@@ -59,7 +61,14 @@
                 </button>
               </div>
               <p class="hint logs-filter-hint" id="logs-filter-hint"></p>
-              <div id="logs-list" class="logs-list">
+              <div
+                id="logs-list"
+                class="logs-list"
+                tabindex="0"
+                role="region"
+                aria-label="รายการ Log"
+                data-i18n-aria-label="logs.listAria"
+              >
                 <p class="hint" data-i18n="logs.loading">กำลังโหลด...</p>
               </div>
             </div>

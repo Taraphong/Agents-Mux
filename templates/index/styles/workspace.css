@@ -26,7 +26,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    right: calc(var(--workspace-panel-width) - 3px);
+    right: -3px;
     z-index: 45;
     display: block;
     width: 6px;
@@ -308,7 +308,7 @@ body.workspace-resizing * {
   background: var(--field-bg);
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
@@ -330,8 +330,8 @@ body.workspace-resizing * {
 }
 .workspace-row-meta {
   flex: 0 0 auto;
-  color: var(--dim, var(--muted));
-  font-size: 0.68rem;
+  color: var(--muted);
+  font-size: 0.72rem;
 }
 .workspace-hint {
   margin: 8px;
@@ -518,7 +518,7 @@ body.changes-list-resizing * {
   gap: 10px;
   padding: 4px 6px 5px;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -540,7 +540,7 @@ body.changes-list-resizing * {
   border-radius: 999px;
   background: var(--panel-hi);
   color: var(--text);
-  font-size: 0.62rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0;
   line-height: 1.3;
@@ -600,7 +600,7 @@ body.changes-list-resizing * {
   background: var(--panel-hi);
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.66rem;
+  font-size: 0.72rem;
   font-weight: 700;
   text-align: center;
 }
@@ -615,7 +615,7 @@ body.changes-list-resizing * {
   background: var(--field-bg);
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
@@ -789,12 +789,12 @@ body.light-theme .workspace-tab.active {
 }
 @media (max-width: 700px) {
   .app.workspace-panel-open .workspace-panel {
-    width: min(90vw, 380px);
+    width: 100vw;
     padding:
       calc(12px + env(safe-area-inset-top))
       calc(12px + env(safe-area-inset-right))
       calc(12px + env(safe-area-inset-bottom)) 12px;
-    border-radius: 16px 0 0 16px;
+    border-radius: 0;
   }
   .workspace-head {
     gap: 8px;

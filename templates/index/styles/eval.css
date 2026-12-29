@@ -168,6 +168,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-height: 32px;
   cursor: pointer;
   list-style: none;
 }
@@ -234,6 +235,9 @@
 @media (max-width: 560px) {
   .eval-suite {
     flex-direction: column;
+  }
+  .eval-suite-copy {
+    flex: 0 0 auto;
   }
   .eval-suite button {
     width: 100%;

@@ -285,7 +285,7 @@ test("mobile Git sections keep headings and touch controls clear", async () => {
     "utf8",
   );
 
-  assert.ok(css.includes("width: min(90vw, 380px);"));
+  assert.ok(css.includes("width: 100vw;"));
   assert.ok(css.includes("min-height: 32px;"));
   assert.ok(css.includes("gap: 10px;"));
   assert.ok(css.includes("text-overflow: ellipsis;"));

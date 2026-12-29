@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="th">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -7,6 +7,8 @@
       content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
     />
     <title>AI Control Center</title>
+    <link rel="icon" href="data:," />
+    <script src="{{ asset_url('index', 'lang-init.js') }}"></script>
     <link rel="stylesheet" href="{{ asset_url('index', 'index.css') }}" />
     <link rel="stylesheet" href="{{ asset_url('index', 'styles/live.css') }}" />
   </head>
@@ -14,21 +16,21 @@
     <div class="app">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
             {% include "index/partials/sidebar.html" %}
-      <div
-        class="sidebar-resizer"
-        id="sidebar-resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="ลากเพื่อปรับความกว้างแถบด้านข้าง"
-        data-i18n-aria-label="sidebar.resize"
-        title="ลากเพื่อปรับความกว้าง • ดับเบิลคลิกเพื่อรีเซ็ต"
-        data-i18n-title="sidebar.resizeHint"
-        tabindex="0"
-        aria-valuemin="200"
-        aria-valuemax="520"
-        aria-valuenow="272"
-      ></div>
-      <div class="layout">
+      <main class="layout">
+        <div
+          class="sidebar-resizer"
+          id="sidebar-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="ลากเพื่อปรับความกว้างแถบด้านข้าง"
+          data-i18n-aria-label="sidebar.resize"
+          title="ลากเพื่อปรับความกว้าง • ดับเบิลคลิกเพื่อรีเซ็ต"
+          data-i18n-title="sidebar.resizeHint"
+          tabindex="0"
+          aria-valuemin="200"
+          aria-valuemax="520"
+          aria-valuenow="272"
+        ></div>
         <h1 id="page-title" class="page-title" data-i18n="chat.title">
           แชตกับ AI
         </h1>
@@ -77,7 +79,21 @@
                 {% include "index/partials/logs.html" %}
                 {% include "index/partials/about.html" %}
         </div>
-      </div>
+        <div
+          class="workspace-resizer"
+          id="workspace-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="ปรับความกว้างแถบด้านข้าง"
+          data-i18n-aria-label="workspace.resize"
+          title="ลากเพื่อปรับความกว้าง • ดับเบิลคลิกเพื่อรีเซ็ต"
+          data-i18n-title="workspace.resizeHint"
+          tabindex="0"
+          aria-valuemin="240"
+          aria-valuemax="560"
+          aria-valuenow="310"
+        ></div>
+      </main>
             {% include "index/partials/workspace.html" %}
     </div>
     <div class="modal-backdrop" id="gemini-modal">
@@ -645,6 +661,7 @@
         <textarea
           id="message-modal-input"
           rows="5"
+          aria-label="ข้อความที่ต้องการแก้ไข"
           data-i18n-aria-label="message.editInputLabel"
         ></textarea>
         <div class="modal-actions">
@@ -680,6 +697,7 @@
       type="button"
       hidden
       data-i18n-title="logs.scrollTop"
+      aria-label="เลื่อนขึ้นบน"
       data-i18n-aria-label="logs.scrollTop"
     >
       <span class="logs-scroll-top-icon" aria-hidden="true"
@@ -704,6 +722,7 @@
           id="history-modal-input"
           placeholder="ชื่อประวัติใหม่"
           data-i18n-placeholder="history.renamePlaceholder"
+          aria-label="ชื่อประวัติใหม่"
           data-i18n-aria-label="history.renamePlaceholder"
         />
         <div class="modal-actions">
