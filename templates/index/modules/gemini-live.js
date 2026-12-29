@@ -1,5 +1,5 @@
-import { getCurrentLanguage } from "./i18n.js?v=1";
-import { liveModelChoices } from "./settings.js?v=3";
+import { getCurrentLanguage } from "./i18n.js?v=2";
+import { liveModelChoices } from "./settings.js?v=5";
 
 // Gemini capabilities, tools modal and the Live audio session.
 export function installGeminiLive({ $, t }) {

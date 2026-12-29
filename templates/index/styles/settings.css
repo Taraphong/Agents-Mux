@@ -157,8 +157,8 @@ body.light-theme .schedule-item small {
 }
 .provider-show {
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   margin: 0;
   accent-color: var(--text);
   cursor: pointer;
@@ -166,9 +166,10 @@ body.light-theme .schedule-item small {
 .provider-picker .provider-option {
   display: flex;
   flex: 1 1 auto;
+  align-items: center;
   min-width: 0;
-  min-height: 0;
-  padding: 0;
+  min-height: 36px;
+  padding: 4px 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -215,7 +216,7 @@ body.light-theme .provider-picker .provider-option[aria-pressed="true"] {
   border-radius: 999px;
   background: var(--panel-hi);
   color: var(--text);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 .provider-row.hidden-provider .provider-state {
@@ -694,7 +695,7 @@ body.light-theme .network-option small {
 }
 .memory-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 12px;
 }
@@ -702,9 +703,19 @@ body.light-theme .network-option small {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(127, 127, 127, 0.1);
+}
+/* Seven cards: the last one fills the second column of the final row. */
+.memory-stat:last-child {
+  grid-column: span 2;
+}
+@media (min-width: 1024px) {
+  .memory-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .memory-stat small {
   opacity: 0.72;
@@ -770,7 +781,7 @@ body.light-theme .network-option small {
   margin-left: auto;
 }
 .memory-entry-meta button {
-  min-height: 28px;
+  min-height: 34px;
   padding: 4px 10px;
   margin: 0;
   font-size: 0.76rem;
@@ -995,7 +1006,7 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
 }
 .usage-stat span {
   color: var(--muted, #94a3b8);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -1083,7 +1094,7 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
   gap: 6px 16px;
   margin-bottom: 8px;
   color: var(--muted, #94a3b8);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 .usage-legend-item {
   display: inline-flex;
@@ -1108,7 +1119,7 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
   background: var(--panel, #16181d);
   color: var(--text, #e6ebf4);
   box-shadow: none;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.6;
   opacity: 0;
   transform: translateY(4px);
@@ -1144,7 +1155,7 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
   position: absolute;
   bottom: -20px;
   color: var(--muted, #94a3b8);
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 .usage-section-title {
@@ -1186,13 +1197,15 @@ body.light-theme .update-target-card .update-source-option[aria-pressed="true"] 
   gap: 4px 12px;
   margin-top: 6px;
   color: var(--muted, #94a3b8);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
 }
 .usage-provider-detail b {
   font-weight: 600;
 }
 .usage-table-wrap {
+  container-type: inline-size;
+  container-name: usage-table;
   overflow-x: auto;
 }
 .usage-table {
@@ -1383,4 +1396,14 @@ body.light-theme .visible-model-state {
 }
 .mcp-actions {
   margin-top: 0;
+}
+
+@media (max-width: 700px) {
+  .provider-show {
+    width: 32px;
+    height: 32px;
+  }
+  .provider-picker .provider-option {
+    min-height: 44px;
+  }
 }

@@ -9,6 +9,10 @@
   display: flex;
   gap: 8px;
 }
+.logs-actions button {
+  min-height: 34px;
+  padding: 6px 12px;
+}
 .logs-filter {
   display: flex;
   gap: 6px;

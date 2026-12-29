@@ -155,7 +155,7 @@
   border-radius: 6px;
   background: rgba(127, 127, 127, 0.24);
   color: inherit;
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2268,7 +2268,9 @@ body.light-theme .chat-form .stop-round {
   line-height: 1.45;
 }
 .agent-progress-tool {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text, #f8fafc);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.76rem;
@@ -2335,13 +2337,25 @@ body.light-theme .assistant .agent-progress-line.failed {
    carries no second background of its own. */
 .message-steps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  max-width: 100%;
   margin-bottom: 10px;
+}
+.message-step {
+  min-width: 0;
+  max-width: 100%;
 }
 /* A row with output opens in place, so the answer stays short. */
 .message-step > summary {
+  max-width: 100%;
+  min-width: 0;
   cursor: pointer;
   list-style: none;
+}
+.message-step > summary .agent-progress-line {
+  min-width: 0;
+  max-width: 100%;
 }
 .message-step > summary::-webkit-details-marker {
   display: none;
@@ -2356,6 +2370,7 @@ body.light-theme .assistant .agent-progress-line.failed {
   content: "▾";
 }
 .message-step-output {
+  max-width: 100%;
   max-height: 260px;
   overflow: auto;
   margin: 6px 0 0;

@@ -71,6 +71,7 @@ export function installStartup(dependencies) {
     updateModeSwitch();
     updatePageTitle();
     syncLanguageChoices();
+    document.documentElement.classList.remove("i18n-pending");
   }
   function applyTranslations() {
     applyStaticTranslations();

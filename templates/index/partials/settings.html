@@ -184,7 +184,7 @@
                             data-i18n="settings.modelNotFetched"
                             >ยังไม่ได้ดึงจาก API</small
                           ></span
-                        ><select id="model_select"></select
+                        ><select id="model_select" title="โมเดล"></select
                         ><input
                           id="model_custom"
                           placeholder="พิมพ์ชื่อโมเดลเอง"
@@ -208,7 +208,10 @@
                           >
                           <option value="openai">OpenAI</option>
                         </select>
-                          <select id="fallback_model_select">
+                          <select
+                            id="fallback_model_select"
+                            title="โมเดล Fallback"
+                          >
                             <option value="" data-i18n="settings.fallbackNone">
                               ไม่ใช้ fallback
                             </option>

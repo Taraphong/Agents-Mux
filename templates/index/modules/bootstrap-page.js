@@ -1,13 +1,13 @@
 // @ts-nocheck
 // Page bootstrap: installs every feature module, wires shared state and
 // binds the remaining page listeners. index.js only calls bootPage().
-import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=1";
+import { I18N, currentLanguage, setCurrentLanguage, t } from "./i18n.js?v=2";
 import { installLanguageAwareFetch } from "./api.js?v=1";
 import { attachmentKind } from "./chat.js?v=1";
 import { forgetActiveTurn, normalizeActiveTurns, rememberActiveTurn } from "./active-turn.js?v=1";
 import { historyMessagePayload, normalizeConversationTitle, workHandoffPayload } from "./history.js?v=4";
 import { createWorkOffer, forgetOfferAnswered, rememberOfferAnswered, wasOfferAnswered } from "./work-offer.js?v=1";
-import { createSelectedModels, installSettings, resolveSettingsProvider, resolveSettingsBaseUrl, visibleChatProviders } from "./settings.js?v=4";
+import { createSelectedModels, installSettings, resolveSettingsProvider, resolveSettingsBaseUrl, visibleChatProviders } from "./settings.js?v=5";
 import { scheduleRetryText, schedulesSignature } from "./schedules.js?v=1";
 import { createViewRefresh } from "./view-refresh.js?v=1";
 import { createLiveUpdates, installLiveUpdates } from "./live.js?v=3";
@@ -40,7 +40,7 @@ import { installMessageRendering } from "./message-rendering-page.js?v=5";
 import { installComposer } from "./composer-page.js?v=2";
 import { installNavigation } from "./navigation-page.js?v=5";
 import { installRuntimeState } from "./runtime-state.js?v=2";
-import { installStartup } from "./startup-page.js?v=2";
+import { installStartup } from "./startup-page.js?v=3";
 import { installWorkOffer } from "./work-offer-page.js?v=2";
 import { installConnection } from "./connection-page.js?v=1";
 import { installWorkspacePanel } from "./workspace-panel.js?v=20";

@@ -1,4 +1,4 @@
-import { getCurrentLanguage } from "./i18n.js?v=1";
+import { getCurrentLanguage } from "./i18n.js?v=2";
 
 // Usage dashboard: range picker, totals, chart and provider/model/tool tables.
 export function installUsage({ $, t, showNotice, toolLabel, formatAgentStepSeconds }) {

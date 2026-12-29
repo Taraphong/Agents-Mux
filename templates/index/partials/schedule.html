@@ -52,6 +52,7 @@
                   id="schedule-name"
                   placeholder="ชื่องาน เช่น สรุปข่าวประจำวัน"
                   data-i18n-placeholder="schedule.namePlaceholder"
+                  aria-label="ชื่องาน เช่น สรุปข่าวประจำวัน"
                   data-i18n-aria-label="schedule.namePlaceholder"
                   required
                 />
@@ -59,6 +60,7 @@
                   id="schedule-preset"
                   title="ตัวอย่างเวลา"
                   data-i18n-title="schedule.presetTitle"
+                  aria-label="ตัวอย่างเวลา"
                   data-i18n-aria-label="schedule.presetTitle"
                 >
                   <option value="" data-i18n="schedule.presetPlaceholder">
@@ -81,6 +83,7 @@
                   id="schedule-expression"
                   placeholder="Cron เช่น 0 9 * * 1-5"
                   data-i18n-placeholder="schedule.expressionPlaceholder"
+                  aria-label="Cron เช่น 0 9 * * 1-5"
                   data-i18n-aria-label="schedule.expressionPlaceholder"
                   required
                 />
@@ -88,6 +91,7 @@
                   id="schedule-provider"
                   title="ผู้ให้บริการสำหรับงาน"
                   data-i18n-title="schedule.providerTitle"
+                  aria-label="ผู้ให้บริการสำหรับงาน"
                   data-i18n-aria-label="schedule.providerTitle"
                 >
                   <option value="" data-i18n="schedule.useMainProvider">
@@ -98,6 +102,7 @@
                   id="schedule-model"
                   title="โมเดลสำหรับงาน"
                   data-i18n-title="schedule.modelTitle"
+                  aria-label="โมเดลสำหรับงาน"
                   data-i18n-aria-label="schedule.modelTitle"
                 >
                   <option value="" data-i18n="schedule.useMainModel">
@@ -111,12 +116,14 @@
                   data-i18n-placeholder="schedule.discordChannelPlaceholder"
                   title="Discord Channel ID"
                   data-i18n-title="schedule.discordChannelTitle"
+                  aria-label="รหัสช่อง Discord"
                   data-i18n-aria-label="schedule.discordChannelTitle"
                 />
                 <input
                   id="schedule-key-names"
                   placeholder="ชื่อคีย์ API คั่นด้วยเครื่องหมายจุลภาค เช่น WEATHER_API_KEY,NEWS_API_KEY"
                   data-i18n-placeholder="schedule.keyNamesPlaceholder"
+                  aria-label="ชื่อคีย์ API"
                   data-i18n-aria-label="schedule.keyNamesAria"
                   title="คีย์ API ที่งานนี้ต้องการ"
                   data-i18n-title="schedule.keyNamesTitle"
@@ -126,6 +133,7 @@
                   rows="3"
                   placeholder="Prompt ที่ต้องการให้ AI ทำงาน"
                   data-i18n-placeholder="schedule.promptPlaceholder"
+                  aria-label="Prompt ที่ต้องการให้ AI ทำงาน"
                   data-i18n-aria-label="schedule.promptPlaceholder"
                   required
                 ></textarea>
