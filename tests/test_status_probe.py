@@ -6,12 +6,25 @@ that check; the saved-model status stays lenient on purpose, because a dead
 model must still be able to retry and fall back to the configured model.
 """
 
+import threading
+import time
+
+import pytest
 from flask import Flask
 
 import core.providers
 import routes.index as index_routes
 from core.providers import provider_readiness
 from routes.index import index_bp
+
+
+@pytest.fixture(autouse=True)
+def clear_status_cache():
+    core.providers.STATUS_CACHE.clear()
+    core.providers.STATUS_CACHE_PROBES.clear()
+    yield
+    core.providers.STATUS_CACHE.clear()
+    core.providers.STATUS_CACHE_PROBES.clear()
 
 
 def gemini_settings(model: str) -> dict:
@@ -179,6 +192,101 @@ def test_the_status_route_probes_without_touching_saved_settings(monkeypatch):
     # The probe target and the verification flag reach the check; the route
     # itself only reads settings, so nothing is saved.
     assert seen == [("gemini", "probed-model", "en", True)]
+
+
+def test_concurrent_checks_of_the_same_target_probe_the_provider_once(monkeypatch):
+    calls = []
+    calls_lock = threading.Lock()
+    started = threading.Event()
+    release = threading.Event()
+
+    class FakeResponse:
+        status_code = 200
+        ok = True
+
+        def json(self):
+            return {
+                "models": [
+                    {
+                        "name": "models/gemini-2.5-flash",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                ]
+            }
+
+    def fake_get(url, **kwargs):
+        with calls_lock:
+            calls.append(url)
+        started.set()
+        assert release.wait(5)
+        return FakeResponse()
+
+    monkeypatch.setattr(core.providers.requests, "get", fake_get)
+    settings = gemini_settings("gemini-2.5-flash")
+    results = []
+
+    def check():
+        results.append(provider_readiness(settings, "en", verify_model=True))
+
+    first = threading.Thread(target=check)
+    second = threading.Thread(target=check)
+    first.start()
+    assert started.wait(5)
+    second.start()
+    # The second check reaches the cache while the first probe is still open.
+    time.sleep(0.1)
+    release.set()
+    first.join(5)
+    second.join(5)
+
+    assert len(calls) == 1
+    assert len(results) == 2
+    assert all(result["ready"] is True for result in results)
+    assert sorted(result["cached"] for result in results) == [False, True]
+
+
+def test_concurrent_checks_keep_the_status_cache_bounded(monkeypatch):
+    monkeypatch.setattr(core.providers, "STATUS_CACHE_LIMIT", 8)
+    models = [f"model-{index}" for index in range(24)]
+
+    class FakeResponse:
+        status_code = 200
+        ok = True
+
+        def json(self):
+            return {
+                "models": [
+                    {
+                        "name": f"models/{model}",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                    for model in models
+                ]
+            }
+
+    monkeypatch.setattr(
+        core.providers.requests, "get", lambda url, **kwargs: FakeResponse()
+    )
+    errors = []
+
+    def check(index):
+        try:
+            result = provider_readiness(
+                gemini_settings(models[index]), "en", verify_model=True
+            )
+            assert result["ready"] is True
+        except BaseException as exc:  # noqa: BLE001 - report thread failures
+            errors.append(exc)
+
+    threads = [threading.Thread(target=check, args=(index,)) for index in range(24)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+
+    assert errors == []
+    assert len(core.providers.STATUS_CACHE) <= 8
+    assert core.providers.STATUS_CACHE_PROBES == set()
 
 
 def test_the_status_route_does_not_verify_the_saved_model(monkeypatch):
