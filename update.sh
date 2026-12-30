@@ -111,6 +111,24 @@ ensure_termux_crypto() {
   fi
 }
 
+ensure_termux_pynacl() {
+  is_termux || return 0
+  [ -n "${PYTHON:-}" ] || return 0
+  if ! pkg list-installed 2>/dev/null | grep -q '^python-pynacl/'; then
+    say "🔐 Installing Termux PyNaCl package (python-pynacl)"
+    pkg install -y python-pynacl </dev/null >/dev/null ||
+      pkg install -y python-pynacl </dev/null ||
+      die "Failed to install python-pynacl — try: pkg install python-pynacl"
+  fi
+  local cfg="$APP_DIR/.venv/pyvenv.cfg"
+  if [ -f "$cfg" ] && ! grep -q '^include-system-site-packages *= *true' "$cfg"; then
+    sed -i 's/^include-system-site-packages.*/include-system-site-packages = true/' "$cfg"
+  fi
+  if ! "$PYTHON" -c 'import nacl.secret' >/dev/null 2>&1; then
+    die "python-pynacl is not importable by the active Python — run: pkg install python-pynacl"
+  fi
+}
+
 ensure_termux_build_tools() {
   is_termux || return 0
   [ -n "${PYTHON:-}" ] || return 0
@@ -133,12 +151,14 @@ install_requirements() {
       {
         line = $0
         sub(/^[[:space:]]+/, "", line)
-        if (line ~ /^cryptography([[:space:]]*[^A-Za-z0-9_-].*)?$/) next
+        name = tolower(line)
+        if (name ~ /^cryptography([[:space:]]*[^a-z0-9_-].*)?$/) next
+        if (name ~ /^pynacl([[:space:]]*[^a-z0-9_-].*)?$/) next
         print
       }
     ' "$requirements" > "$filtered" ||
       die "Could not prepare the Termux requirements file"
-    say "🐍 Installing dependencies (Termux: python-cryptography comes from pkg; build tools ensured)"
+    say "🐍 Installing dependencies (Termux: python-cryptography and python-pynacl come from pkg; build tools ensured)"
     "$PYTHON" -m pip install --quiet -r "$filtered" ||
       die "Could not install the dependencies (it will retry on the next update)"
   else
@@ -209,6 +229,7 @@ fi
 if [ "$DRY_RUN" -eq 0 ]; then
   ensure_termux_build_tools
   ensure_termux_crypto
+  ensure_termux_pynacl
 fi
 
 UPDATE_TOKEN="${AI_WEB_UPDATE_TOKEN:-${GITHUB_TOKEN:-}}"

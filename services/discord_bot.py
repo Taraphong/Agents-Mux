@@ -78,13 +78,17 @@ def music_environment_error(discord_module: Any) -> str | None:
     try:
         if importlib.util.find_spec("nacl") is None:
             return (
-                "Voice support needs PyNaCl on the host (pip install PyNaCl) "
-                "and a restart."
+                "Voice support needs PyNaCl on the host (Termux: pkg install python-pynacl; "
+                "pip: pip install PyNaCl) and a restart."
             )
     except (ImportError, ValueError):
         return (
-            "Voice support needs PyNaCl on the host (pip install PyNaCl) and a restart."
+            "Voice support needs PyNaCl on the host (Termux: pkg install python-pynacl; "
+            "pip: pip install PyNaCl) and a restart."
         )
+    voice_module = getattr(discord_module, "voice_client", None)
+    if voice_module is not None and not getattr(voice_module, "has_nacl", True):
+        return "PyNaCl was installed after Discord started. Restart the app to load voice support."
     if getattr(discord_module, "FFmpegPCMAudio", None) is None:
         return "Voice support is not available in the installed discord.py package."
     return None

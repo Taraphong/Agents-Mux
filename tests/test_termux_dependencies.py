@@ -37,6 +37,10 @@ SAMPLE = (
     "cryptography_extra==2\n"
     "# cryptography comment\n"
     "discord.py==2.4.0\n"
+    'PyNaCl==1.5.0; platform_system != "Android"\n'
+    "  pynacl == 1.5.0 \n"
+    "PyNaCl-extra==1\n"
+    "pynacl_extra==2\n"
 )
 EXPECTED = (
     "Flask==3.1.3\n"
@@ -44,6 +48,8 @@ EXPECTED = (
     "cryptography_extra==2\n"
     "# cryptography comment\n"
     "discord.py==2.4.0\n"
+    "PyNaCl-extra==1\n"
+    "pynacl_extra==2\n"
 )
 
 
@@ -84,7 +90,10 @@ def _script_constant(script: Path, name: str) -> str:
 
 
 def _termux_env(
-    root: Path, crypto_version: str = "50.0.2", fernet: bool = True
+    root: Path,
+    crypto_version: str = "50.0.2",
+    fernet: bool = True,
+    nacl: bool = True,
 ) -> dict[str, str]:
     prefix = root / "prefix"
     (prefix / "bin").mkdir(parents=True)
@@ -93,6 +102,7 @@ def _termux_env(
         "#!/bin/sh\n"
         'if [ "${1:-}" = "list-installed" ]; then\n'
         "  printf '%s\\n' 'python-cryptography/stable 50.0.2 aarch64'\n"
+        "  printf '%s\\n' 'python-pynacl/stable 1.6.2 aarch64'\n"
         "fi\n"
         "exit 0\n"
     )
@@ -104,6 +114,11 @@ def _termux_env(
     (crypto / "__init__.py").write_text(f'__version__ = "{crypto_version}"\n')
     if fernet:
         (crypto / "fernet.py").write_text("class Fernet:\n    pass\n")
+    nacl_dir = site / "nacl"
+    nacl_dir.mkdir(parents=True)
+    (nacl_dir / "__init__.py").write_text("")
+    if nacl:
+        (nacl_dir / "secret.py").write_text("class SecretBox:\n    pass\n")
 
     env = os.environ.copy()
     env["PREFIX"] = str(prefix)
@@ -141,6 +156,15 @@ def test_requirements_marks_cryptography_android_only():
     assert 'platform_system != "Android"' in requirements
 
 
+def test_requirements_marks_pynacl_android_only():
+    requirements = REQUIREMENTS.read_text()
+    assert re.search(
+        r'^PyNaCl==[0-9][^;\s]*\s*;\s*platform_system != "Android"\s*$',
+        requirements,
+        re.M,
+    )
+
+
 def test_termux_cryptography_minimum_matches_requirements():
     requirements = REQUIREMENTS.read_text()
     match = re.search(
@@ -163,10 +187,62 @@ def test_termux_installers_filter_cryptography_before_pip(script: Path, tmp_path
 def test_termux_installers_use_termux_packages(script: Path):
     text = script.read_text()
     assert "pkg install -y python-cryptography" in text
+    assert "pkg install -y python-pynacl" in text
     assert "pkg install -y build-essential" in text
     assert "ensure_termux_build_tools" in text
     assert "ensure_termux_crypto" in text
+    assert "ensure_termux_pynacl" in text
     assert "include-system-site-packages" in text
+
+
+@pytest.mark.parametrize("script", [INSTALL, UPDATE])
+def test_ensure_termux_pynacl_accepts_importable_package(script: Path, tmp_path: Path):
+    app_dir = tmp_path / "app"
+    cfg = app_dir / ".venv" / "pyvenv.cfg"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        "home = /usr/bin\ninclude-system-site-packages = false\nversion = 3.12.0\n"
+    )
+    env = _termux_env(tmp_path / "termux")
+    env["APP_DIR"] = str(app_dir)
+    env["VENV_PY"] = sys.executable
+    env["PYTHON"] = sys.executable
+
+    result = _run_functions(
+        script,
+        ["is_termux", "ensure_termux_pynacl"],
+        "ensure_termux_pynacl",
+        env,
+        tmp_path,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "include-system-site-packages = true" in cfg.read_text()
+
+
+@pytest.mark.parametrize("script", [INSTALL, UPDATE])
+def test_ensure_termux_pynacl_rejects_an_incomplete_package(
+    script: Path, tmp_path: Path
+):
+    app_dir = tmp_path / "app"
+    cfg = app_dir / ".venv" / "pyvenv.cfg"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("include-system-site-packages = true\n")
+    env = _termux_env(tmp_path / "termux", nacl=False)
+    env["APP_DIR"] = str(app_dir)
+    env["VENV_PY"] = sys.executable
+    env["PYTHON"] = sys.executable
+
+    result = _run_functions(
+        script,
+        ["is_termux", "ensure_termux_pynacl"],
+        "ensure_termux_pynacl",
+        env,
+        tmp_path,
+    )
+
+    assert result.returncode != 0
+    assert "not importable" in result.stderr
 
 
 def test_install_creates_a_venv_that_sees_termux_system_packages():

@@ -552,6 +552,36 @@ def test_play_reports_missing_dependencies_and_a_missing_voice_channel(
     assert "Join a voice channel" in message and ephemeral is True
 
 
+def test_music_environment_error_checks_ffmpeg_pynacl_and_restart(
+    monkeypatch: Any,
+) -> None:
+    module = types.SimpleNamespace(
+        FFmpegPCMAudio=object(), voice_client=types.SimpleNamespace(has_nacl=True)
+    )
+    monkeypatch.setattr(discord_bot.shutil, "which", lambda name: "/bin/ffmpeg")
+    monkeypatch.setattr(discord_bot.importlib.util, "find_spec", lambda name: object())
+    assert discord_bot.music_environment_error(module) is None
+
+    monkeypatch.setattr(discord_bot.shutil, "which", lambda name: None)
+    error = discord_bot.music_environment_error(module)
+    assert error is not None and "FFmpeg" in error
+
+    monkeypatch.setattr(discord_bot.shutil, "which", lambda name: "/bin/ffmpeg")
+    monkeypatch.setattr(discord_bot.importlib.util, "find_spec", lambda name: None)
+    error = discord_bot.music_environment_error(module)
+    assert error is not None and "PyNaCl" in error and "python-pynacl" in error
+
+    monkeypatch.setattr(discord_bot.importlib.util, "find_spec", lambda name: object())
+    module.voice_client = types.SimpleNamespace(has_nacl=False)
+    error = discord_bot.music_environment_error(module)
+    assert error is not None and "Restart" in error
+
+    module.voice_client = types.SimpleNamespace(has_nacl=True)
+    module.FFmpegPCMAudio = None
+    error = discord_bot.music_environment_error(module)
+    assert error is not None and "discord.py" in error
+
+
 def test_music_commands_require_a_server(monkeypatch: Any) -> None:
     bot = build_bot(monkeypatch)
     interaction = Interaction()
