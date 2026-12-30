@@ -37,8 +37,8 @@ SAMPLE = (
     "cryptography_extra==2\n"
     "# cryptography comment\n"
     "discord.py==2.7.1\n"
-    "davey==0.2.3\n"
-    "  Davey == 0.2.3 \n"
+    "davey==0.1.7\n"
+    "  Davey == 0.1.7 \n"
     "davey-extra==1\n"
     "davey_extra==2\n"
     'PyNaCl==1.5.0; platform_system != "Android"\n'
@@ -174,7 +174,10 @@ def test_requirements_marks_pynacl_android_only():
 def test_requirements_include_dave_for_discord_voice():
     requirements = REQUIREMENTS.read_text()
     assert "discord.py==2.7.1" in requirements
-    assert re.search(r"^davey==[0-9][^;\s]*$", requirements, re.M)
+    match = re.search(r"^davey==([0-9][^;\s]*)$", requirements, re.M)
+    assert match, "davey pin not found in requirements.txt"
+    version = tuple(int(part) for part in match.group(1).split(".")[:2])
+    assert version < (0, 2), "discord.py 2.7.1 needs davey 0.1.x"
 
 
 def test_termux_maturin_shim_exposes_the_pep517_hooks():
