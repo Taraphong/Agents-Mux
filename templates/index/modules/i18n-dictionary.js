@@ -181,6 +181,12 @@ export const I18N = {
     "slash.skillsEmpty": "ยังไม่มี Skill ในโฟลเดอร์ skills",
     "slash.compactDesc": "บีบอัด context window ด้วยการสรุปข้อความเก่า",
     "slash.statusOff": "ยังไม่พร้อม: {reason}",
+    "slash.workDesc": "ย้ายไปทำงานต่อในโหมดงาน",
+    "slash.workChatOnly": "ใช้ /work ได้เฉพาะในโหมดแชท",
+    "slash.workTemporary": "แชทชั่วคราวย้ายไปโหมดงานไม่ได้",
+    "slash.workBusy": "มีงานกำลังทำอยู่ รอให้เสร็จก่อนใช้ /work",
+    "slash.workAlreadyMoved":
+      "แชทนี้ถูกย้ายไปโหมดงานแล้ว — ทำงานต่อจากบทสนทนางานเดิมได้เลย",
     "context.meterTitle":
       "Context window: ใช้ {used} / {limit} tokens ({percent}%) · {windows} รอบ",
     "context.detailTitle": "หน้าต่างบริบท (Context window)",
@@ -1363,6 +1369,13 @@ export const I18N = {
     "slash.compactDesc":
       "Compress the context window by summarising older messages",
     "slash.statusOff": "Not ready: {reason}",
+    "slash.workDesc": "Move to work mode and continue the task",
+    "slash.workChatOnly": "/work is only available in chat mode",
+    "slash.workTemporary": "A temporary chat cannot move to work mode",
+    "slash.workBusy":
+      "A turn is running. Wait for it to finish before using /work",
+    "slash.workAlreadyMoved":
+      "This chat already moved to work mode. Continue it from the work conversation.",
     "context.meterTitle":
       "Context window: {used} / {limit} tokens used ({percent}%) · {windows} windows",
     "context.detailTitle": "Context window",

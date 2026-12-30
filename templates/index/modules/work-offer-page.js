@@ -31,15 +31,23 @@ export function installWorkOffer(dependencies) {
   function chatWorkCanMove() {
     return state.pageMode === "chat" && runtime.messages.length > 0 && !runtime.temporaryChat;
   }
-  // Carry the open chat into work mode as a new agent conversation. Only the
-  // offer card under a reply calls this: accepting it is the confirmation, and a
-  // declined or failed move leaves the chat exactly as it was.
+  // Carry the open chat into work mode as a new agent conversation. The offer
+  // card and the /work command both go through this one move, so accepting
+  // either is the confirmation and a declined or failed move leaves the chat
+  // exactly as it was.
   async function performChatHandoff() {
-    if (!chatWorkCanMove() || runtime.chatBusy || runtime.chatHandoffInFlight) return;
+    if (state.pageMode !== "chat") return { ok: false, reason: "chat-only" };
+    if (!runtime.messages.length) return { ok: false, reason: "unchanged" };
+    if (runtime.temporaryChat) return { ok: false, reason: "temporary" };
+    if (runtime.chatBusy || runtime.chatHandoffInFlight) {
+      return { ok: false, reason: "busy" };
+    }
     const chatConversationId = runtime.conversationId;
     // The chat record says it already moved, so no second copy is made. The
     // server refuses a duplicate as well, which covers another device.
-    if (runtime.conversationHandoffId) return;
+    if (runtime.conversationHandoffId) {
+      return { ok: false, reason: "already-moved" };
+    }
     const firstUser = runtime.messages.find((message) => message.role === "user");
     // One snapshot of the open chat only: older records in the sidebar are never
     // merged into the new work conversation.
@@ -66,7 +74,7 @@ export function installWorkOffer(dependencies) {
         const conflict = await response.json().catch(() => ({}));
         runtime.conversationHandoffId = conflict.work_id || "";
         showNotice(t("chat.handoffExists"), true);
-        return;
+        return { ok: false, reason: "reported" };
       }
       if (!response.ok) throw new Error(t("chat.handoffFailed"));
       saved = await response.json();
@@ -81,11 +89,11 @@ export function installWorkOffer(dependencies) {
         });
         renderMessages();
       }
-      return;
+      return { ok: false, reason: "reported" };
     } finally {
       runtime.chatHandoffInFlight = false;
     }
-    if (!chatWorkCanMove()) return;
+    if (!chatWorkCanMove()) return { ok: false, reason: "unchanged" };
     invalidateChatSession();
     // The work conversation now owns the transcript; the chat record keeps its
     // place in the chat list as the conversation this work started from.
@@ -113,6 +121,18 @@ export function installWorkOffer(dependencies) {
     // The continuation is written by the app, not typed by the user: send and
     // store it with the hidden marker so the transcript stays clean.
     await sendChatMessage(t("chat.handoffContinue"), null, null, { hidden: true });
+    return { ok: true };
+  }
+  // /work entry point. A fresh chat has nothing to carry, so it switches to
+  // work mode in place like the mode switch; a chat with turns moves its
+  // transcript and continues in work mode through the handoff above.
+  async function moveToWork() {
+    if (state.pageMode !== "chat") return { ok: false, reason: "chat-only" };
+    if (!runtime.messages.length) {
+      applyPageMode("agent");
+      return { ok: true };
+    }
+    return performChatHandoff();
   }
   // The offer prompt follows the conversation, not the interface language: a Thai
   // chat in an English interface still expects a Thai answer.
@@ -231,5 +251,5 @@ export function installWorkOffer(dependencies) {
     decline.addEventListener("click", () => offer.decline());
     return card;
   }
-  return { chatWorkCanMove, performChatHandoff, renderWorkOfferCard };
+  return { chatWorkCanMove, performChatHandoff, moveToWork, renderWorkOfferCard };
 }

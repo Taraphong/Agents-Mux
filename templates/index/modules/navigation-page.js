@@ -28,6 +28,7 @@ export function installNavigation(dependencies) {
     loadUpdatePanel,
     loadVisibleModels,
     clearPendingSkill,
+    hideSlashMenu = () => {},
     renderMessages,
     forgetOpenConversation,
     clearConversationTitle,
@@ -89,6 +90,9 @@ function applyPageMode(mode, { reloadHistory } = {}) {
   const next = mode === "agent" ? "agent" : "chat";
   const changed = next !== state.pageMode;
   state.pageMode = next;
+  // Mode-specific commands such as /work must not stay visible in the open
+  // slash menu after the mode changes.
+  if (changed) hideSlashMenu();
   updateModeSwitch();
   updatePageTitle();
   // A mode change can change which record is active; callers that re-render

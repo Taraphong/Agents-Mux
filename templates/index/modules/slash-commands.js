@@ -10,6 +10,8 @@ export function installSlashCommands(dependencies) {
     resizeInput,
     updateSendState,
     hasConversationStarted = () => true,
+    isWorkMode = () => false,
+    moveToWork = async () => ({ ok: false, reason: "unavailable" }),
   } = dependencies;
 const SLASH_COMMANDS = [
   {
@@ -31,6 +33,13 @@ const SLASH_COMMANDS = [
     descKey: "slash.skillDesc",
   },
   { name: "skills", usage: "/skills", descKey: "slash.skillsDesc" },
+  // Switching to work mode is only meaningful from chat mode.
+  {
+    name: "work",
+    usage: "/work",
+    descKey: "slash.workDesc",
+    chatOnly: true,
+  },
 ];
 let defaultSkills = [];
 let availableSkills = [];
@@ -74,7 +83,9 @@ function clearPendingSkill() {
 function slashCatalog() {
   const started = Boolean(hasConversationStarted());
   return SLASH_COMMANDS.filter(
-    (item) => !item.requiresConversation || started,
+    (item) =>
+      (!item.requiresConversation || started) &&
+      (!item.chatOnly || !isWorkMode()),
   );
 }
 function hideSlashMenu() {
@@ -357,6 +368,25 @@ async function runSlashCommand(raw) {
               .join("\n")}`
           : t("slash.skillsEmpty"),
       );
+      return { handled: true };
+    }
+    case "work": {
+      if (isWorkMode()) {
+        addCommandResult(t("slash.workChatOnly"), true);
+        return { handled: true };
+      }
+      const result = await moveToWork();
+      if (result?.ok) return { handled: true };
+      // A handoff that already reported its failure on the notice line does
+      // not need a second message in the transcript.
+      if (result?.reason === "reported") return { handled: true };
+      const reasonKey = {
+        "chat-only": "slash.workChatOnly",
+        temporary: "slash.workTemporary",
+        busy: "slash.workBusy",
+        "already-moved": "slash.workAlreadyMoved",
+      }[result?.reason];
+      addCommandResult(t(reasonKey || "chat.handoffFailed"), true);
       return { handled: true };
     }
     default:
