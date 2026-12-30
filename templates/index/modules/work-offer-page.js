@@ -37,8 +37,8 @@ export function installWorkOffer(dependencies) {
   // exactly as it was.
   async function performChatHandoff() {
     if (state.pageMode !== "chat") return { ok: false, reason: "chat-only" };
-    if (!runtime.messages.length) return { ok: false, reason: "unchanged" };
     if (runtime.temporaryChat) return { ok: false, reason: "temporary" };
+    if (!runtime.messages.length) return { ok: false, reason: "unchanged" };
     if (runtime.chatBusy || runtime.chatHandoffInFlight) {
       return { ok: false, reason: "busy" };
     }
@@ -128,6 +128,7 @@ export function installWorkOffer(dependencies) {
   // transcript and continues in work mode through the handoff above.
   async function moveToWork() {
     if (state.pageMode !== "chat") return { ok: false, reason: "chat-only" };
+    if (runtime.temporaryChat) return { ok: false, reason: "temporary" };
     if (!runtime.messages.length) {
       applyPageMode("agent");
       return { ok: true };

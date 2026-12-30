@@ -34,14 +34,14 @@ import { installAgentProgress } from "./agent-progress.js?v=1";
 import { hasConversationContent, installChatCore, installChatSend } from "./chat-core.js?v=8";
 import { installHistory } from "./history.js?v=4";
 import { installUiUtils } from "./ui-utils.js?v=2";
-import { installSlashCommands } from "./slash-commands.js?v=4";
+import { installSlashCommands } from "./slash-commands.js?v=5";
 import { installConversationStore } from "./conversation-store.js?v=1";
 import { installMessageRendering } from "./message-rendering-page.js?v=5";
 import { installComposer } from "./composer-page.js?v=2";
-import { installNavigation } from "./navigation-page.js?v=6";
+import { installNavigation } from "./navigation-page.js?v=7";
 import { installRuntimeState } from "./runtime-state.js?v=2";
 import { installStartup } from "./startup-page.js?v=3";
-import { installWorkOffer } from "./work-offer-page.js?v=3";
+import { installWorkOffer } from "./work-offer-page.js?v=4";
 import { installConnection } from "./connection-page.js?v=1";
 import { installWorkspacePanel } from "./workspace-panel.js?v=20";
 
@@ -138,6 +138,7 @@ const slashPanel = installSlashCommands({
   hasConversationStarted: () =>
     hasConversationContent(runtime.messages, $("messages")),
   isWorkMode: () => isWorkMode(),
+  isTemporaryChat: () => runtime.temporaryChat,
   moveToWork: (...args) => workOfferPanel.moveToWork(...args),
 });
 const {

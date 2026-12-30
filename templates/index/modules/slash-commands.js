@@ -11,6 +11,7 @@ export function installSlashCommands(dependencies) {
     updateSendState,
     hasConversationStarted = () => true,
     isWorkMode = () => false,
+    isTemporaryChat = () => false,
     moveToWork = async () => ({ ok: false, reason: "unavailable" }),
   } = dependencies;
 const SLASH_COMMANDS = [
@@ -33,12 +34,13 @@ const SLASH_COMMANDS = [
     descKey: "slash.skillDesc",
   },
   { name: "skills", usage: "/skills", descKey: "slash.skillsDesc" },
-  // Switching to work mode is only meaningful from chat mode.
+  // Switching to work mode is only meaningful from a saved chat conversation.
   {
     name: "work",
     usage: "/work",
     descKey: "slash.workDesc",
     chatOnly: true,
+    hideInTemporary: true,
   },
 ];
 let defaultSkills = [];
@@ -85,7 +87,8 @@ function slashCatalog() {
   return SLASH_COMMANDS.filter(
     (item) =>
       (!item.requiresConversation || started) &&
-      (!item.chatOnly || !isWorkMode()),
+      (!item.chatOnly || !isWorkMode()) &&
+      (!item.hideInTemporary || !isTemporaryChat()),
   );
 }
 function hideSlashMenu() {
@@ -373,6 +376,10 @@ async function runSlashCommand(raw) {
     case "work": {
       if (isWorkMode()) {
         addCommandResult(t("slash.workChatOnly"), true);
+        return { handled: true };
+      }
+      if (isTemporaryChat()) {
+        addCommandResult(t("slash.workTemporary"), true);
         return { handled: true };
       }
       const result = await moveToWork();

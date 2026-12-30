@@ -64,6 +64,7 @@ function makePanel() {
   };
   let conversationStarted = false;
   let workMode = false;
+  let temporaryChat = false;
   let moveResult = { ok: true };
   const panel = installSlashCommands({
     $: (id) => elements[id],
@@ -85,6 +86,7 @@ function makePanel() {
     },
     hasConversationStarted: () => conversationStarted,
     isWorkMode: () => workMode,
+    isTemporaryChat: () => temporaryChat,
     moveToWork: async () => {
       calls.moveToWork += 1;
       return moveResult;
@@ -99,6 +101,9 @@ function makePanel() {
     },
     setWorkMode: (value) => {
       workMode = Boolean(value);
+    },
+    setTemporaryChat: (value) => {
+      temporaryChat = Boolean(value);
     },
     setMoveResult: (value) => {
       moveResult = value;
@@ -171,6 +176,27 @@ test("/work is offered only in chat mode", () => {
   elements.input.value = "/wo";
   panel.updateSlashMenu();
   assert.deepEqual(slashUsages(elements), ["/work"]);
+});
+
+test("/work is hidden and refused in a temporary chat", async () => {
+  const { panel, elements, calls, setTemporaryChat } = makePanel();
+
+  setTemporaryChat(true);
+  elements.input.value = "/";
+  panel.updateSlashMenu();
+  assert.deepEqual(slashUsages(elements), [
+    "/ping",
+    "/skill <name> [prompt]",
+    "/skills",
+  ]);
+  elements.input.value = "/work";
+  panel.updateSlashMenu();
+  assert.equal(elements["slash-menu"].hidden, true);
+
+  const result = await panel.runSlashCommand("/work");
+  assert.equal(result.handled, true);
+  assert.equal(calls.moveToWork, 0);
+  assert.deepEqual(resultTexts(elements), ["slash.workTemporary"]);
 });
 
 test("/work moves to work mode from chat and does not add a command result", async () => {

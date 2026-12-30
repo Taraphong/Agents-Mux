@@ -270,15 +270,19 @@ test("/work opens work mode directly for a fresh chat", async () => {
 });
 
 test("/work refuses a temporary or already moved chat without switching", async () => {
-  const temporary = workOfferPageHarness({
-    messages: [{ role: "user", content: "hi" }],
-    temporaryChat: true,
-  });
-  assert.deepEqual(await temporary.panel.moveToWork(), {
+  for (const messages of [[], [{ role: "user", content: "hi" }]]) {
+    const temporary = workOfferPageHarness({ messages, temporaryChat: true });
+    assert.deepEqual(await temporary.panel.moveToWork(), {
+      ok: false,
+      reason: "temporary",
+    });
+    assert.deepEqual(temporary.calls.pageMode, []);
+  }
+  const freshTemporary = workOfferPageHarness({ temporaryChat: true });
+  assert.deepEqual(await freshTemporary.panel.performChatHandoff(), {
     ok: false,
     reason: "temporary",
   });
-  assert.deepEqual(temporary.calls.pageMode, []);
 
   const moved = workOfferPageHarness({
     messages: [{ role: "user", content: "hi" }],
@@ -299,6 +303,22 @@ test("/work refuses a temporary or already moved chat without switching", async 
     reason: "busy",
   });
   assert.deepEqual(busy.calls.pageMode, []);
+});
+
+test("the mode switch and applyPageMode refuse work mode for temporary chats", async () => {
+  const navigation = await readFile(
+    new URL("../../templates/index/modules/navigation-page.js", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    navigation.includes(
+      'view !== "chat" || hasChatContent() || getTemporaryChat()',
+    ),
+  );
+  assert.ok(
+    navigation.includes('getTemporaryChat() ? "chat" : mode === "agent" ? "agent" : "chat"'),
+  );
+  assert.ok(navigation.includes("if (hasChatContent() || getTemporaryChat()) return;"));
 });
 
 test("/work carries a started chat into work mode and continues it", async () => {
