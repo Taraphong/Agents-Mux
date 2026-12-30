@@ -252,6 +252,8 @@ python3 -m core.eval show <run_id>
 
 คำสั่ง slash: `/help` แสดงคำสั่งทั้งหมด, `/new` เปิดแชทใหม่พร้อมประวัติบนเว็บ, `/clear` ล้างบริบทของห้อง, `/model` ดูหรือเปลี่ยน model ที่ใช้งาน, `/models` เปลี่ยน provider/model, `/status` ดูความพร้อม, `/ping` ตรวจความหน่วง, `/fallback` ตั้ง fallback ของห้อง, `/skill ชื่อ [ข้อความ]` ใช้ Skill กับข้อความถัดไปหรือข้อความที่ระบุ และ `/skills` แสดงรายการ Skill การเปลี่ยน model และการตั้ง fallback ต้องมีสิทธิ์ **Administrator** ใน Discord
 
+คำสั่งเปิดเพลงทำงานคล้าย Jockie Music: `/play ชื่อเพลงหรือลิงก์` เข้าห้องเสียงของคุณ แล้วเพิ่มผลการค้นหา YouTube วิดีโอ เพลย์ลิสต์ หรือสตรีมที่รองรับเข้าคิว; `/pause`, `/resume`, `/skip`, `/stop`, `/leave`, `/nowplaying`, `/queue`, `/volume [0-200]`, `/loop [off|track|queue]`, `/shuffle`, `/remove ตำแหน่ง` และ `/seek วินาที` ควบคุมการเล่น เชิญ bot พร้อมสิทธิ์ **Connect** และ **Speak** การเล่นเสียงต้องมี `ffmpeg` บนเครื่อง (Termux: `pkg install ffmpeg`) ส่วน `yt-dlp` และ `PyNaCl` ติดตั้งจาก `requirements.txt`
+
 **จำกัดผู้ที่ใช้งาน bot ได้** ใน Settings มี allowlist สองช่อง: *จำกัดเฉพาะช่อง* และ *จำกัดเฉพาะผู้ใช้* ถ้าเว้นว่างจะไม่จำกัด เมื่อใส่รายการแล้ว ข้อความและ slash command จากช่องหรือผู้ใช้อื่นจะถูกเพิกเฉย ทำให้เฉพาะคนและห้องที่ระบุเท่านั้นใช้เครดิต API ได้ DM จะได้รับอนุญาตตาม Channel ID ของ DM เอง — เปิด **Developer Mode** ใน Discord แล้วใช้ *Copy ID* ค่าใน `.env` ที่เทียบเท่าคือ `DISCORD_ALLOWED_CHANNEL_IDS` และ `DISCORD_ALLOWED_USER_IDS` งานตามเวลาที่ส่งเข้า Discord ยังต้องมีสิทธิ์ Administrator
 
 ## การจับคู่อุปกรณ์

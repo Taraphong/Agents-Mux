@@ -1,0 +1,339 @@
+"""Queue, search and formatting helpers for the Discord music commands.
+
+The module is independent of ``discord.py`` at import time so the queue rules
+and formatting can be tested without a voice connection.  Track resolution uses
+``yt-dlp`` lazily; the bot reports a clear message when the optional media
+dependencies are missing on the host.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import random
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlsplit
+
+LOOP_MODES = ("off", "track", "queue")
+DEFAULT_VOLUME = 100
+MAX_SEARCH_RESULTS = 50
+MAX_QUEUE_DISPLAY = 10
+_URL_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+
+class MusicError(Exception):
+    """Raised when a music request cannot be resolved or applied."""
+
+
+@dataclass(frozen=True)
+class Track:
+    """One playable audio item taken from a yt-dlp result."""
+
+    title: str
+    stream_url: str
+    webpage_url: str = ""
+    duration: int | None = None
+    requester: str = ""
+    thumbnail: str = ""
+
+
+@dataclass
+class GuildMusicState:
+    """Runtime queue and playback settings for one Discord server."""
+
+    queue: list[Track] = field(default_factory=list)
+    current: Track | None = None
+    loop: str = "off"
+    volume: float = DEFAULT_VOLUME / 100
+    started_at: float = 0.0
+    paused_at: float | None = None
+    generation: int = 0
+    voice_client: Any = None
+    event_loop: Any = None
+    notify_channel_id: int | None = None
+
+    def enqueue(self, tracks: list[Track]) -> None:
+        """Add tracks to the end of the queue."""
+        self.queue.extend(tracks)
+
+    def next_track(self, *, manual: bool = False) -> Track | None:
+        """Advance to the next track and return it, or None when the queue ends.
+
+        A manual skip always moves forward, even when a track or queue repeat
+        mode is on.  A natural track end repeats or requeues according to the
+        loop mode.
+        """
+        if self.current is not None and not manual:
+            if self.loop == "track":
+                return self.current
+            if self.loop == "queue":
+                self.queue.append(self.current)
+        self.current = self.queue.pop(0) if self.queue else None
+        return self.current
+
+    def set_volume(self, percent: int) -> int:
+        """Set the playback volume (0-200 percent) and return the stored value."""
+        if isinstance(percent, bool) or not isinstance(percent, int):
+            raise MusicError("Volume must be a whole number from 0 to 200.")
+        if percent < 0 or percent > 200:
+            raise MusicError("Volume must be from 0 to 200.")
+        self.volume = percent / 100
+        return percent
+
+    def volume_percent(self) -> int:
+        """Return the current volume as an integer percentage."""
+        return int(round(self.volume * 100))
+
+    def set_loop(self, mode: str) -> str:
+        """Set the loop mode to off, track or queue."""
+        wanted = str(mode or "").strip().lower()
+        if wanted not in LOOP_MODES:
+            raise MusicError("Loop mode must be one of: off, track, queue.")
+        self.loop = wanted
+        return wanted
+
+    def shuffle(self) -> int:
+        """Shuffle the queued tracks and return how many were shuffled."""
+        random.shuffle(self.queue)
+        return len(self.queue)
+
+    def remove(self, position: int) -> Track:
+        """Remove and return the 1-based queue entry at *position*."""
+        if not self.queue:
+            raise MusicError("The queue is empty.")
+        if isinstance(position, bool) or not isinstance(position, int):
+            raise MusicError("Queue position must be a whole number.")
+        if position < 1 or position > len(self.queue):
+            raise MusicError(f"Queue position must be between 1 and {len(self.queue)}.")
+        return self.queue.pop(position - 1)
+
+    def mark_started(self, start_seconds: int = 0, now: float | None = None) -> None:
+        """Record the playback start time, optionally after a seek."""
+        moment = time.monotonic() if now is None else now
+        self.started_at = moment - max(0, start_seconds)
+        self.paused_at = None
+
+    def mark_paused(self, now: float | None = None) -> None:
+        """Freeze the elapsed-time clock while playback is paused."""
+        if self.paused_at is None:
+            self.paused_at = time.monotonic() if now is None else now
+
+    def mark_resumed(self, now: float | None = None) -> None:
+        """Continue the elapsed-time clock after a pause."""
+        if self.paused_at is not None:
+            moment = time.monotonic() if now is None else now
+            self.started_at += moment - self.paused_at
+            self.paused_at = None
+
+    def elapsed(self, now: float | None = None) -> int:
+        """Return the number of seconds the current track has been playing."""
+        if self.started_at <= 0:
+            return 0
+        moment = time.monotonic() if now is None else now
+        end = self.paused_at if self.paused_at is not None else moment
+        return max(0, int(end - self.started_at))
+
+
+def sanitize_discord_text(text: str) -> str:
+    """Neutralise mention and everyone pings in user-provided track text."""
+    value = str(text or "")
+    value = value.replace("@everyone", "@\u200beveryone")
+    value = value.replace("@here", "@\u200bhere")
+    value = re.sub(r"<(@[!&]?|#)", lambda match: "<\u200b" + match.group(1), value)
+    return value
+
+
+def format_timestamp(seconds: int | None) -> str:
+    """Format a duration in seconds as m:ss or h:mm:ss."""
+    if seconds is None or seconds < 0:
+        return "--:--"
+    total = int(seconds)
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+def format_track_line(track: Track, *, prefix: str = "") -> str:
+    """Format one track as a short Discord line."""
+    title = sanitize_discord_text(track.title)
+    duration = format_timestamp(track.duration)
+    requester = sanitize_discord_text(track.requester).strip()
+    suffix = f" · {requester}" if requester else ""
+    return f"{prefix}**{title}** `[{duration}]`{suffix}"
+
+
+def render_nowplaying(state: GuildMusicState, elapsed: int | None = None) -> str:
+    """Render the current track and player settings for a Discord reply."""
+    if state.current is None:
+        return "Nothing is playing right now."
+    track = state.current
+    lines = [f"🎵 Now playing: {format_track_line(track)}"]
+    if elapsed is not None and track.duration:
+        lines.append(
+            f"Progress: `{format_timestamp(elapsed)} / {format_timestamp(track.duration)}`"
+        )
+    elif elapsed is not None:
+        lines.append(f"Elapsed: `{format_timestamp(elapsed)}`")
+    lines.append(
+        f"Loop: `{state.loop}` · Volume: `{state.volume_percent()}%` · "
+        f"Queue: `{len(state.queue)}`"
+    )
+    if track.webpage_url:
+        lines.append(track.webpage_url)
+    return "\n".join(lines)
+
+
+def render_queue(state: GuildMusicState) -> str:
+    """Render the current track and the first queued tracks for Discord."""
+    lines: list[str] = []
+    if state.current is not None:
+        lines.append(f"**Now playing:** {format_track_line(state.current)}")
+    if state.queue:
+        lines.append("**Up next:**")
+        shown = state.queue[:MAX_QUEUE_DISPLAY]
+        for index, track in enumerate(shown, start=1):
+            lines.append(format_track_line(track, prefix=f"{index}. "))
+        remaining = len(state.queue) - len(shown)
+        if remaining > 0:
+            lines.append(f"… and {remaining} more")
+        total = sum(track.duration or 0 for track in state.queue)
+        if total:
+            lines.append(
+                f"Queue length: `{len(state.queue)}` · `{format_timestamp(total)}`"
+            )
+    if not lines:
+        return "The queue is empty."
+    lines.append(f"Loop: `{state.loop}` · Volume: `{state.volume_percent()}%`")
+    return "\n".join(lines)
+
+
+def is_safe_media_url(value: str) -> bool:
+    """Allow public HTTP(S) URLs and reject local or non-HTTP targets."""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+        or address.is_multicast
+        or address.is_unspecified
+    )
+
+
+def track_from_info(info: Any, requester: str = "") -> Track | None:
+    """Build a Track from one yt-dlp info dictionary, or None when unplayable."""
+    if not isinstance(info, dict):
+        return None
+    stream_url = info.get("url")
+    if not isinstance(stream_url, str) or not stream_url.strip():
+        return None
+    webpage_url = info.get("webpage_url") or info.get("original_url") or ""
+    if not isinstance(webpage_url, str):
+        webpage_url = ""
+    raw_duration = info.get("duration")
+    duration: int | None
+    try:
+        duration = int(float(raw_duration)) if raw_duration is not None else None
+    except (TypeError, ValueError):
+        duration = None
+    if duration is not None and duration < 0:
+        duration = None
+    thumbnail = info.get("thumbnail") or ""
+    if not isinstance(thumbnail, str):
+        thumbnail = ""
+    title = str(info.get("title") or "Unknown title").strip() or "Unknown title"
+    return Track(
+        title=title[:300],
+        stream_url=stream_url.strip(),
+        webpage_url=webpage_url.strip(),
+        duration=duration,
+        requester=str(requester or "").strip()[:100],
+        thumbnail=thumbnail.strip(),
+    )
+
+
+def resolve_tracks(
+    query: str, requester: str = "", limit: int = MAX_SEARCH_RESULTS
+) -> list[Track]:
+    """Resolve a search term or media URL into playable tracks with yt-dlp."""
+    text = str(query or "").strip()
+    if not text:
+        raise MusicError("Give a song name or a link.")
+    if len(text) > 500:
+        raise MusicError("That search is too long.")
+    if _URL_SCHEME_PATTERN.match(text) and not text.lower().startswith(
+        ("http://", "https://")
+    ):
+        raise MusicError("Only http or https links are supported.")
+    if text.lower().startswith(("http://", "https://")) and not is_safe_media_url(text):
+        raise MusicError("That link points to a local or unsupported address.")
+    try:
+        import yt_dlp  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise MusicError(
+            "YouTube support is not installed on the host (pip install yt-dlp)."
+        ) from exc
+
+    target = (
+        text
+        if text.lower().startswith(("http://", "https://"))
+        else f"ytsearch1:{text}"
+    )
+    options: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": False,
+        "default_search": "ytsearch1",
+        "format": "bestaudio/best",
+        "skip_download": True,
+        "extract_flat": False,
+        "playlistend": max(1, int(limit)),
+        "socket_timeout": 20,
+        "retries": 2,
+        "fragment_retries": 2,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(target, download=False)
+    except Exception as exc:
+        message = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+        if message.lower().startswith("error:"):
+            message = message[6:].strip()
+        detail = f": {message[:180]}" if message else ""
+        raise MusicError(f"Could not find or load that track{detail}") from exc
+
+    if not isinstance(info, dict):
+        raise MusicError("No playable track was found.")
+    entries = info.get("entries")
+    if entries is not None:
+        tracks: list[Track] = []
+        for entry in entries:
+            if len(tracks) >= max(1, int(limit)):
+                break
+            track = track_from_info(entry, requester)
+            if track is not None:
+                tracks.append(track)
+    else:
+        single = track_from_info(info, requester)
+        tracks = [single] if single is not None else []
+    if not tracks:
+        raise MusicError("No playable track was found.")
+    return tracks

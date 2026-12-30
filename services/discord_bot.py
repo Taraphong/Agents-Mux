@@ -6,8 +6,10 @@ never imports app; app.py starts and stops it.
 """
 
 import asyncio
+import importlib.util
 import json
 import re
+import shutil
 import threading
 import uuid
 from collections import deque
@@ -43,6 +45,16 @@ from core.settings import (
 )
 from core.skills import list_skills
 from core.tools import parse_tool_request, run_local_tool
+from services.discord_music import (
+    GuildMusicState,
+    MusicError,
+    Track,
+    format_timestamp,
+    render_nowplaying,
+    render_queue,
+    resolve_tracks as resolve_music_tracks,
+    sanitize_discord_text,
+)
 
 
 DISCORD_CONTEXTS: dict[str, deque[dict[str, str]]] = {}
@@ -53,6 +65,29 @@ DISCORD_BOT: Any = None
 DISCORD_THREAD: threading.Thread | None = None
 DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
+MUSIC_PLAYERS: dict[int, GuildMusicState] = {}
+
+
+def music_environment_error(discord_module: Any) -> str | None:
+    """Return why voice playback cannot start on this host, or None when ready."""
+    if shutil.which("ffmpeg") is None:
+        return (
+            "FFmpeg is not installed on the host. Install it "
+            "(Termux: pkg install ffmpeg) and restart the app."
+        )
+    try:
+        if importlib.util.find_spec("nacl") is None:
+            return (
+                "Voice support needs PyNaCl on the host (pip install PyNaCl) "
+                "and a restart."
+            )
+    except (ImportError, ValueError):
+        return (
+            "Voice support needs PyNaCl on the host (pip install PyNaCl) and a restart."
+        )
+    if getattr(discord_module, "FFmpegPCMAudio", None) is None:
+        return "Voice support is not available in the installed discord.py package."
+    return None
 
 
 async def deny_discord_interaction(interaction: Any, autocomplete_type: Any) -> None:
@@ -265,6 +300,7 @@ def start_discord_bot() -> None:
     except ImportError:
         log_event("discord.error", "discord.py is not installed")
         return
+    MUSIC_PLAYERS.clear()
 
     intents = discord.Intents.default()
     intents.message_content = True
@@ -973,6 +1009,602 @@ def start_discord_bot() -> None:
             f"Model changed to `{latest['model']}` on `{PROVIDER_LABELS[provider]}` · {state}"
         )
 
+    def _music_state(guild_id: int) -> GuildMusicState:
+        """Return the per-server music state, creating it on first use."""
+        state = MUSIC_PLAYERS.get(guild_id)
+        if state is None:
+            state = GuildMusicState()
+            MUSIC_PLAYERS[guild_id] = state
+        return state
+
+    async def _notify_music(guild_id: int, text: str) -> None:
+        """Send a playback notice to the text channel that started the queue."""
+        state = MUSIC_PLAYERS.get(guild_id)
+        if state is None or not state.notify_channel_id:
+            return
+        channel = None
+        getter = getattr(client, "get_channel", None)
+        if callable(getter):
+            channel = getter(state.notify_channel_id)
+        if channel is None:
+            fetcher = getattr(client, "fetch_channel", None)
+            if callable(fetcher):
+                try:
+                    channel = await fetcher(state.notify_channel_id)
+                except Exception:
+                    channel = None
+        if channel is None:
+            return
+        for chunk in split_discord_message(text):
+            try:
+                await channel.send(chunk)
+            except Exception as exc:
+                log_event(
+                    "discord.music",
+                    "Could not send a music notice",
+                    error=str(exc)[:200],
+                )
+                return
+
+    async def _guild_music_state(interaction: Any) -> GuildMusicState | None:
+        """Return the server music state, refusing commands outside a server."""
+        guild = getattr(interaction, "guild", None)
+        guild_id = getattr(guild, "id", None)
+        if guild is None or guild_id is None:
+            await interaction.response.send_message(
+                "Music commands work only in a server voice channel.", ephemeral=True
+            )
+            return None
+        return _music_state(int(guild_id))
+
+    async def _ensure_music_voice(
+        interaction: Any, *, join: bool
+    ) -> GuildMusicState | None:
+        """Find the server voice client, joining the author's channel when asked."""
+        guild = getattr(interaction, "guild", None)
+        guild_id = getattr(guild, "id", None)
+        if guild is None or guild_id is None:
+            await interaction.response.send_message(
+                "Music commands work only in a server voice channel.", ephemeral=True
+            )
+            return None
+        state = _music_state(int(guild_id))
+        voice_client = getattr(guild, "voice_client", None)
+        if voice_client is not None:
+            connected = getattr(voice_client, "is_connected", lambda: True)
+            if not connected():
+                voice_client = None
+        if join:
+            member = getattr(interaction, "user", None)
+            channel = getattr(getattr(member, "voice", None), "channel", None)
+            if channel is None:
+                await interaction.response.send_message(
+                    "Join a voice channel first, then use /play.", ephemeral=True
+                )
+                return None
+            if voice_client is None:
+                try:
+                    voice_client = await channel.connect()
+                except Exception as exc:
+                    log_event(
+                        "discord.music",
+                        "Could not join the voice channel",
+                        error=str(exc)[:200],
+                    )
+                    await interaction.response.send_message(
+                        "I could not join your voice channel. Check that I can Connect and Speak there.",
+                        ephemeral=True,
+                    )
+                    return None
+                if voice_client is None:
+                    voice_client = getattr(guild, "voice_client", None)
+                if voice_client is None:
+                    await interaction.response.send_message(
+                        "I could not join your voice channel.", ephemeral=True
+                    )
+                    return None
+            else:
+                current_channel = getattr(voice_client, "channel", None)
+                if current_channel is not None and getattr(
+                    current_channel, "id", None
+                ) != getattr(channel, "id", None):
+                    mover = getattr(voice_client, "move_to", None)
+                    if callable(mover):
+                        try:
+                            await mover(channel)
+                        except Exception as exc:
+                            log_event(
+                                "discord.music",
+                                "Could not move to the voice channel",
+                                error=str(exc)[:200],
+                            )
+                            await interaction.response.send_message(
+                                "I could not move to your voice channel. Check my Connect and Speak permissions.",
+                                ephemeral=True,
+                            )
+                            return None
+        if voice_client is None:
+            await interaction.response.send_message(
+                "I am not in a voice channel. Use /play first.", ephemeral=True
+            )
+            return None
+        state.voice_client = voice_client
+        state.event_loop = asyncio.get_running_loop()
+        channel_id = getattr(interaction, "channel_id", None)
+        try:
+            if channel_id is not None:
+                state.notify_channel_id = int(channel_id)
+        except (TypeError, ValueError):
+            pass
+        return state
+
+    def _play_track_on_client(
+        guild_id: int,
+        state: GuildMusicState,
+        voice_client: Any,
+        track: Track,
+        start_seconds: int = 0,
+    ) -> None:
+        """Start one track and register the completion callback."""
+        loop = state.event_loop or asyncio.get_running_loop()
+        state.event_loop = loop
+        state.generation += 1
+        token = state.generation
+        state.current = track
+        state.mark_started(start_seconds)
+        before_parts: list[str] = []
+        if start_seconds > 0:
+            before_parts.append(f"-ss {int(start_seconds)}")
+        before_parts.append("-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5")
+        audio = discord.FFmpegPCMAudio(
+            track.stream_url,
+            before_options=" ".join(before_parts),
+            options="-vn",
+        )
+        source: Any = audio
+        transformer = getattr(discord, "PCMVolumeTransformer", None)
+        if transformer is not None:
+            source = transformer(audio, volume=state.volume)
+
+        def after(error: Any, playback_token: int = token) -> None:
+            if error is not None:
+                log_event(
+                    "discord.music",
+                    "Playback stopped with an error",
+                    error=str(error)[:200],
+                )
+            if loop.is_closed():
+                return
+
+            def schedule() -> None:
+                loop.create_task(_handle_track_end(guild_id, playback_token))
+
+            loop.call_soon_threadsafe(schedule)
+
+        voice_client.play(source, after=after)
+
+    def _play_next(guild_id: int, *, manual: bool = False) -> Track | None:
+        """Advance the queue and start the next playable track."""
+        state = MUSIC_PLAYERS.get(guild_id)
+        if state is None:
+            return None
+        voice_client = state.voice_client
+        if voice_client is None:
+            state.current = None
+            return None
+        connected = getattr(voice_client, "is_connected", lambda: True)
+        if not connected():
+            state.current = None
+            return None
+        attempts = len(state.queue) + 2
+        for _ in range(attempts):
+            track = state.next_track(manual=manual)
+            manual = False
+            state.current = track
+            if track is None:
+                return None
+            try:
+                _play_track_on_client(guild_id, state, voice_client, track)
+                return track
+            except Exception as exc:
+                log_event(
+                    "discord.music",
+                    "Could not start a track",
+                    error=str(exc)[:200],
+                )
+                manual = True
+        state.current = None
+        return None
+
+    async def _handle_track_end(guild_id: int, token: int) -> None:
+        """Move to the next track when one ends, or disconnect when done."""
+        state = MUSIC_PLAYERS.get(guild_id)
+        if state is None or state.generation != token:
+            return
+        voice_client = state.voice_client
+        track = _play_next(guild_id)
+        if track is not None:
+            await _notify_music(guild_id, render_nowplaying(state))
+            return
+        state.queue.clear()
+        state.current = None
+        if state.notify_channel_id:
+            await _notify_music(guild_id, "Queue finished. Leaving the voice channel.")
+        if voice_client is not None:
+            connected = getattr(voice_client, "is_connected", lambda: False)
+            if connected():
+                try:
+                    await voice_client.disconnect()
+                except Exception as exc:
+                    log_event(
+                        "discord.music",
+                        "Could not leave the voice channel",
+                        error=str(exc)[:200],
+                    )
+        state.voice_client = None
+
+    async def _send_music_notice(interaction: Any, text: str) -> None:
+        """Send a possibly long music reply after the interaction is deferred."""
+        for chunk in split_discord_message(text):
+            await interaction.followup.send(chunk)
+
+    @command_tree.command(
+        name="play", description="Play a song, playlist or stream from a name or link"
+    )
+    async def play_command(interaction: Any, query: str) -> None:
+        """Handle the /play slash command."""
+        dependency_error = music_environment_error(discord)
+        if dependency_error:
+            await interaction.response.send_message(dependency_error, ephemeral=True)
+            return
+        if not str(query or "").strip():
+            await interaction.response.send_message(
+                "Give a song name or a link.", ephemeral=True
+            )
+            return
+        state = await _ensure_music_voice(interaction, join=True)
+        if state is None:
+            return
+        guild_id = int(interaction.guild.id)
+        member = getattr(interaction, "user", None)
+        requester = str(
+            getattr(member, "display_name", None)
+            or getattr(member, "name", None)
+            or getattr(member, "id", "")
+        )
+        await interaction.response.defer()
+        try:
+            tracks = await asyncio.to_thread(
+                resolve_music_tracks, str(query).strip(), requester, 50
+            )
+        except MusicError as exc:
+            await interaction.followup.send(f"Could not play that: {exc}")
+            return
+        except Exception as exc:
+            log_event(
+                "discord.music",
+                "Could not resolve a music request",
+                error=str(exc)[:200],
+            )
+            await interaction.followup.send(
+                "Could not load that track. Check the link and try again."
+            )
+            return
+        state = _music_state(guild_id)
+        voice_client = state.voice_client
+        active = bool(
+            voice_client and (voice_client.is_playing() or voice_client.is_paused())
+        )
+        state.enqueue(tracks)
+        started: Track | None = None
+        if not active:
+            started = _play_next(guild_id)
+            if started is None and not state.queue:
+                await interaction.followup.send(
+                    "Could not start playback for that track."
+                )
+                return
+        if started is not None:
+            await _send_music_notice(interaction, render_nowplaying(state))
+            return
+        if len(tracks) == 1:
+            title = sanitize_discord_text(tracks[0].title)
+            await interaction.followup.send(
+                f"Added **{title}** to the queue · `{len(state.queue)}` queued"
+            )
+        else:
+            await interaction.followup.send(
+                f"Added `{len(tracks)}` tracks to the queue · `{len(state.queue)}` queued"
+            )
+
+    @command_tree.command(name="pause", description="Pause the current song")
+    async def pause_command(interaction: Any) -> None:
+        """Handle the /pause slash command."""
+        state = await _ensure_music_voice(interaction, join=False)
+        if state is None:
+            return
+        voice_client = state.voice_client
+        if not voice_client.is_playing():
+            await interaction.response.send_message(
+                "Nothing is playing right now.", ephemeral=True
+            )
+            return
+        voice_client.pause()
+        state.mark_paused()
+        await interaction.response.send_message("Paused playback.")
+
+    @command_tree.command(name="resume", description="Resume a paused song")
+    async def resume_command(interaction: Any) -> None:
+        """Handle the /resume slash command."""
+        state = await _ensure_music_voice(interaction, join=False)
+        if state is None:
+            return
+        voice_client = state.voice_client
+        if not voice_client.is_paused():
+            await interaction.response.send_message(
+                "Playback is not paused.", ephemeral=True
+            )
+            return
+        voice_client.resume()
+        state.mark_resumed()
+        await interaction.response.send_message("Resumed playback.")
+
+    @command_tree.command(name="skip", description="Skip the current song")
+    async def skip_command(interaction: Any) -> None:
+        """Handle the /skip slash command."""
+        state = await _ensure_music_voice(interaction, join=False)
+        if state is None:
+            return
+        voice_client = state.voice_client
+        if not (voice_client.is_playing() or voice_client.is_paused()):
+            await interaction.response.send_message(
+                "Nothing is playing right now.", ephemeral=True
+            )
+            return
+        await interaction.response.defer()
+        guild_id = int(interaction.guild.id)
+        skipped = state.current
+        state.generation += 1
+        voice_client.stop()
+        next_track = _play_next(guild_id, manual=True)
+        if next_track is None:
+            state.queue.clear()
+            state.current = None
+            state.voice_client = None
+            connected = getattr(voice_client, "is_connected", lambda: False)
+            if connected():
+                try:
+                    await voice_client.disconnect()
+                except Exception as exc:
+                    log_event(
+                        "discord.music",
+                        "Could not leave the voice channel",
+                        error=str(exc)[:200],
+                    )
+            await interaction.followup.send(
+                "Skipped the last track. The queue is empty."
+            )
+            return
+        skipped_title = sanitize_discord_text(skipped.title) if skipped else "track"
+        await _send_music_notice(
+            interaction,
+            f"Skipped **{skipped_title}**.\n{render_nowplaying(state)}",
+        )
+
+    @command_tree.command(name="stop", description="Stop playback and clear the queue")
+    async def stop_command(interaction: Any) -> None:
+        """Handle the /stop slash command."""
+        state = await _ensure_music_voice(interaction, join=False)
+        if state is None:
+            return
+        voice_client = state.voice_client
+        state.generation += 1
+        if voice_client.is_playing() or voice_client.is_paused():
+            voice_client.stop()
+        state.queue.clear()
+        state.current = None
+        state.loop = "off"
+        state.mark_started(0)
+        await interaction.response.send_message(
+            "Stopped playback and cleared the queue."
+        )
+
+    @command_tree.command(
+        name="leave",
+        description="Disconnect from the voice channel and clear the queue",
+    )
+    async def leave_command(interaction: Any) -> None:
+        """Handle the /leave slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        guild = interaction.guild
+        voice_client = state.voice_client or getattr(guild, "voice_client", None)
+        if voice_client is None:
+            await interaction.response.send_message(
+                "I am not in a voice channel.", ephemeral=True
+            )
+            return
+        connected = getattr(voice_client, "is_connected", lambda: False)
+        if not connected():
+            state.voice_client = None
+            await interaction.response.send_message(
+                "I am not in a voice channel.", ephemeral=True
+            )
+            return
+        state.generation += 1
+        if voice_client.is_playing() or voice_client.is_paused():
+            voice_client.stop()
+        state.queue.clear()
+        state.current = None
+        state.loop = "off"
+        try:
+            await voice_client.disconnect()
+        except Exception as exc:
+            log_event(
+                "discord.music",
+                "Could not leave the voice channel",
+                error=str(exc)[:200],
+            )
+        state.voice_client = None
+        await interaction.response.send_message(
+            "Left the voice channel and cleared the queue."
+        )
+
+    @command_tree.command(
+        name="nowplaying", description="Show the current song and player settings"
+    )
+    async def nowplaying_command(interaction: Any) -> None:
+        """Handle the /nowplaying slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        if state.current is None:
+            await interaction.response.send_message("Nothing is playing right now.")
+            return
+        await interaction.response.defer()
+        await _send_music_notice(
+            interaction, render_nowplaying(state, elapsed=state.elapsed())
+        )
+
+    @command_tree.command(name="queue", description="Show the music queue")
+    async def queue_command(interaction: Any) -> None:
+        """Handle the /queue slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        await interaction.response.defer()
+        await _send_music_notice(interaction, render_queue(state))
+
+    @command_tree.command(
+        name="volume", description="Show or set the volume (0-200 percent)"
+    )
+    async def volume_command(interaction: Any, percent: int | None = None) -> None:
+        """Handle the /volume slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        if percent is None:
+            await interaction.response.send_message(
+                f"Volume is `{state.volume_percent()}%`."
+            )
+            return
+        try:
+            value = state.set_volume(percent)
+        except MusicError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        voice_client = state.voice_client
+        if voice_client is not None:
+            source = getattr(voice_client, "source", None)
+            if source is not None and hasattr(source, "volume"):
+                try:
+                    source.volume = value / 100
+                except Exception:
+                    pass
+        await interaction.response.send_message(f"Volume set to `{value}%`.")
+
+    @command_tree.command(
+        name="loop", description="Set repeat mode: off, track or queue"
+    )
+    async def loop_command(interaction: Any, mode: str | None = None) -> None:
+        """Handle the /loop slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        if mode is None or not str(mode).strip():
+            await interaction.response.send_message(f"Loop mode is `{state.loop}`.")
+            return
+        try:
+            selected = state.set_loop(mode)
+        except MusicError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        await interaction.response.send_message(f"Loop mode set to `{selected}`.")
+
+    @command_tree.command(name="shuffle", description="Shuffle the queued songs")
+    async def shuffle_command(interaction: Any) -> None:
+        """Handle the /shuffle slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        if not state.queue:
+            await interaction.response.send_message(
+                "The queue is empty.", ephemeral=True
+            )
+            return
+        count = state.shuffle()
+        await interaction.response.send_message(f"Shuffled `{count}` queued tracks.")
+
+    @command_tree.command(
+        name="remove", description="Remove a song from the queue by its position"
+    )
+    async def remove_command(interaction: Any, position: int) -> None:
+        """Handle the /remove slash command."""
+        state = await _guild_music_state(interaction)
+        if state is None:
+            return
+        try:
+            removed = state.remove(position)
+        except MusicError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+            return
+        title = sanitize_discord_text(removed.title)
+        await interaction.response.send_message(f"Removed **{title}** from the queue.")
+
+    @command_tree.command(
+        name="seek", description="Jump to a time in the current song (in seconds)"
+    )
+    async def seek_command(interaction: Any, seconds: int) -> None:
+        """Handle the /seek slash command."""
+        state = await _ensure_music_voice(interaction, join=False)
+        if state is None:
+            return
+        voice_client = state.voice_client
+        track = state.current
+        if track is None:
+            await interaction.response.send_message(
+                "Nothing is playing right now.", ephemeral=True
+            )
+            return
+        if seconds < 0:
+            await interaction.response.send_message(
+                "The time must be zero or more seconds.", ephemeral=True
+            )
+            return
+        if track.duration is not None and seconds > track.duration:
+            await interaction.response.send_message(
+                f"That song is only {format_timestamp(track.duration)} long.",
+                ephemeral=True,
+            )
+            return
+        was_paused = voice_client.is_paused()
+        state.generation += 1
+        if voice_client.is_playing() or was_paused:
+            voice_client.stop()
+        guild_id = int(interaction.guild.id)
+        try:
+            _play_track_on_client(
+                guild_id, state, voice_client, track, start_seconds=int(seconds)
+            )
+        except Exception as exc:
+            log_event(
+                "discord.music",
+                "Could not seek in the current track",
+                error=str(exc)[:200],
+            )
+            state.current = None
+            await interaction.response.send_message(
+                "Could not seek in that track.", ephemeral=True
+            )
+            return
+        if was_paused:
+            voice_client.pause()
+            state.mark_paused()
+        await interaction.response.send_message(
+            f"Seeked to `{format_timestamp(int(seconds))}`."
+        )
+
     @command_tree.command(name="help", description="Show the AI agent commands")
     async def help_command(interaction: Any) -> None:
         """Handle the /help slash command."""
@@ -988,6 +1620,20 @@ def start_discord_bot() -> None:
             "`/fallback model` sets a per-channel fallback\n"
             "`/skill name [prompt]` applies a skill to the next message or the given prompt\n"
             "`/skills` lists available skills\n\n"
+            "Music commands:\n"
+            "`/play name or link` joins your voice channel and plays a song, playlist or stream\n"
+            "`/pause` pauses the current song\n"
+            "`/resume` resumes a paused song\n"
+            "`/skip` skips the current song\n"
+            "`/stop` stops playback and clears the queue\n"
+            "`/leave` disconnects from the voice channel\n"
+            "`/nowplaying` shows the current song and progress\n"
+            "`/queue` shows the queue\n"
+            "`/volume [0-200]` shows or sets the volume\n"
+            "`/loop [off|track|queue]` shows or sets the repeat mode\n"
+            "`/shuffle` shuffles the queue\n"
+            "`/remove position` removes a queued song\n"
+            "`/seek seconds` jumps to a time in the current song\n\n"
             f"You can also mention the bot or type `{prefix} message`."
         )
 

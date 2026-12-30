@@ -1,0 +1,209 @@
+"""Queue, resolution and formatting tests for the Discord music commands."""
+
+import sys
+import types
+from typing import Any
+
+import pytest
+
+import services.discord_music as music
+
+
+def _track(
+    title: str, duration: int | None = 120, url: str = "https://x.test/a"
+) -> music.Track:
+    return music.Track(
+        title=title,
+        stream_url=f"{url}-stream",
+        webpage_url=url,
+        duration=duration,
+        requester="Tester",
+    )
+
+
+def _fake_yt_dlp(monkeypatch: Any, result: Any) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            self.options = options
+            calls.append({"options": options, "target": ""})
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            calls[-1]["target"] = target
+            calls[-1]["download"] = download
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    return calls
+
+
+def test_track_from_info_reads_metadata_and_rejects_missing_stream():
+    track = music.track_from_info(
+        {
+            "title": "  Song  ",
+            "url": " https://cdn.test/audio ",
+            "webpage_url": "https://example.test/watch",
+            "duration": "245.7",
+            "thumbnail": "https://img.test/t.jpg",
+        },
+        "Alice",
+    )
+    assert track is not None
+    assert track.title == "Song"
+    assert track.stream_url == "https://cdn.test/audio"
+    assert track.duration == 245
+    assert track.requester == "Alice"
+    assert music.track_from_info({"title": "No URL"}) is None
+    assert music.track_from_info("not a dict") is None
+
+
+def test_resolve_tracks_searches_youtube_for_a_plain_query(monkeypatch):
+    calls = _fake_yt_dlp(
+        monkeypatch,
+        {
+            "title": "Found Song",
+            "url": "https://cdn.test/audio",
+            "webpage_url": "https://youtube.test/watch?v=1",
+            "duration": 90,
+        },
+    )
+    tracks = music.resolve_tracks("some song", "Bob")
+    assert [track.title for track in tracks] == ["Found Song"]
+    assert tracks[0].requester == "Bob"
+    assert calls[0]["target"] == "ytsearch1:some song"
+    assert calls[0]["download"] is False
+    assert calls[0]["options"]["format"] == "bestaudio/best"
+
+
+def test_resolve_tracks_reads_a_playlist_up_to_the_limit(monkeypatch):
+    entries = [
+        {"title": f"Track {index}", "url": f"https://cdn.test/{index}"}
+        for index in range(4)
+    ]
+    entries.append({"title": "Broken"})
+    _fake_yt_dlp(monkeypatch, {"_type": "playlist", "entries": entries})
+    tracks = music.resolve_tracks("https://youtube.test/playlist?list=1", "Bob", 3)
+    assert [track.title for track in tracks] == ["Track 0", "Track 1", "Track 2"]
+
+
+def test_resolve_tracks_reports_yt_dlp_errors(monkeypatch):
+    _fake_yt_dlp(monkeypatch, RuntimeError("ERROR: Video unavailable"))
+    with pytest.raises(music.MusicError, match="Video unavailable"):
+        music.resolve_tracks("missing song")
+
+
+def test_resolve_tracks_reports_a_missing_yt_dlp_module(monkeypatch):
+    monkeypatch.setitem(sys.modules, "yt_dlp", None)
+    with pytest.raises(music.MusicError, match="yt-dlp"):
+        music.resolve_tracks("song")
+
+
+def test_resolve_tracks_rejects_empty_local_and_non_http_targets():
+    with pytest.raises(music.MusicError, match="song name"):
+        music.resolve_tracks("   ")
+    with pytest.raises(music.MusicError, match="http"):
+        music.resolve_tracks("ftp://example.test/file.mp3")
+    with pytest.raises(music.MusicError, match="local"):
+        music.resolve_tracks("http://127.0.0.1/audio")
+    with pytest.raises(music.MusicError, match="local"):
+        music.resolve_tracks("http://localhost/audio")
+
+
+def test_is_safe_media_url_checks_scheme_and_private_hosts():
+    assert music.is_safe_media_url("https://example.com/watch?v=1")
+    assert not music.is_safe_media_url("file:///etc/passwd")
+    assert not music.is_safe_media_url("http://10.0.0.5/stream")
+    assert not music.is_safe_media_url("http://[::1]/stream")
+    assert not music.is_safe_media_url("http://sub.localhost/stream")
+
+
+def test_state_loops_the_current_track_and_queue():
+    first = _track("First")
+    second = _track("Second")
+    state = music.GuildMusicState()
+    state.enqueue([first, second])
+    assert state.next_track() is first
+    state.set_loop("track")
+    assert state.next_track() is first
+    state.set_loop("queue")
+    assert state.next_track() is second
+    assert state.queue == [first]
+    assert state.next_track() is first
+    assert state.queue == [second]
+    assert state.next_track() is second
+    assert state.queue == [first]
+    state.set_loop("off")
+    assert state.next_track() is first
+    assert state.queue == []
+    assert state.next_track() is None
+
+
+def test_manual_skip_ignores_repeat_modes():
+    first = _track("First")
+    second = _track("Second")
+    state = music.GuildMusicState(queue=[first, second])
+    assert state.next_track() is first
+    state.set_loop("track")
+    assert state.next_track(manual=True) is second
+    assert state.next_track(manual=True) is None
+
+
+def test_state_volume_remove_shuffle_and_elapsed():
+    tracks = [_track("A"), _track("B"), _track("C")]
+    state = music.GuildMusicState(queue=list(tracks))
+    assert state.set_volume(150) == 150
+    assert state.volume_percent() == 150
+    with pytest.raises(music.MusicError):
+        state.set_volume(201)
+    with pytest.raises(music.MusicError):
+        state.set_volume(True)  # type: ignore[arg-type]
+    removed = state.remove(2)
+    assert removed.title == "B"
+    with pytest.raises(music.MusicError):
+        state.remove(5)
+    with pytest.raises(music.MusicError):
+        state.set_loop("forever")
+    assert state.shuffle() == 2
+    assert {track.title for track in state.queue} == {"A", "C"}
+    state.mark_started(10, now=100.0)
+    assert state.elapsed(now=105.0) == 15
+    state.mark_paused(now=106.0)
+    assert state.elapsed(now=120.0) == 16
+    state.mark_resumed(now=130.0)
+    assert state.elapsed(now=131.0) == 17
+
+
+def test_formatting_sanitizes_mentions_and_shows_progress():
+    assert music.format_timestamp(None) == "--:--"
+    assert music.format_timestamp(65) == "1:05"
+    assert music.format_timestamp(3661) == "1:01:01"
+    track = music.Track(
+        title="@everyone <@123> Song",
+        stream_url="https://cdn.test/a",
+        webpage_url="https://example.test/a",
+        duration=200,
+        requester="@here Tester",
+    )
+    state = music.GuildMusicState(queue=[track], volume=1.5, loop="queue")
+    state.next_track()
+    rendered = music.render_nowplaying(state, elapsed=65)
+    assert "@everyone" not in rendered
+    assert "@here" not in rendered
+    assert "<@123>" not in rendered
+    assert "1:05 / 3:20" in rendered
+    assert "Loop: `queue`" in rendered
+    assert "Volume: `150%`" in rendered
+    queue_text = music.render_queue(state)
+    assert "Now playing" in queue_text
+    assert "The queue is empty." in music.render_queue(music.GuildMusicState())

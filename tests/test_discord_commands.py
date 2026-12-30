@@ -20,6 +20,19 @@ EXPECTED_COMMANDS = {
     "fallback",
     "skill",
     "skills",
+    "play",
+    "pause",
+    "resume",
+    "skip",
+    "stop",
+    "leave",
+    "nowplaying",
+    "queue",
+    "volume",
+    "loop",
+    "shuffle",
+    "remove",
+    "seek",
 }
 
 
@@ -62,11 +75,20 @@ def _fake_discord_module(
 
         return decorator
 
+    class FakeAudio:
+        def __init__(self, source=None, **kwargs):
+            self.source = source
+            self.kwargs = kwargs
+            if "volume" in kwargs:
+                self.volume = kwargs["volume"]
+
     module = types.ModuleType("discord")
     module.Intents = types.SimpleNamespace(
         default=lambda: types.SimpleNamespace(message_content=False)
     )
     module.Client = FakeClient
+    module.FFmpegPCMAudio = FakeAudio
+    module.PCMVolumeTransformer = FakeAudio
     module.app_commands = types.SimpleNamespace(
         CommandTree=FakeCommandTree, Choice=dict, autocomplete=autocomplete
     )
@@ -273,3 +295,267 @@ def test_clear_drops_the_pending_skill(monkeypatch: Any) -> None:
     asyncio.run(bot["commands"]["clear"](interaction))
 
     assert discord_bot.DISCORD_PENDING_SKILLS == {}
+
+
+class FakeVoiceClient:
+    def __init__(self) -> None:
+        self.channel = types.SimpleNamespace(id=100, name="music")
+        self.connected = True
+        self.playing = False
+        self.paused = False
+        self.source: Any = None
+        self.after: Any = None
+        self.disconnected = False
+
+    def is_connected(self) -> bool:
+        return self.connected
+
+    def is_playing(self) -> bool:
+        return self.playing and not self.paused
+
+    def is_paused(self) -> bool:
+        return self.paused
+
+    def play(self, source: Any, after: Any = None) -> None:
+        self.source = source
+        self.after = after
+        self.playing = True
+        self.paused = False
+
+    def pause(self) -> None:
+        if self.playing:
+            self.paused = True
+
+    def resume(self) -> None:
+        self.paused = False
+
+    def stop(self) -> None:
+        self.playing = False
+        self.paused = False
+        self.source = None
+
+    async def disconnect(self) -> None:
+        self.connected = False
+        self.disconnected = True
+
+
+def music_interaction(
+    voice_client: Any = None,
+    *,
+    voice_channel: Any = None,
+    guild: Any = None,
+) -> Interaction:
+    interaction = Interaction()
+    if guild is None:
+        guild = types.SimpleNamespace(id=99, voice_client=voice_client)
+    interaction.guild = guild
+    interaction.user = types.SimpleNamespace(
+        id=7,
+        display_name="Tester",
+        name="tester",
+        guild_permissions=types.SimpleNamespace(administrator=True),
+        voice=types.SimpleNamespace(channel=voice_channel),
+    )
+    return interaction
+
+
+def _music_bot(monkeypatch: Any) -> tuple[dict[str, Any], FakeVoiceClient, Any]:
+    from services.discord_music import Track
+
+    bot = build_bot(monkeypatch)
+    voice_client = FakeVoiceClient()
+    guild = types.SimpleNamespace(id=99, voice_client=voice_client)
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track(
+                "First Song", "https://cdn.test/1", duration=120, requester=requester
+            ),
+            Track(
+                "Second Song", "https://cdn.test/2", duration=90, requester=requester
+            ),
+        ],
+    )
+    return bot, voice_client, guild
+
+
+def test_play_command_joins_the_voice_channel_and_starts_playback(
+    monkeypatch: Any,
+) -> None:
+    bot = build_bot(monkeypatch)
+    voice_client = FakeVoiceClient()
+    channel = types.SimpleNamespace(id=100, name="music")
+    joins: list[bool] = []
+
+    async def connect() -> FakeVoiceClient:
+        joins.append(True)
+        return voice_client
+
+    channel.connect = connect  # type: ignore[attr-defined]
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    from services.discord_music import Track
+
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track(
+                "First Song", "https://cdn.test/1", duration=120, requester=requester
+            ),
+            Track(
+                "Second Song", "https://cdn.test/2", duration=90, requester=requester
+            ),
+        ],
+    )
+    interaction = music_interaction(None, voice_channel=channel)
+
+    asyncio.run(bot["commands"]["play"](interaction, "song query"))
+
+    assert joins == [True]
+    state = discord_bot.MUSIC_PLAYERS[99]
+    assert state.current is not None and state.current.title == "First Song"
+    assert [track.title for track in state.queue] == ["Second Song"]
+    assert voice_client.source is not None
+    assert "Now playing" in "\n".join(interaction.followup.messages)
+
+
+def test_play_command_adds_to_the_queue_while_music_is_playing(
+    monkeypatch: Any,
+) -> None:
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    first = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["play"](first, "first"))
+    state = discord_bot.MUSIC_PLAYERS[99]
+    state.queue.clear()
+
+    second = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["play"](second, "next"))
+
+    assert state.current is not None and state.current.title == "First Song"
+    assert [track.title for track in state.queue] == [
+        "First Song",
+        "Second Song",
+    ]
+    assert "Added" in second.followup.messages[0]
+    assert "to the queue" in second.followup.messages[0]
+
+
+def test_pause_resume_volume_loop_queue_and_nowplaying(monkeypatch: Any) -> None:
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    asyncio.run(
+        bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+    )
+    state = discord_bot.MUSIC_PLAYERS[99]
+
+    paused = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["pause"](paused))
+    assert voice_client.is_paused()
+    assert "Paused" in paused.response.messages[0][0]
+
+    resumed = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["resume"](resumed))
+    assert not voice_client.is_paused()
+    assert "Resumed" in resumed.response.messages[0][0]
+
+    volume = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["volume"](volume, 150))
+    assert state.volume_percent() == 150
+    assert voice_client.source.volume == 1.5
+    assert "150%" in volume.response.messages[0][0]
+
+    loop = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["loop"](loop, "track"))
+    assert state.loop == "track"
+    assert "track" in loop.response.messages[0][0]
+
+    queue = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["queue"](queue))
+    assert queue.response.deferred
+    assert "Second Song" in "\n".join(queue.followup.messages)
+
+    nowplaying = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["nowplaying"](nowplaying))
+    assert nowplaying.response.deferred
+    assert "Now playing" in "\n".join(nowplaying.followup.messages)
+
+
+def test_shuffle_remove_skip_stop_leave_and_seek(monkeypatch: Any) -> None:
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    asyncio.run(
+        bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+    )
+    state = discord_bot.MUSIC_PLAYERS[99]
+
+    shuffle = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["shuffle"](shuffle))
+    assert "1" in shuffle.response.messages[0][0]
+
+    seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["seek"](seek, 30))
+    assert "0:30" in seek.response.messages[0][0]
+    assert "-ss 30" in voice_client.source.source.kwargs["before_options"]
+
+    skip = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["skip"](skip))
+    assert state.current is not None and state.current.title == "Second Song"
+    assert "Skipped" in "\n".join(skip.followup.messages)
+    assert "Second Song" in "\n".join(skip.followup.messages)
+
+    # Remove the remaining queue entry through a fresh state setup.
+    state.queue.append(state.current.__class__("Third", "https://cdn.test/3"))
+    remove = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["remove"](remove, 1))
+    assert "Third" in remove.response.messages[0][0]
+
+    stop = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["stop"](stop))
+    assert state.current is None
+    assert state.queue == []
+    assert state.loop == "off"
+    assert "Stopped" in stop.response.messages[0][0]
+
+    leave = music_interaction(voice_client, voice_channel=channel, guild=guild)
+    asyncio.run(bot["commands"]["leave"](leave))
+    assert voice_client.disconnected
+    assert "Left" in leave.response.messages[0][0]
+
+
+def test_play_reports_missing_dependencies_and_a_missing_voice_channel(
+    monkeypatch: Any,
+) -> None:
+    bot = build_bot(monkeypatch)
+    monkeypatch.setattr(
+        discord_bot,
+        "music_environment_error",
+        lambda module: "FFmpeg is not installed on the host.",
+    )
+    interaction = music_interaction(None)
+    asyncio.run(bot["commands"]["play"](interaction, "song"))
+    message, ephemeral = interaction.response.messages[0]
+    assert "FFmpeg" in message and ephemeral is True
+
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    no_voice = music_interaction(None, voice_channel=None)
+    asyncio.run(bot["commands"]["play"](no_voice, "song"))
+    message, ephemeral = no_voice.response.messages[0]
+    assert "Join a voice channel" in message and ephemeral is True
+
+
+def test_music_commands_require_a_server(monkeypatch: Any) -> None:
+    bot = build_bot(monkeypatch)
+    interaction = Interaction()
+    interaction.guild = None  # type: ignore[attr-defined]
+    asyncio.run(bot["commands"]["queue"](interaction))
+    message, ephemeral = interaction.response.messages[0]
+    assert "server" in message and ephemeral is True
