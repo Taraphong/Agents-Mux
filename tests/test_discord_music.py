@@ -120,6 +120,229 @@ def test_resolve_tracks_rejects_empty_local_and_non_http_targets():
         music.resolve_tracks("http://localhost/audio")
 
 
+def test_youtube_video_id_parses_watch_short_and_music_urls():
+    assert (
+        music.youtube_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        == "dQw4w9WgXcQ"
+    )
+    assert (
+        music.youtube_video_id("https://youtu.be/dQw4w9WgXcQ?si=abc") == "dQw4w9WgXcQ"
+    )
+    assert (
+        music.youtube_video_id(
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ"
+        )
+        == "dQw4w9WgXcQ"
+    )
+    assert music.youtube_video_id("https://example.com/watch?v=dQw4w9WgXcQ") is None
+    assert music.youtube_video_id("https://www.youtube.com/watch?v=bad") is None
+    assert music.youtube_video_id("") is None
+
+
+def test_resolve_related_track_skips_current_video_and_resolves_candidate(monkeypatch):
+    calls: list[dict[str, Any]] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            self.options = options
+            calls.append({"options": options, "target": ""})
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            calls[-1]["target"] = target
+            if "list=RD" in target:
+                return {
+                    "_type": "playlist",
+                    "entries": [
+                        {
+                            "id": "dQw4w9WgXcQ",
+                            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                            "title": "Current Song",
+                        },
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Next Song",
+                        },
+                    ],
+                }
+            return {
+                "title": "Related Song",
+                "url": "https://cdn.test/related",
+                "webpage_url": target,
+                "duration": 123,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        requester="Alice",
+    )
+
+    related = music.resolve_related_track(current, "Bob")
+
+    assert related is not None
+    assert related.title == "Related Song"
+    assert related.requester == "Bob"
+    assert related.stream_url == "https://cdn.test/related"
+    assert calls[0]["target"] == (
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ"
+    )
+    assert calls[0]["options"]["extract_flat"] is True
+    assert calls[0]["options"]["playlistend"] == 6
+    assert calls[1]["target"] == "ytsearch1:Next Song"
+
+
+def test_resolve_related_track_falls_back_to_candidate_url_when_search_fails(
+    monkeypatch,
+):
+    calls: list[str] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            calls.append(target)
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "current1234",
+                            "url": "https://www.youtube.com/watch?v=current1234",
+                            "title": "Current Song",
+                        },
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Blocked Song",
+                        },
+                    ]
+                }
+            if target == "ytsearch1:Blocked Song":
+                raise RuntimeError("ERROR: Sign in to confirm you're not a bot")
+            return {
+                "title": "URL Fallback Song",
+                "url": "https://cdn.test/url-fallback",
+                "webpage_url": target,
+                "duration": 100,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    related = music.resolve_related_track(current)
+
+    assert related is not None and related.title == "URL Fallback Song"
+    assert calls[1] == "ytsearch1:Blocked Song"
+    assert calls[2] == "https://www.youtube.com/watch?v=next1234567"
+
+
+def test_resolve_related_track_tries_next_candidate_when_first_fails(monkeypatch):
+    calls: list[str] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            calls.append(target)
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "current1234",
+                            "url": "https://www.youtube.com/watch?v=current1234",
+                        },
+                        {
+                            "id": "first123456",
+                            "url": "https://www.youtube.com/watch?v=first123456",
+                            "title": "First Candidate",
+                        },
+                        {
+                            "id": "second12345",
+                            "url": "https://www.youtube.com/watch?v=second12345",
+                            "title": "Second Candidate",
+                        },
+                    ]
+                }
+            if target in {
+                "ytsearch1:First Candidate",
+                "https://www.youtube.com/watch?v=first123456",
+            }:
+                raise RuntimeError("ERROR: Video unavailable")
+            return {
+                "title": "Fallback Song",
+                "url": "https://cdn.test/fallback",
+                "webpage_url": "https://www.youtube.com/watch?v=second12345",
+                "duration": 100,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    related = music.resolve_related_track(current)
+
+    assert related is not None and related.title == "Fallback Song"
+    assert "ytsearch1:Second Candidate" in calls
+
+
+def test_resolve_related_track_returns_none_for_non_youtube_tracks(monkeypatch):
+    monkeypatch.setitem(sys.modules, "yt_dlp", None)
+    track = music.Track(
+        "External", "https://cdn.test/a", webpage_url="https://vimeo.com/1"
+    )
+    assert music.resolve_related_track(track) is None
+
+
+def test_resolve_related_track_reports_mix_errors_and_missing_yt_dlp(monkeypatch):
+    current = music.Track(
+        "Song",
+        "https://cdn.test/a",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    _fake_yt_dlp(monkeypatch, RuntimeError("ERROR: Mix unavailable"))
+    with pytest.raises(music.MusicError, match="related tracks: Mix unavailable"):
+        music.resolve_related_track(current)
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", None)
+    with pytest.raises(music.MusicError, match="yt-dlp"):
+        music.resolve_related_track(current)
+
+
 def test_is_safe_media_url_checks_scheme_and_private_hosts():
     assert music.is_safe_media_url("https://example.com/watch?v=1")
     assert not music.is_safe_media_url("file:///etc/passwd")

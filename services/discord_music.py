@@ -14,7 +14,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 LOOP_MODES = ("off", "track", "queue")
 DEFAULT_VOLUME = 100
@@ -337,3 +337,104 @@ def resolve_tracks(
     if not tracks:
         raise MusicError("No playable track was found.")
     return tracks
+
+
+def youtube_video_id(url: str) -> str | None:
+    """Return the YouTube video id in a watch or short URL, or None."""
+    try:
+        parsed = urlsplit(str(url or "").strip())
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if host == "youtu.be":
+        video_id = parsed.path.strip("/").split("/")[0]
+    elif host == "youtube.com" or host.endswith(".youtube.com"):
+        video_id = parse_qs(parsed.query).get("v", [""])[0]
+    else:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id):
+        return None
+    return video_id
+
+
+def resolve_related_track(track: Track, requester: str = "") -> Track | None:
+    """Resolve one related YouTube track for autoplay, or None when unavailable."""
+    video_id = youtube_video_id(track.webpage_url)
+    if not video_id:
+        return None
+    try:
+        import yt_dlp  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise MusicError(
+            "YouTube support is not installed on the host (pip install yt-dlp)."
+        ) from exc
+
+    mix_url = f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"
+    options: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": False,
+        "skip_download": True,
+        "extract_flat": True,
+        "playlistend": 6,
+        "socket_timeout": 20,
+        "retries": 2,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(mix_url, download=False)
+    except Exception as exc:
+        message = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+        if message.lower().startswith("error:"):
+            message = message[6:].strip()
+        detail = f": {message[:180]}" if message else ""
+        raise MusicError(f"Could not load related tracks{detail}") from exc
+
+    if not isinstance(info, dict):
+        return None
+    entries = info.get("entries") or []
+    candidates: list[tuple[str, str]] = []
+    seen = {video_id}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        candidate_id = entry.get("id")
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            candidate_id = ""
+        candidate_id = candidate_id.strip()
+        candidate_title = entry.get("title")
+        if not isinstance(candidate_title, str):
+            candidate_title = ""
+        candidate_title = candidate_title.strip()
+        raw_url = entry.get("webpage_url") or entry.get("url") or ""
+        if not isinstance(raw_url, str):
+            raw_url = ""
+        raw_url = raw_url.strip()
+        if not candidate_id:
+            candidate_id = youtube_video_id(raw_url) or ""
+        if not raw_url and candidate_id:
+            raw_url = f"https://www.youtube.com/watch?v={candidate_id}"
+        if not raw_url.startswith(("http://", "https://")):
+            continue
+        if not candidate_id or candidate_id in seen:
+            continue
+        seen.add(candidate_id)
+        candidates.append((candidate_title, raw_url))
+        if len(candidates) >= 3:
+            break
+
+    for candidate_title, candidate_url in candidates:
+        attempts: list[str] = []
+        if candidate_title:
+            attempts.append(candidate_title)
+        attempts.append(candidate_url)
+        for target in attempts:
+            try:
+                tracks = resolve_tracks(target, requester, 1)
+            except MusicError:
+                continue
+            for candidate in tracks:
+                if youtube_video_id(candidate.webpage_url) == video_id:
+                    continue
+                return candidate
+    return None

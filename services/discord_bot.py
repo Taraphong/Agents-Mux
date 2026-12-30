@@ -52,6 +52,7 @@ from services.discord_music import (
     format_timestamp,
     render_nowplaying,
     render_queue,
+    resolve_related_track,
     resolve_tracks as resolve_music_tracks,
     sanitize_discord_text,
 )
@@ -1234,14 +1235,47 @@ def start_discord_bot() -> None:
         return None
 
     async def _handle_track_end(guild_id: int, token: int) -> None:
-        """Move to the next track when one ends, or disconnect when done."""
+        """Move to the next track, autoplay a related one, or disconnect."""
         state = MUSIC_PLAYERS.get(guild_id)
         if state is None or state.generation != token:
             return
         voice_client = state.voice_client
+        finished = state.current
         track = _play_next(guild_id)
         if track is not None:
             await _notify_music(guild_id, render_nowplaying(state))
+            return
+        if (
+            finished is not None
+            and state.loop == "off"
+            and voice_client is not None
+            and getattr(voice_client, "is_connected", lambda: False)()
+        ):
+            try:
+                related = await asyncio.to_thread(
+                    resolve_related_track, finished, finished.requester
+                )
+            except Exception as exc:
+                related = None
+                log_event(
+                    "discord.music",
+                    "Could not load an autoplay track",
+                    error=str(exc)[:200],
+                )
+            if state.generation != token or state.voice_client is not voice_client:
+                return
+            if state.current is None and related is not None:
+                connected = getattr(voice_client, "is_connected", lambda: False)
+                if connected():
+                    state.queue.append(related)
+                    started = _play_next(guild_id)
+                    if started is not None:
+                        await _notify_music(
+                            guild_id,
+                            f"🎵 Autoplay next:\n{render_nowplaying(state)}",
+                        )
+                        return
+        if state.generation != token:
             return
         state.queue.clear()
         state.current = None
@@ -1638,7 +1672,7 @@ def start_discord_bot() -> None:
             "`/skill name [prompt]` applies a skill to the next message or the given prompt\n"
             "`/skills` lists available skills\n\n"
             "Music commands:\n"
-            "`/play name or link` joins your voice channel and plays a song, playlist or stream\n"
+            "`/play name or link` joins your voice channel and plays a song, playlist or stream; related songs autoplay when the queue ends\n"
             "`/pause` pauses the current song\n"
             "`/resume` resumes a paused song\n"
             "`/skip` skips the current song\n"
