@@ -55,8 +55,17 @@ function makePanel() {
   globalThis.document = {
     createElement: () => new FakeElement(),
   };
-  const calls = { newChat: [], compact: 0, resize: 0, sendState: 0 };
+  const calls = {
+    newChat: [],
+    compact: 0,
+    resize: 0,
+    sendState: 0,
+    moveToWork: 0,
+  };
   let conversationStarted = false;
+  let workMode = false;
+  let temporaryChat = false;
+  let moveResult = { ok: true };
   const panel = installSlashCommands({
     $: (id) => elements[id],
     t: (key, vars) =>
@@ -76,6 +85,12 @@ function makePanel() {
       calls.sendState += 1;
     },
     hasConversationStarted: () => conversationStarted,
+    isWorkMode: () => workMode,
+    isTemporaryChat: () => temporaryChat,
+    moveToWork: async () => {
+      calls.moveToWork += 1;
+      return moveResult;
+    },
   });
   return {
     panel,
@@ -83,6 +98,15 @@ function makePanel() {
     calls,
     setConversationStarted: (value) => {
       conversationStarted = value;
+    },
+    setWorkMode: (value) => {
+      workMode = Boolean(value);
+    },
+    setTemporaryChat: (value) => {
+      temporaryChat = Boolean(value);
+    },
+    setMoveResult: (value) => {
+      moveResult = value;
     },
   };
 }
@@ -110,6 +134,7 @@ test("a fresh chat offers the supported commands without /clear or /compact", ()
     "/ping",
     "/skill <name> [prompt]",
     "/skills",
+    "/work",
   ]);
 });
 
@@ -126,7 +151,92 @@ test("the slash menu adds /clear and /compact once the chat has started", () => 
     "/ping",
     "/skill <name> [prompt]",
     "/skills",
+    "/work",
   ]);
+});
+
+test("/work is offered only in chat mode", () => {
+  const { panel, elements, setWorkMode } = makePanel();
+
+  setWorkMode(true);
+  elements.input.value = "/";
+  panel.updateSlashMenu();
+
+  assert.deepEqual(slashUsages(elements), [
+    "/ping",
+    "/skill <name> [prompt]",
+    "/skills",
+  ]);
+
+  elements.input.value = "/wo";
+  panel.updateSlashMenu();
+  assert.equal(elements["slash-menu"].hidden, true);
+
+  setWorkMode(false);
+  elements.input.value = "/wo";
+  panel.updateSlashMenu();
+  assert.deepEqual(slashUsages(elements), ["/work"]);
+});
+
+test("/work is hidden and refused in a temporary chat", async () => {
+  const { panel, elements, calls, setTemporaryChat } = makePanel();
+
+  setTemporaryChat(true);
+  elements.input.value = "/";
+  panel.updateSlashMenu();
+  assert.deepEqual(slashUsages(elements), [
+    "/ping",
+    "/skill <name> [prompt]",
+    "/skills",
+  ]);
+  elements.input.value = "/work";
+  panel.updateSlashMenu();
+  assert.equal(elements["slash-menu"].hidden, true);
+
+  const result = await panel.runSlashCommand("/work");
+  assert.equal(result.handled, true);
+  assert.equal(calls.moveToWork, 0);
+  assert.deepEqual(resultTexts(elements), ["slash.workTemporary"]);
+});
+
+test("/work moves to work mode from chat and does not add a command result", async () => {
+  const { panel, elements, calls } = makePanel();
+
+  const result = await panel.runSlashCommand("/work");
+
+  assert.equal(result.handled, true);
+  assert.equal(calls.moveToWork, 1);
+  assert.deepEqual(resultTexts(elements), []);
+});
+
+test("/work reports why it cannot move and stays out of work mode", async () => {
+  const { panel, elements, calls, setMoveResult, setWorkMode } = makePanel();
+
+  for (const [reason, key] of [
+    ["temporary", "slash.workTemporary"],
+    ["busy", "slash.workBusy"],
+    ["already-moved", "slash.workAlreadyMoved"],
+    ["failed", "chat.handoffFailed"],
+  ]) {
+    setMoveResult({ ok: false, reason });
+    elements.messages.children = [];
+    const result = await panel.runSlashCommand("/work");
+
+    assert.equal(result.handled, true);
+    assert.deepEqual(resultTexts(elements), [key]);
+  }
+
+  setMoveResult({ ok: false, reason: "reported" });
+  elements.messages.children = [];
+  await panel.runSlashCommand("/work");
+  assert.deepEqual(resultTexts(elements), []);
+
+  setWorkMode(true);
+  const before = calls.moveToWork;
+  const blocked = await panel.runSlashCommand("/work");
+  assert.equal(blocked.handled, true);
+  assert.equal(calls.moveToWork, before);
+  assert.deepEqual(resultTexts(elements), ["slash.workChatOnly"]);
 });
 
 test("removed slash commands are rejected as unknown commands", async () => {

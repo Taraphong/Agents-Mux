@@ -28,6 +28,7 @@ export function installNavigation(dependencies) {
     loadUpdatePanel,
     loadVisibleModels,
     clearPendingSkill,
+    hideSlashMenu = () => {},
     renderMessages,
     forgetOpenConversation,
     clearConversationTitle,
@@ -72,8 +73,10 @@ function updateModeSwitch() {
   const view = activeView();
   // The mode belongs to a conversation: the switch is offered on a fresh chat
   // and goes away once the conversation starts, so a turn cannot change modes
-  // halfway through.
-  switcher.hidden = view !== "chat" || hasChatContent();
+  // halfway through. Temporary chats never write history, so work mode has
+  // nowhere to save its turns and is not offered there.
+  switcher.hidden =
+    view !== "chat" || hasChatContent() || getTemporaryChat();
   document.querySelectorAll("[data-chat-mode]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
@@ -86,9 +89,14 @@ function updateModeSwitch() {
   updateGeminiToolsVisibility();
 }
 function applyPageMode(mode, { reloadHistory } = {}) {
-  const next = mode === "agent" ? "agent" : "chat";
+  // A temporary chat is chat-only for its whole life.
+  const next =
+    getTemporaryChat() ? "chat" : mode === "agent" ? "agent" : "chat";
   const changed = next !== state.pageMode;
   state.pageMode = next;
+  // Mode-specific commands such as /work must not stay visible in the open
+  // slash menu after the mode changes.
+  if (changed) hideSlashMenu();
   updateModeSwitch();
   updatePageTitle();
   // A mode change can change which record is active; callers that re-render
@@ -402,9 +410,10 @@ document.querySelectorAll("[data-settings-section]").forEach((button) => {
 $("new-chat").addEventListener("click", () => startNewChat("new"));
 document.querySelectorAll("[data-chat-mode]").forEach((button) =>
   button.addEventListener("click", () => {
-    // The switch only exists on a fresh chat; a started conversation keeps the
-    // mode it was created with and reaches work mode through the offer card.
-    if (hasChatContent()) return;
+    // The switch only exists on a fresh saved chat; a started conversation
+    // keeps the mode it was created with and reaches work mode through the
+    // offer card, and temporary chats cannot enter work mode at all.
+    if (hasChatContent() || getTemporaryChat()) return;
     applyPageMode(button.dataset.chatMode);
     $("input").focus();
   }),
