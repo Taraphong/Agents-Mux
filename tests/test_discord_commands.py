@@ -556,7 +556,8 @@ def test_music_environment_error_checks_ffmpeg_pynacl_and_restart(
     monkeypatch: Any,
 ) -> None:
     module = types.SimpleNamespace(
-        FFmpegPCMAudio=object(), voice_client=types.SimpleNamespace(has_nacl=True)
+        FFmpegPCMAudio=object(),
+        voice_client=types.SimpleNamespace(has_nacl=True, has_dave=True),
     )
     monkeypatch.setattr(discord_bot.shutil, "which", lambda name: "/bin/ffmpeg")
     monkeypatch.setattr(discord_bot.importlib.util, "find_spec", lambda name: object())
@@ -571,12 +572,24 @@ def test_music_environment_error_checks_ffmpeg_pynacl_and_restart(
     error = discord_bot.music_environment_error(module)
     assert error is not None and "PyNaCl" in error and "python-pynacl" in error
 
+    monkeypatch.setattr(
+        discord_bot.importlib.util,
+        "find_spec",
+        lambda name: None if name == "davey" else object(),
+    )
+    error = discord_bot.music_environment_error(module)
+    assert error is not None and "davey" in error
+
     monkeypatch.setattr(discord_bot.importlib.util, "find_spec", lambda name: object())
-    module.voice_client = types.SimpleNamespace(has_nacl=False)
+    module.voice_client = types.SimpleNamespace(has_nacl=False, has_dave=True)
     error = discord_bot.music_environment_error(module)
     assert error is not None and "Restart" in error
 
-    module.voice_client = types.SimpleNamespace(has_nacl=True)
+    module.voice_client = types.SimpleNamespace(has_nacl=True, has_dave=False)
+    error = discord_bot.music_environment_error(module)
+    assert error is not None and "davey" in error and "Restart" in error
+
+    module.voice_client = types.SimpleNamespace(has_nacl=True, has_dave=True)
     module.FFmpegPCMAudio = None
     error = discord_bot.music_environment_error(module)
     assert error is not None and "discord.py" in error

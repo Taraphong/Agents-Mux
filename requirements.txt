@@ -5,7 +5,8 @@ python-dotenv==1.2.2
 # there. install.sh and update.sh require the system package to be >= 50.0.0
 # because pip skips this line on Termux.
 cryptography==50.0.0; platform_system != "Android"
-discord.py==2.4.0
+discord.py==2.7.1
+davey==0.2.3
 PyNaCl==1.5.0; platform_system != "Android"
 yt-dlp==2026.12.12
 audioop-lts==0.2.2; python_version >= '3.13'

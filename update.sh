@@ -129,6 +129,26 @@ ensure_termux_pynacl() {
   fi
 }
 
+ensure_termux_davey_tools() {
+  is_termux || return 0
+  [ -n "${PYTHON:-}" ] || return 0
+  local missing=""
+  local package
+  for package in rust maturin; do
+    pkg list-installed 2>/dev/null | grep -q "^${package}/" || missing="$missing $package"
+  done
+  if [ -n "$missing" ]; then
+    say "🦀 Installing Termux DAVE build tools (rust maturin)"
+    pkg install -y rust maturin </dev/null >/dev/null ||
+      pkg install -y rust maturin </dev/null ||
+      die "Failed to install rust and maturin — try: pkg install rust maturin"
+  fi
+  command -v rustc >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1 &&
+    command -v maturin >/dev/null 2>&1 &&
+    return 0
+  die "rust, cargo and maturin are required to build davey — try: pkg install rust maturin"
+}
+
 ensure_termux_build_tools() {
   is_termux || return 0
   [ -n "${PYTHON:-}" ] || return 0
@@ -154,6 +174,7 @@ install_requirements() {
         name = tolower(line)
         if (name ~ /^cryptography([[:space:]]*[^a-z0-9_-].*)?$/) next
         if (name ~ /^pynacl([[:space:]]*[^a-z0-9_-].*)?$/) next
+        if (name ~ /^davey([[:space:]]*[^a-z0-9_-].*)?$/) next
         print
       }
     ' "$requirements" > "$filtered" ||
@@ -161,6 +182,20 @@ install_requirements() {
     say "🐍 Installing dependencies (Termux: python-cryptography and python-pynacl come from pkg; build tools ensured)"
     "$PYTHON" -m pip install --quiet -r "$filtered" ||
       die "Could not install the dependencies (it will retry on the next update)"
+    awk '
+      {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        if (tolower(line) ~ /^davey([[:space:]]*[^a-z0-9_-].*)?$/) print line
+      }
+    ' "$requirements" > "$filtered" ||
+      die "Could not prepare the Termux davey requirements file"
+    if [ -s "$filtered" ]; then
+      say "🦀 Building davey from source for Discord DAVE voice support"
+      PYTHONPATH="$APP_DIR/scripts/termux/maturin_shim${PYTHONPATH:+:$PYTHONPATH}" \
+        "$PYTHON" -m pip install --quiet --no-build-isolation -r "$filtered" ||
+        die "Could not build davey — check the rust and maturin packages"
+    fi
   else
     "$PYTHON" -m pip install --quiet -r "$requirements" ||
       die "Could not install the dependencies (it will retry on the next update)"
@@ -230,6 +265,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   ensure_termux_build_tools
   ensure_termux_crypto
   ensure_termux_pynacl
+  ensure_termux_davey_tools
 fi
 
 UPDATE_TOKEN="${AI_WEB_UPDATE_TOKEN:-${GITHUB_TOKEN:-}}"

@@ -36,7 +36,11 @@ SAMPLE = (
     "cryptography-extra==1\n"
     "cryptography_extra==2\n"
     "# cryptography comment\n"
-    "discord.py==2.4.0\n"
+    "discord.py==2.7.1\n"
+    "davey==0.2.3\n"
+    "  Davey == 0.2.3 \n"
+    "davey-extra==1\n"
+    "davey_extra==2\n"
     'PyNaCl==1.5.0; platform_system != "Android"\n'
     "  pynacl == 1.5.0 \n"
     "PyNaCl-extra==1\n"
@@ -47,7 +51,9 @@ EXPECTED = (
     "cryptography-extra==1\n"
     "cryptography_extra==2\n"
     "# cryptography comment\n"
-    "discord.py==2.4.0\n"
+    "discord.py==2.7.1\n"
+    "davey-extra==1\n"
+    "davey_extra==2\n"
     "PyNaCl-extra==1\n"
     "pynacl_extra==2\n"
 )
@@ -165,6 +171,26 @@ def test_requirements_marks_pynacl_android_only():
     )
 
 
+def test_requirements_include_dave_for_discord_voice():
+    requirements = REQUIREMENTS.read_text()
+    assert "discord.py==2.7.1" in requirements
+    assert re.search(r"^davey==[0-9][^;\s]*$", requirements, re.M)
+
+
+def test_termux_maturin_shim_exposes_the_pep517_hooks():
+    shim = (
+        PROJECT_ROOT / "scripts" / "termux" / "maturin_shim" / "maturin" / "__init__.py"
+    )
+    text = shim.read_text()
+    for hook in (
+        "build_wheel",
+        "prepare_metadata_for_build_wheel",
+        "get_requires_for_build_wheel",
+        "build_sdist",
+    ):
+        assert f"def {hook}(" in text
+
+
 def test_termux_cryptography_minimum_matches_requirements():
     requirements = REQUIREMENTS.read_text()
     match = re.search(
@@ -188,10 +214,13 @@ def test_termux_installers_use_termux_packages(script: Path):
     text = script.read_text()
     assert "pkg install -y python-cryptography" in text
     assert "pkg install -y python-pynacl" in text
+    assert "pkg install -y rust maturin" in text
     assert "pkg install -y build-essential" in text
     assert "ensure_termux_build_tools" in text
     assert "ensure_termux_crypto" in text
     assert "ensure_termux_pynacl" in text
+    assert "ensure_termux_davey_tools" in text
+    assert "maturin_shim" in text
     assert "include-system-site-packages" in text
 
 
