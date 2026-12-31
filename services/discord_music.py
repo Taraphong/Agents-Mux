@@ -22,6 +22,10 @@ LOOP_MODES = ("off", "track", "queue")
 DEFAULT_VOLUME = 100
 MAX_SEARCH_RESULTS = 50
 MAX_QUEUE_DISPLAY = 10
+MAX_RECENT_TRACKS = 25
+_RELATED_MIX_LIMIT = 12
+_MAX_RELATED_CANDIDATES = 5
+
 _URL_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 
 
@@ -57,6 +61,7 @@ class GuildMusicState:
     notify_channel_id: int | None = None
     autoplay_prefetch: Any = None
     autoplay_prefetch_source: Any = None
+    recently_played: list[Track] = field(default_factory=list)
 
     def enqueue(self, tracks: list[Track]) -> None:
         """Add tracks to the end of the queue."""
@@ -112,6 +117,20 @@ class GuildMusicState:
         if position < 1 or position > len(self.queue):
             raise MusicError(f"Queue position must be between 1 and {len(self.queue)}.")
         return self.queue.pop(position - 1)
+
+    def remember_played(self, track: Track) -> None:
+        """Record a played track so autoplay avoids repeating it."""
+        identity = track_identity(track)
+        self.recently_played = [
+            item for item in self.recently_played if track_identity(item) != identity
+        ]
+        self.recently_played.append(track)
+        if len(self.recently_played) > MAX_RECENT_TRACKS:
+            del self.recently_played[: len(self.recently_played) - MAX_RECENT_TRACKS]
+
+    def clear_recently_played(self) -> None:
+        """Start a new listening session with no autoplay history."""
+        self.recently_played.clear()
 
     def mark_started(self, start_seconds: int = 0, now: float | None = None) -> None:
         """Record the playback start time, optionally after a seek."""
@@ -361,6 +380,24 @@ def youtube_video_id(url: str) -> str | None:
     return video_id
 
 
+def normalize_track_title(title: str) -> str:
+    """Normalise a title so duplicate uploads and remix tags compare equal."""
+    value = str(title or "").casefold()
+    value = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", value)
+    value = re.sub(r"[^\w\s]+", " ", value)
+    return " ".join(value.split())
+
+
+def track_identity(track: Track) -> str:
+    """Return a stable key for a track: its YouTube id, URL or title."""
+    video_id = youtube_video_id(track.webpage_url)
+    if video_id:
+        return f"yt:{video_id}"
+    if track.webpage_url:
+        return f"url:{track.webpage_url}"
+    return f"title:{normalize_track_title(track.title)}"
+
+
 def stream_url_playable(url: str) -> bool:
     """Return True when FFmpeg can open the stream the same way playback does."""
     executable = shutil.which("ffmpeg")
@@ -380,11 +417,26 @@ def stream_url_playable(url: str) -> bool:
     return result.returncode == 0
 
 
-def resolve_related_track(track: Track, requester: str = "") -> Track | None:
-    """Resolve one related YouTube track for autoplay, or None when unavailable."""
+def resolve_related_track(
+    track: Track,
+    requester: str = "",
+    exclude: list[Track] | tuple[Track, ...] = (),
+) -> Track | None:
+    """Resolve one related YouTube track for autoplay, or None when unavailable.
+
+    Videos and titles in *exclude* (recently played tracks) are skipped so
+    autoplay does not loop the same song when a Mix or search returns another
+    upload of it.
+    """
     video_id = youtube_video_id(track.webpage_url)
     if not video_id:
         return None
+    excluded_ids = {video_id}
+    excluded_titles = {normalize_track_title(track.title)}
+    for item in exclude:
+        excluded_ids.add(youtube_video_id(item.webpage_url) or "")
+        excluded_titles.add(normalize_track_title(item.title))
+    excluded_ids.discard("")
     try:
         import yt_dlp  # type: ignore[import-not-found]
     except ImportError as exc:
@@ -399,7 +451,7 @@ def resolve_related_track(track: Track, requester: str = "") -> Track | None:
         "noplaylist": False,
         "skip_download": True,
         "extract_flat": True,
-        "playlistend": 6,
+        "playlistend": _RELATED_MIX_LIMIT,
         "socket_timeout": 20,
         "retries": 2,
     }
@@ -441,9 +493,16 @@ def resolve_related_track(track: Track, requester: str = "") -> Track | None:
             continue
         if not candidate_id or candidate_id in seen:
             continue
+        if candidate_id in excluded_ids:
+            continue
+        if (
+            candidate_title
+            and normalize_track_title(candidate_title) in excluded_titles
+        ):
+            continue
         seen.add(candidate_id)
         candidates.append((candidate_title, raw_url))
-        if len(candidates) >= 3:
+        if len(candidates) >= _MAX_RELATED_CANDIDATES:
             break
 
     for candidate_title, candidate_url in candidates:
@@ -459,7 +518,10 @@ def resolve_related_track(track: Track, requester: str = "") -> Track | None:
             except MusicError:
                 continue
             for candidate in tracks:
-                if youtube_video_id(candidate.webpage_url) == video_id:
+                candidate_id = youtube_video_id(candidate.webpage_url) or ""
+                if candidate_id and candidate_id in excluded_ids:
+                    continue
+                if normalize_track_title(candidate.title) in excluded_titles:
                     continue
                 if not stream_url_playable(candidate.stream_url):
                     continue

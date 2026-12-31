@@ -199,7 +199,7 @@ def test_resolve_related_track_skips_current_video_and_resolves_candidate(monkey
         "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ"
     )
     assert calls[0]["options"]["extract_flat"] is True
-    assert calls[0]["options"]["playlistend"] == 6
+    assert calls[0]["options"]["playlistend"] == 12
     assert calls[1]["target"] == "https://www.youtube.com/watch?v=next1234567"
 
 
@@ -408,6 +408,159 @@ def test_stream_url_playable_runs_ffmpeg_and_handles_missing_ffmpeg(
 
     monkeypatch.setattr(music.shutil, "which", lambda name: None)
     assert music.stream_url_playable("https://cdn.test/audio") is True
+
+
+def test_resolve_related_track_skips_recently_played_tracks_and_duplicate_titles(
+    monkeypatch,
+):
+    calls: list[str] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            calls.append(target)
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "current1234",
+                            "url": "https://www.youtube.com/watch?v=current1234",
+                            "title": "Current Song",
+                        },
+                        {
+                            "id": "previous12",
+                            "url": "https://www.youtube.com/watch?v=previous12",
+                            "title": "Previous Song (Official Video)",
+                        },
+                        {
+                            "id": "reupload12",
+                            "url": "https://www.youtube.com/watch?v=reupload12",
+                            "title": "Current Song [Altare Remix]",
+                        },
+                        {
+                            "id": "fresh12345",
+                            "url": "https://www.youtube.com/watch?v=fresh12345",
+                            "title": "Fresh Related Song",
+                        },
+                    ]
+                }
+            return {
+                "title": "Fresh Related Song"
+                if "fresh12345" in target
+                else "Unexpected Song",
+                "url": "https://cdn.test/fresh"
+                if "fresh12345" in target
+                else "https://cdn.test/unexpected",
+                "webpage_url": target,
+                "duration": 100,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    monkeypatch.setattr(music, "stream_url_playable", lambda url: True)
+    current = music.Track(
+        "Current Song (Official Video)",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+    previous = music.Track(
+        "Previous Song",
+        "https://cdn.test/previous",
+        webpage_url="https://www.youtube.com/watch?v=previous12",
+    )
+
+    related = music.resolve_related_track(current, exclude=(previous,))
+
+    assert related is not None
+    assert related.title == "Fresh Related Song"
+    assert not any("previous12" in target for target in calls)
+    assert not any("reupload12" in target for target in calls)
+    assert calls[1] == "https://www.youtube.com/watch?v=fresh12345"
+
+
+def test_resolve_related_track_skips_resolved_duplicate_title(monkeypatch):
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "current1234",
+                            "url": "https://www.youtube.com/watch?v=current1234",
+                        },
+                        {
+                            "id": "dupe1234567",
+                            "url": "https://www.youtube.com/watch?v=dupe1234567",
+                            "title": "Current Song (Official Video)",
+                        },
+                        {
+                            "id": "fresh12345",
+                            "url": "https://www.youtube.com/watch?v=fresh12345",
+                            "title": "Fresh Song",
+                        },
+                    ]
+                }
+            if "fresh12345" in target:
+                return {
+                    "title": "Fresh Song",
+                    "url": "https://cdn.test/fresh",
+                    "webpage_url": target,
+                    "duration": 100,
+                }
+            return {
+                "title": "Current Song",
+                "url": "https://cdn.test/dupe",
+                "webpage_url": target,
+                "duration": 100,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    monkeypatch.setattr(music, "stream_url_playable", lambda url: True)
+    current = music.Track(
+        "Current Song [Altare Remix]",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    related = music.resolve_related_track(current)
+
+    assert related is not None
+    assert related.title == "Fresh Song"
+
+
+def test_state_remembers_played_tracks_and_clears_history():
+    state = music.GuildMusicState()
+    first = _track("First", url="https://x.test/first")
+    second = _track("Second", url="https://x.test/second")
+    state.remember_played(first)
+    state.remember_played(second)
+    state.remember_played(first)
+    assert state.recently_played == [second, first]
+    for index in range(music.MAX_RECENT_TRACKS + 5):
+        state.remember_played(_track(f"Track {index}", url=f"https://x.test/{index}"))
+    assert len(state.recently_played) == music.MAX_RECENT_TRACKS
+    state.clear_recently_played()
+    assert state.recently_played == []
 
 
 def test_resolve_related_track_returns_none_for_non_youtube_tracks(monkeypatch):

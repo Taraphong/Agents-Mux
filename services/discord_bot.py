@@ -1165,6 +1165,10 @@ def start_discord_bot() -> None:
         if task is not None and not task.done():
             task.cancel()
 
+    def _autoplay_exclude(state: GuildMusicState) -> tuple[Track, ...]:
+        """Snapshot the recently played tracks for an autoplay lookup."""
+        return tuple(state.recently_played)
+
     def _start_autoplay_prefetch(state: GuildMusicState, track: Track) -> None:
         """Look up the related autoplay track while *track* is still playing."""
         if (
@@ -1182,10 +1186,12 @@ def start_discord_bot() -> None:
         _cancel_autoplay_prefetch(state)
         loop = state.event_loop or asyncio.get_running_loop()
 
+        exclude = _autoplay_exclude(state)
+
         async def prefetch() -> Track | None:
             try:
                 return await asyncio.to_thread(
-                    resolve_related_track, track, track.requester
+                    resolve_related_track, track, track.requester, exclude
                 )
             except Exception as exc:
                 log_event(
@@ -1218,6 +1224,7 @@ def start_discord_bot() -> None:
         state.generation += 1
         token = state.generation
         state.current = track
+        state.remember_played(track)
         state.mark_started(start_seconds)
         before_parts: list[str] = []
         if start_seconds > 0:
@@ -1330,8 +1337,9 @@ def start_discord_bot() -> None:
                 _cancel_autoplay_prefetch(state)
             if related is None:
                 try:
+                    exclude = _autoplay_exclude(state)
                     related = await asyncio.to_thread(
-                        resolve_related_track, finished, finished.requester
+                        resolve_related_track, finished, finished.requester, exclude
                     )
                 except Exception as exc:
                     related = None
@@ -1358,6 +1366,7 @@ def start_discord_bot() -> None:
         _cancel_autoplay_prefetch(state)
         state.queue.clear()
         state.current = None
+        state.clear_recently_played()
         if state.notify_channel_id:
             await _notify_music(guild_id, "Queue finished. Leaving the voice channel.")
         if voice_client is not None:
@@ -1501,6 +1510,7 @@ def start_discord_bot() -> None:
             _cancel_autoplay_prefetch(state)
             state.queue.clear()
             state.current = None
+            state.clear_recently_played()
             state.voice_client = None
             connected = getattr(voice_client, "is_connected", lambda: False)
             if connected():
@@ -1536,6 +1546,7 @@ def start_discord_bot() -> None:
         state.queue.clear()
         state.current = None
         state.loop = "off"
+        state.clear_recently_played()
         state.mark_started(0)
         await interaction.response.send_message(
             "Stopped playback and cleared the queue."
@@ -1571,6 +1582,7 @@ def start_discord_bot() -> None:
         state.queue.clear()
         state.current = None
         state.loop = "off"
+        state.clear_recently_played()
         try:
             await voice_client.disconnect()
         except Exception as exc:
