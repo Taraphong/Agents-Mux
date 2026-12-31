@@ -23,6 +23,7 @@ LOOP_MODES = ("off", "track", "queue")
 DEFAULT_VOLUME = 100
 MAX_SEARCH_RESULTS = 50
 MAX_PLAYLIST_TRACKS = 50
+MAX_CONCURRENT_EXTRACTIONS = 4
 STREAM_CACHE_TTL = 600.0
 MAX_QUEUE_DISPLAY = 10
 MAX_RECENT_TRACKS = 25
@@ -33,6 +34,7 @@ _URL_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 _STREAM_CACHE: dict[str, tuple[float, Track]] = {}
 _STREAM_CACHE_LOCK = threading.Lock()
 _STREAM_INFLIGHT: dict[str, threading.Event] = {}
+_EXTRACTION_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_EXTRACTIONS)
 
 
 class MusicError(Exception):
@@ -349,7 +351,7 @@ def resolve_tracks(
         "fragment_retries": 2,
     }
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
+        with _EXTRACTION_SEMAPHORE, yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(target, download=False)
     except Exception as exc:
         message = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
@@ -443,13 +445,13 @@ def resolve_playlist(
         "no_warnings": True,
         "noplaylist": False,
         "skip_download": True,
-        "extract_flat": "in_playlist",
+        "extract_flat": True,
         "playlistend": wanted,
         "socket_timeout": 20,
         "retries": 2,
     }
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
+        with _EXTRACTION_SEMAPHORE, yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(text, download=False)
     except Exception as exc:
         message = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
@@ -753,7 +755,7 @@ def resolve_related_track(
         "retries": 2,
     }
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
+        with _EXTRACTION_SEMAPHORE, yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(mix_url, download=False)
     except Exception as exc:
         message = str(exc).strip().splitlines()[0] if str(exc).strip() else ""

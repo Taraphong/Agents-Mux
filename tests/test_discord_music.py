@@ -1,6 +1,7 @@
 """Queue, resolution and formatting tests for the Discord music commands."""
 
 import sys
+import time
 import types
 from typing import Any
 
@@ -824,9 +825,46 @@ def test_resolve_playlist_returns_lazy_tracks_without_stream_urls(monkeypatch):
     assert tracks[1].webpage_url == "https://www.youtube.com/watch?v=djV11Xbc914"
     assert tracks[0].duration == 213 and tracks[1].duration == 245
     assert all(track.requester == "Bob" for track in tracks)
-    assert calls[0]["options"]["extract_flat"] == "in_playlist"
+    assert calls[0]["options"]["extract_flat"] is True
     assert calls[0]["options"]["playlistend"] == 2
     assert calls[0]["options"]["skip_download"] is True
+
+
+def test_resolve_tracks_limits_concurrent_extractions(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    class SlowYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "SlowYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.1)
+            with lock:
+                active -= 1
+            return {"title": target, "url": "https://cdn.test/1"}
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = SlowYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(lambda i: music.resolve_tracks(f"song {i}"), range(6)))
+    assert all(len(tracks) == 1 for tracks in results)
+    assert 1 < peak <= music.MAX_CONCURRENT_EXTRACTIONS
 
 
 def test_resolve_playlist_falls_back_when_a_single_item_is_returned(monkeypatch):

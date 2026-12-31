@@ -1230,7 +1230,7 @@ def start_discord_bot() -> None:
     def _start_queue_prefetch(state: GuildMusicState) -> None:
         """Resolve stream URLs for the next queued tracks in the background."""
         _cancel_queue_prefetch(state)
-        pending = [track for track in state.queue[:2] if not track.stream_url.strip()]
+        pending = [track for track in state.queue[:3] if not track.stream_url.strip()]
         if not pending:
             return
         loop = state.event_loop or asyncio.get_running_loop()

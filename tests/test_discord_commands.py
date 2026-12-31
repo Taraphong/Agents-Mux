@@ -1074,7 +1074,7 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
 
     bot, voice_client, guild = _music_bot(monkeypatch)
     channel = types.SimpleNamespace(id=100, name="music")
-    names = ("First", "Second", "Third", "Fourth")
+    names = ("First", "Second", "Third", "Fourth", "Fifth")
     entries = [
         Track(
             name,
@@ -1087,7 +1087,7 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
 
     resolved: list[str] = []
     prefetch_started: list[str] = []
-    both_started = threading.Event()
+    all_started = threading.Event()
 
     def fake_resolve_playlist(query, requester, limit):
         assert query.startswith("https://www.youtube.com/playlist?list=")
@@ -1095,13 +1095,11 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
         return entries
 
     def fake_resolve_track_stream(track):
-        if track.title in ("Second", "Third"):
+        if track.title in ("Second", "Third", "Fourth"):
             prefetch_started.append(track.title)
-            if len(prefetch_started) >= 2:
-                both_started.set()
-            assert both_started.wait(timeout=2), (
-                "queue prefetch did not run in parallel"
-            )
+            if len(prefetch_started) >= 3:
+                all_started.set()
+            assert all_started.wait(timeout=2), "queue prefetch did not run in parallel"
         resolved.append(track.title)
         return Track(
             track.title,
@@ -1123,18 +1121,24 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
         state = discord_bot.MUSIC_PLAYERS[99]
         assert state.current is not None and state.current.title == "First"
         assert state.current.stream_url == "https://cdn.test/First"
-        assert len(state.queue) == 3
+        assert len(state.queue) == 4
         for _ in range(100):
-            if resolved.count("Second") >= 1 and resolved.count("Third") >= 1:
+            if len(prefetch_started) >= 3 and len(resolved) >= 4:
                 break
             await asyncio.sleep(0.01)
         assert resolved[0] == "First"
-        assert set(resolved[1:3]) == {"Second", "Third"}
-        assert resolved.count("Third") == 1
-        assert [track.title for track in state.queue] == ["Second", "Third", "Fourth"]
+        assert set(resolved[1:4]) == {"Second", "Third", "Fourth"}
+        assert resolved.count("Fourth") == 1
+        assert [track.title for track in state.queue] == [
+            "Second",
+            "Third",
+            "Fourth",
+            "Fifth",
+        ]
         assert state.queue[0].stream_url == "https://cdn.test/Second"
         assert state.queue[1].stream_url == "https://cdn.test/Third"
-        assert state.queue[2].stream_url == ""
+        assert state.queue[2].stream_url == "https://cdn.test/Fourth"
+        assert state.queue[3].stream_url == ""
         assert (
             "added" in interaction.followup.messages[0].lower()
             or "now playing" in interaction.followup.messages[0].lower()
