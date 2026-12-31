@@ -55,6 +55,7 @@ from services.discord_music import (
     resolve_related_track,
     resolve_tracks as resolve_music_tracks,
     sanitize_discord_text,
+    youtube_video_id,
 )
 
 
@@ -1156,6 +1157,54 @@ def start_discord_bot() -> None:
             pass
         return state
 
+    def _cancel_autoplay_prefetch(state: GuildMusicState) -> None:
+        """Stop a background autoplay lookup and drop its result."""
+        task = state.autoplay_prefetch
+        state.autoplay_prefetch = None
+        state.autoplay_prefetch_source = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _start_autoplay_prefetch(state: GuildMusicState, track: Track) -> None:
+        """Look up the related autoplay track while *track* is still playing."""
+        if (
+            state.loop != "off"
+            or state.queue
+            or not youtube_video_id(track.webpage_url)
+        ):
+            _cancel_autoplay_prefetch(state)
+            return
+        if (
+            state.autoplay_prefetch is not None
+            and state.autoplay_prefetch_source is track
+        ):
+            return
+        _cancel_autoplay_prefetch(state)
+        loop = state.event_loop or asyncio.get_running_loop()
+
+        async def prefetch() -> Track | None:
+            try:
+                return await asyncio.to_thread(
+                    resolve_related_track, track, track.requester
+                )
+            except Exception as exc:
+                log_event(
+                    "discord.music",
+                    "Could not prefetch an autoplay track",
+                    error=str(exc)[:200],
+                )
+                return None
+
+        state.autoplay_prefetch_source = track
+        state.autoplay_prefetch = loop.create_task(prefetch())
+
+    def _maybe_start_autoplay_prefetch(state: GuildMusicState) -> None:
+        """Start the prefetch again after the queue or loop mode changes."""
+        if state.current is None:
+            _cancel_autoplay_prefetch(state)
+            return
+        _start_autoplay_prefetch(state, state.current)
+
     def _play_track_on_client(
         guild_id: int,
         state: GuildMusicState,
@@ -1200,6 +1249,7 @@ def start_discord_bot() -> None:
             loop.call_soon_threadsafe(schedule)
 
         voice_client.play(source, after=after)
+        _start_autoplay_prefetch(state, track)
 
     def _play_next(guild_id: int, *, manual: bool = False) -> Track | None:
         """Advance the queue and start the next playable track."""
@@ -1251,17 +1301,45 @@ def start_discord_bot() -> None:
             and voice_client is not None
             and getattr(voice_client, "is_connected", lambda: False)()
         ):
-            try:
-                related = await asyncio.to_thread(
-                    resolve_related_track, finished, finished.requester
-                )
-            except Exception as exc:
-                related = None
-                log_event(
-                    "discord.music",
-                    "Could not load an autoplay track",
-                    error=str(exc)[:200],
-                )
+            related: Track | None = None
+            task = state.autoplay_prefetch
+            if task is not None and state.autoplay_prefetch_source is finished:
+                state.autoplay_prefetch = None
+                state.autoplay_prefetch_source = None
+                if task.done():
+                    if not task.cancelled() and task.exception() is None:
+                        related = task.result()
+                else:
+                    try:
+                        related = await task
+                    except asyncio.CancelledError:
+                        related = None
+                    except Exception as exc:
+                        related = None
+                        log_event(
+                            "discord.music",
+                            "Could not load an autoplay track",
+                            error=str(exc)[:200],
+                        )
+                    if (
+                        state.generation != token
+                        or state.voice_client is not voice_client
+                    ):
+                        return
+            else:
+                _cancel_autoplay_prefetch(state)
+            if related is None:
+                try:
+                    related = await asyncio.to_thread(
+                        resolve_related_track, finished, finished.requester
+                    )
+                except Exception as exc:
+                    related = None
+                    log_event(
+                        "discord.music",
+                        "Could not load an autoplay track",
+                        error=str(exc)[:200],
+                    )
             if state.generation != token or state.voice_client is not voice_client:
                 return
             if state.current is None and related is not None:
@@ -1277,6 +1355,7 @@ def start_discord_bot() -> None:
                         return
         if state.generation != token:
             return
+        _cancel_autoplay_prefetch(state)
         state.queue.clear()
         state.current = None
         if state.notify_channel_id:
@@ -1419,6 +1498,7 @@ def start_discord_bot() -> None:
         voice_client.stop()
         next_track = _play_next(guild_id, manual=True)
         if next_track is None:
+            _cancel_autoplay_prefetch(state)
             state.queue.clear()
             state.current = None
             state.voice_client = None
@@ -1452,6 +1532,7 @@ def start_discord_bot() -> None:
         state.generation += 1
         if voice_client.is_playing() or voice_client.is_paused():
             voice_client.stop()
+        _cancel_autoplay_prefetch(state)
         state.queue.clear()
         state.current = None
         state.loop = "off"
@@ -1486,6 +1567,7 @@ def start_discord_bot() -> None:
         state.generation += 1
         if voice_client.is_playing() or voice_client.is_paused():
             voice_client.stop()
+        _cancel_autoplay_prefetch(state)
         state.queue.clear()
         state.current = None
         state.loop = "off"
@@ -1571,6 +1653,7 @@ def start_discord_bot() -> None:
         except MusicError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
             return
+        _maybe_start_autoplay_prefetch(state)
         await interaction.response.send_message(f"Loop mode set to `{selected}`.")
 
     @command_tree.command(name="shuffle", description="Shuffle the queued songs")
@@ -1600,6 +1683,7 @@ def start_discord_bot() -> None:
         except MusicError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
             return
+        _maybe_start_autoplay_prefetch(state)
         title = sanitize_discord_text(removed.title)
         await interaction.response.send_message(f"Removed **{title}** from the queue.")
 

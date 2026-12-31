@@ -619,8 +619,8 @@ def test_song_end_autoplays_a_related_track_when_queue_is_empty(monkeypatch):
     )
 
     def resolve_related(track, requester=""):
-        seen["track"] = track
-        seen["requester"] = requester
+        seen.setdefault("track", track)
+        seen.setdefault("requester", requester)
         return related
 
     monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
@@ -646,6 +646,154 @@ def test_song_end_autoplays_a_related_track_when_queue_is_empty(monkeypatch):
         assert not voice_client.disconnected
         assert seen["track"].title == "First Song"
         assert seen["requester"] == "Tester"
+
+    asyncio.run(scenario())
+
+
+def test_song_end_uses_the_track_prefetched_while_playing(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    related = Track(
+        "Related Song",
+        "https://cdn.test/related",
+        webpage_url="https://www.youtube.com/watch?v=next1234567",
+        duration=180,
+        requester="Tester",
+    )
+    calls: list[Any] = []
+
+    def resolve_related(track, requester=""):
+        calls.append(track)
+        return related
+
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        for _ in range(100):
+            if state.autoplay_prefetch is not None and state.autoplay_prefetch.done():
+                break
+            await asyncio.sleep(0.01)
+        assert state.autoplay_prefetch is not None
+        assert state.autoplay_prefetch.done()
+        assert state.autoplay_prefetch.result() is related
+        assert calls == [current]
+        assert state.current.title == "First Song"
+        voice_client.after(None)
+        for _ in range(100):
+            if state.current is not None and state.current.title == "Related Song":
+                break
+            await asyncio.sleep(0.01)
+        assert state.current is not None and state.current.title == "Related Song"
+        assert voice_client.playing
+        assert calls[0] is current
+        assert calls.count(current) == 1
+
+    asyncio.run(scenario())
+
+
+def test_prefetch_is_cancelled_when_playback_stops(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    started = threading.Event()
+    release = threading.Event()
+
+    def resolve_related(track, requester=""):
+        started.set()
+        release.wait(timeout=2)
+        return None
+
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        for _ in range(100):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert started.is_set()
+        await bot["commands"]["stop"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild)
+        )
+        assert state.autoplay_prefetch is None
+        release.set()
+        await asyncio.sleep(0.05)
+        assert state.current is None
+        assert state.queue == []
+
+    asyncio.run(scenario())
+
+
+def test_switching_loop_back_to_off_starts_prefetch(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_related_track",
+        lambda track, requester="": Track("Related Song", "https://cdn.test/related"),
+    )
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        await bot["commands"]["loop"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "track",
+        )
+        assert state.autoplay_prefetch is None
+        await bot["commands"]["loop"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "off",
+        )
+        assert state.autoplay_prefetch is not None
+        await state.autoplay_prefetch
 
     asyncio.run(scenario())
 

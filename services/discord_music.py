@@ -53,6 +53,8 @@ class GuildMusicState:
     voice_client: Any = None
     event_loop: Any = None
     notify_channel_id: int | None = None
+    autoplay_prefetch: Any = None
+    autoplay_prefetch_source: Any = None
 
     def enqueue(self, tracks: list[Track]) -> None:
         """Add tracks to the end of the queue."""
