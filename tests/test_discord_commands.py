@@ -1083,7 +1083,11 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
         )
         for index, name in enumerate(names)
     ]
+    import threading
+
     resolved: list[str] = []
+    prefetch_started: list[str] = []
+    both_started = threading.Event()
 
     def fake_resolve_playlist(query, requester, limit):
         assert query.startswith("https://www.youtube.com/playlist?list=")
@@ -1091,6 +1095,13 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
         return entries
 
     def fake_resolve_track_stream(track):
+        if track.title in ("Second", "Third"):
+            prefetch_started.append(track.title)
+            if len(prefetch_started) >= 2:
+                both_started.set()
+            assert both_started.wait(timeout=2), (
+                "queue prefetch did not run in parallel"
+            )
         resolved.append(track.title)
         return Track(
             track.title,
@@ -1117,7 +1128,9 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
             if resolved.count("Second") >= 1 and resolved.count("Third") >= 1:
                 break
             await asyncio.sleep(0.01)
-        assert resolved[:3] == ["First", "Second", "Third"]
+        assert resolved[0] == "First"
+        assert set(resolved[1:3]) == {"Second", "Third"}
+        assert resolved.count("Third") == 1
         assert [track.title for track in state.queue] == ["Second", "Third", "Fourth"]
         assert state.queue[0].stream_url == "https://cdn.test/Second"
         assert state.queue[1].stream_url == "https://cdn.test/Third"

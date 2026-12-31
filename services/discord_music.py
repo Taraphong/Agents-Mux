@@ -538,17 +538,23 @@ def _lookup_track_stream(track: Track) -> Track:
         attempts.append(track.webpage_url)
     if video_id and track.title:
         attempts.append(track.title)
-    for _ in range(3):
-        for target in attempts:
+    for target in attempts:
+        for _ in range(3):
             try:
                 tracks = resolve_tracks(target, track.requester, 1)
             except MusicError:
-                continue
-            for candidate in tracks:
-                if video_id and youtube_video_id(candidate.webpage_url) != video_id:
-                    continue
-                if not candidate.stream_url.strip():
-                    continue
+                break
+            candidates = [
+                candidate
+                for candidate in tracks
+                if candidate.stream_url.strip()
+                and (
+                    not video_id or youtube_video_id(candidate.webpage_url) == video_id
+                )
+            ]
+            if not candidates:
+                break
+            for candidate in candidates:
                 if not stream_url_playable(
                     candidate.stream_url, user_agent=candidate.user_agent
                 ):

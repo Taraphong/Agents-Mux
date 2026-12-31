@@ -1235,19 +1235,24 @@ def start_discord_bot() -> None:
             return
         loop = state.event_loop or asyncio.get_running_loop()
 
+        async def resolve_one(track: Track) -> tuple[Track, Track | None]:
+            try:
+                return track, await asyncio.to_thread(resolve_track_stream, track)
+            except Exception as exc:
+                log_event(
+                    "discord.music",
+                    "Could not prefetch a queued stream",
+                    error=str(exc)[:200],
+                )
+                return track, None
+
         async def worker() -> None:
-            for track in pending:
-                try:
-                    resolved = await asyncio.to_thread(resolve_track_stream, track)
-                except Exception as exc:
-                    log_event(
-                        "discord.music",
-                        "Could not prefetch a queued stream",
-                        error=str(exc)[:200],
-                    )
+            results = await asyncio.gather(*(resolve_one(track) for track in pending))
+            for original, resolved in results:
+                if resolved is None:
                     continue
                 for index, item in enumerate(state.queue):
-                    if item is track:
+                    if item is original:
                         state.queue[index] = resolved
                         break
 
