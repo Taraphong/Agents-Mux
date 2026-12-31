@@ -1335,3 +1335,71 @@ def test_song_end_does_not_wait_indefinitely_for_autoplay(monkeypatch):
             await asyncio.sleep(0.05)
 
     asyncio.run(scenario())
+
+
+def test_failed_track_advances_past_itself_in_track_loop_mode(monkeypatch):
+    from services.discord_music import MusicError, Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    first = Track(
+        "First Song",
+        "",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    second = Track(
+        "Second Song",
+        "https://cdn.test/2",
+        webpage_url="https://www.youtube.com/watch?v=second12345",
+        duration=90,
+        requester="Tester",
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [first, second],
+    )
+    calls: list[str] = []
+
+    def resolve_stream(track):
+        calls.append(track.title)
+        if track.title == "First Song" and len(calls) > 1:
+            raise MusicError("failed to reopen")
+        return Track(
+            track.title,
+            "https://cdn.test/1",
+            webpage_url=track.webpage_url,
+            duration=track.duration,
+            requester=track.requester,
+        )
+
+    monkeypatch.setattr(discord_bot, "resolve_track_stream", resolve_stream)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        assert state.current is not None and state.current.title == "First Song"
+        state.loop = "track"
+        assert state.current is not None
+        state.current = Track(
+            "First Song",
+            "",
+            webpage_url=state.current.webpage_url,
+            duration=state.current.duration,
+            requester=state.current.requester,
+        )
+        voice_client.after(None)
+        for _ in range(100):
+            if state.current is not None and state.current.title == "Second Song":
+                break
+            await asyncio.sleep(0.01)
+        assert state.current is not None and state.current.title == "Second Song"
+        assert calls == ["First Song", "First Song"]
+        assert voice_client.playing and not voice_client.disconnected
+
+    asyncio.run(scenario())

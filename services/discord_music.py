@@ -664,6 +664,8 @@ def _lookup_track_stream(track: Track, *, deadline: float | None = None) -> Trac
                 break
         if expired:
             break
+    if not expired and time.monotonic() >= deadline:
+        expired = True
     if expired:
         log_event(
             "discord.music",
@@ -924,6 +926,8 @@ def refresh_stream_url(
         return track
     if old_result is ProbeResult.INCONCLUSIVE and fallback is None:
         fallback = track
+    if not expired and time.monotonic() >= deadline:
+        expired = True
     if expired:
         log_event(
             "discord.music",
@@ -1081,12 +1085,15 @@ def resolve_related_track(
                 break
         if expired:
             break
+    if not expired and time.monotonic() >= deadline:
+        expired = True
     if expired:
         log_event(
             "discord.music",
             "Related track resolution exceeded its time budget",
             stage="related",
         )
+        return None
     if fallback is not None:
         return fallback
     return None

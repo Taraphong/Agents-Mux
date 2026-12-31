@@ -1271,3 +1271,56 @@ def test_resolve_track_stream_caches_a_short_failure(monkeypatch):
         assert len(calls) == first_calls
     finally:
         music.clear_stream_cache()
+
+
+def test_resolve_related_track_returns_none_when_deadline_expires(monkeypatch):
+    probes: list[str] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Related Song",
+                        }
+                    ]
+                }
+            return {
+                "title": "Related Song",
+                "url": "https://cdn.test/slow",
+                "webpage_url": target,
+                "duration": 100,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+
+    def slow_probe(url: str, **kwargs: Any) -> music.ProbeResult:
+        probes.append(url)
+        time.sleep(0.05)
+        return music.ProbeResult.INCONCLUSIVE
+
+    monkeypatch.setattr(music, "probe_stream_url", slow_probe)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    related = music.resolve_related_track(current, deadline=time.monotonic() + 0.02)
+
+    assert probes == ["https://cdn.test/slow"]
+    assert related is None

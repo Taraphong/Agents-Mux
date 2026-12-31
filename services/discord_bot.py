@@ -1336,9 +1336,12 @@ def start_discord_bot() -> None:
             state.current = None
             return None
         attempts = len(state.queue) + 2
+        advance_manually = manual
         for _ in range(attempts):
-            pending = state.next_track(manual=manual)
-            manual = False
+            pending = state.next_track(manual=advance_manually)
+            # If this track fails to start, the next attempt advances past it
+            # instead of repeating or requeueing it under a loop mode.
+            advance_manually = True
             state.current = pending
             if pending is None:
                 return None
@@ -1361,14 +1364,12 @@ def start_discord_bot() -> None:
                     "Timed out starting a track",
                     timeout=str(MUSIC_HANDOFF_TIMEOUT),
                 )
-                manual = True
             except Exception as exc:
                 log_event(
                     "discord.music",
                     "Could not start a track",
                     error=str(exc)[:200],
                 )
-                manual = True
         state.current = None
         return None
 
