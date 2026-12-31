@@ -1093,6 +1093,13 @@ def resolve_related_track(
             "Related track resolution exceeded its time budget",
             stage="related",
         )
+        if fallback is not None:
+            log_event(
+                "discord.music",
+                "Using an unverified related stream after the time budget expired",
+                stage="related",
+            )
+            return fallback
         return None
     if fallback is not None:
         return fallback

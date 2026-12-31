@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import threading
+import time
 import uuid
 from collections import deque
 from typing import Any
@@ -75,6 +76,7 @@ DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
 MUSIC_PLAYERS: dict[int, GuildMusicState] = {}
 MUSIC_HANDOFF_TIMEOUT = STREAM_RESOLUTION_BUDGET + 2.0
+AUTOPLAY_PREFETCH_BUDGET = 30.0
 _PYNACL_INSTALL_HINT = "Termux: pkg install python-pynacl; pip: pip install PyNaCl"
 _DAVEY_INSTALL_HINT = (
     "Termux: ./install.sh (installs rust and maturin to build davey); "
@@ -1215,7 +1217,11 @@ def start_discord_bot() -> None:
         async def prefetch() -> Track | None:
             try:
                 return await asyncio.to_thread(
-                    resolve_related_track, track, track.requester, exclude
+                    resolve_related_track,
+                    track,
+                    track.requester,
+                    exclude,
+                    deadline=time.monotonic() + AUTOPLAY_PREFETCH_BUDGET,
                 )
             except Exception as exc:
                 log_event(

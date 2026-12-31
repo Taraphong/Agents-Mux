@@ -1273,7 +1273,9 @@ def test_resolve_track_stream_caches_a_short_failure(monkeypatch):
         music.clear_stream_cache()
 
 
-def test_resolve_related_track_returns_none_when_deadline_expires(monkeypatch):
+def test_resolve_related_track_uses_unverified_fallback_when_deadline_expires(
+    monkeypatch,
+):
     probes: list[str] = []
 
     class FakeYoutubeDL:
@@ -1323,4 +1325,43 @@ def test_resolve_related_track_returns_none_when_deadline_expires(monkeypatch):
     related = music.resolve_related_track(current, deadline=time.monotonic() + 0.02)
 
     assert probes == ["https://cdn.test/slow"]
-    assert related is None
+    assert related is not None
+    assert related.stream_url == "https://cdn.test/slow"
+
+
+def test_resolve_related_track_returns_none_when_deadline_expires_before_lookup(
+    monkeypatch,
+):
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Related Song",
+                        }
+                    ]
+                }
+            raise AssertionError("candidate should not be resolved after the deadline")
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    assert music.resolve_related_track(current, deadline=time.monotonic() - 1.0) is None
