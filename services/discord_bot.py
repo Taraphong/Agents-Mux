@@ -1335,13 +1335,20 @@ def start_discord_bot() -> None:
         if not connected():
             state.current = None
             return None
-        attempts = len(state.queue) + 2
+        attempts = len(state.queue) * 2 + 4
         advance_manually = manual
+        retry_pending: Track | None = None
         for _ in range(attempts):
-            pending = state.next_track(manual=advance_manually)
-            # If this track fails to start, the next attempt advances past it
-            # instead of repeating or requeueing it under a loop mode.
-            advance_manually = True
+            if retry_pending is not None:
+                pending = retry_pending
+                retry_pending = None
+                can_retry = False
+            else:
+                pending = state.next_track(manual=advance_manually)
+                # After a failure and its retry, advance past the track so loop
+                # modes cannot repeat it forever.
+                advance_manually = True
+                can_retry = True
             state.current = pending
             if pending is None:
                 return None
@@ -1364,12 +1371,16 @@ def start_discord_bot() -> None:
                     "Timed out starting a track",
                     timeout=str(MUSIC_HANDOFF_TIMEOUT),
                 )
+                if can_retry:
+                    retry_pending = pending
             except Exception as exc:
                 log_event(
                     "discord.music",
                     "Could not start a track",
                     error=str(exc)[:200],
                 )
+                if can_retry:
+                    retry_pending = pending
         state.current = None
         return None
 
