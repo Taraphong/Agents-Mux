@@ -11,6 +11,8 @@ from __future__ import annotations
 import ipaddress
 import random
 import re
+import shutil
+import subprocess
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -359,6 +361,25 @@ def youtube_video_id(url: str) -> str | None:
     return video_id
 
 
+def stream_url_playable(url: str) -> bool:
+    """Return True when FFmpeg can open the stream the same way playback does."""
+    executable = shutil.which("ffmpeg")
+    if executable is None:
+        # Playback already reports a missing FFmpeg on its own.
+        return True
+    try:
+        result = subprocess.run(
+            [executable, "-v", "error", "-i", url, "-t", "2", "-f", "null", "-"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
 def resolve_related_track(track: Track, requester: str = "") -> Track | None:
     """Resolve one related YouTube track for autoplay, or None when unavailable."""
     video_id = youtube_video_id(track.webpage_url)
@@ -426,10 +447,12 @@ def resolve_related_track(track: Track, requester: str = "") -> Track | None:
             break
 
     for candidate_title, candidate_url in candidates:
-        attempts: list[str] = []
+        # Resolve the real video URL first: search results can return stream
+        # URLs that FFmpeg rejects with 403.  Fall back to a title search for
+        # videos whose direct page is blocked by a bot check.
+        attempts = [candidate_url]
         if candidate_title:
             attempts.append(candidate_title)
-        attempts.append(candidate_url)
         for target in attempts:
             try:
                 tracks = resolve_tracks(target, requester, 1)
@@ -437,6 +460,8 @@ def resolve_related_track(track: Track, requester: str = "") -> Track | None:
                 continue
             for candidate in tracks:
                 if youtube_video_id(candidate.webpage_url) == video_id:
+                    continue
+                if not stream_url_playable(candidate.stream_url):
                     continue
                 return candidate
     return None

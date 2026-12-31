@@ -181,6 +181,7 @@ def test_resolve_related_track_skips_current_video_and_resolves_candidate(monkey
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    monkeypatch.setattr(music, "stream_url_playable", lambda url: True)
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -199,10 +200,10 @@ def test_resolve_related_track_skips_current_video_and_resolves_candidate(monkey
     )
     assert calls[0]["options"]["extract_flat"] is True
     assert calls[0]["options"]["playlistend"] == 6
-    assert calls[1]["target"] == "ytsearch1:Next Song"
+    assert calls[1]["target"] == "https://www.youtube.com/watch?v=next1234567"
 
 
-def test_resolve_related_track_falls_back_to_candidate_url_when_search_fails(
+def test_resolve_related_track_falls_back_to_title_search_when_url_fails(
     monkeypatch,
 ):
     calls: list[str] = []
@@ -234,11 +235,11 @@ def test_resolve_related_track_falls_back_to_candidate_url_when_search_fails(
                         },
                     ]
                 }
-            if target == "ytsearch1:Blocked Song":
+            if target == "https://www.youtube.com/watch?v=next1234567":
                 raise RuntimeError("ERROR: Sign in to confirm you're not a bot")
             return {
-                "title": "URL Fallback Song",
-                "url": "https://cdn.test/url-fallback",
+                "title": "Search Fallback Song",
+                "url": "https://cdn.test/search-fallback",
                 "webpage_url": target,
                 "duration": 100,
             }
@@ -246,6 +247,7 @@ def test_resolve_related_track_falls_back_to_candidate_url_when_search_fails(
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    monkeypatch.setattr(music, "stream_url_playable", lambda url: True)
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -254,9 +256,9 @@ def test_resolve_related_track_falls_back_to_candidate_url_when_search_fails(
 
     related = music.resolve_related_track(current)
 
-    assert related is not None and related.title == "URL Fallback Song"
-    assert calls[1] == "ytsearch1:Blocked Song"
-    assert calls[2] == "https://www.youtube.com/watch?v=next1234567"
+    assert related is not None and related.title == "Search Fallback Song"
+    assert calls[1] == "https://www.youtube.com/watch?v=next1234567"
+    assert calls[2] == "ytsearch1:Blocked Song"
 
 
 def test_resolve_related_track_tries_next_candidate_when_first_fails(monkeypatch):
@@ -308,6 +310,7 @@ def test_resolve_related_track_tries_next_candidate_when_first_fails(monkeypatch
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    monkeypatch.setattr(music, "stream_url_playable", lambda url: True)
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -317,7 +320,94 @@ def test_resolve_related_track_tries_next_candidate_when_first_fails(monkeypatch
     related = music.resolve_related_track(current)
 
     assert related is not None and related.title == "Fallback Song"
-    assert "ytsearch1:Second Candidate" in calls
+    assert "https://www.youtube.com/watch?v=second12345" in calls
+
+
+def test_resolve_related_track_rejects_a_stream_ffmpeg_cannot_open(monkeypatch):
+    calls: list[str] = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            calls.append(target)
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "current1234",
+                            "url": "https://www.youtube.com/watch?v=current1234",
+                        },
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Blocked Song",
+                        },
+                    ]
+                }
+            return {
+                "title": "Related Song",
+                "url": "https://cdn.test/bad"
+                if "next1234567" in target
+                else "https://cdn.test/good",
+                "webpage_url": target,
+                "duration": 100,
+            }
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    checked: list[str] = []
+
+    def playable(url: str) -> bool:
+        checked.append(url)
+        return url != "https://cdn.test/bad"
+
+    monkeypatch.setattr(music, "stream_url_playable", playable)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    related = music.resolve_related_track(current)
+
+    assert related is not None
+    assert related.stream_url == "https://cdn.test/good"
+    assert checked == ["https://cdn.test/bad", "https://cdn.test/good"]
+    assert calls[1] == "https://www.youtube.com/watch?v=next1234567"
+    assert calls[2] == "ytsearch1:Blocked Song"
+
+
+def test_stream_url_playable_runs_ffmpeg_and_handles_missing_ffmpeg(
+    monkeypatch,
+):
+    seen: list[list[str]] = []
+
+    def fake_run(args: list[str], **kwargs: Any) -> Any:
+        seen.append(args)
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(music.shutil, "which", lambda name: "/bin/ffmpeg")
+    monkeypatch.setattr(music.subprocess, "run", fake_run)
+    assert music.stream_url_playable("https://cdn.test/audio") is True
+    assert seen[0][0] == "/bin/ffmpeg"
+    assert "https://cdn.test/audio" in seen[0]
+
+    monkeypatch.setattr(
+        music.subprocess, "run", lambda args, **kw: types.SimpleNamespace(returncode=1)
+    )
+    assert music.stream_url_playable("https://cdn.test/audio") is False
+
+    monkeypatch.setattr(music.shutil, "which", lambda name: None)
+    assert music.stream_url_playable("https://cdn.test/audio") is True
 
 
 def test_resolve_related_track_returns_none_for_non_youtube_tracks(monkeypatch):
