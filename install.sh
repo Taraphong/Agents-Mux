@@ -81,6 +81,42 @@ ensure_termux_crypto() {
   fi
 }
 
+ensure_termux_pynacl() {
+  is_termux || return 0
+  if ! pkg list-installed 2>/dev/null | grep -q '^python-pynacl/'; then
+    info "Installing Termux PyNaCl package (python-pynacl)"
+    pkg install -y python-pynacl </dev/null >/dev/null ||
+      pkg install -y python-pynacl </dev/null ||
+      die "Failed to install python-pynacl — try: pkg install python-pynacl"
+  fi
+  local cfg="$APP_DIR/.venv/pyvenv.cfg"
+  if [ -f "$cfg" ] && ! grep -q '^include-system-site-packages *= *true' "$cfg"; then
+    sed -i 's/^include-system-site-packages.*/include-system-site-packages = true/' "$cfg"
+  fi
+  if ! "$VENV_PY" -c 'import nacl.secret' >/dev/null 2>&1; then
+    die "python-pynacl is not importable by .venv — run: pkg install python-pynacl"
+  fi
+}
+
+ensure_termux_davey_tools() {
+  is_termux || return 0
+  local missing=""
+  local package
+  for package in rust maturin; do
+    pkg list-installed 2>/dev/null | grep -q "^${package}/" || missing="$missing $package"
+  done
+  if [ -n "$missing" ]; then
+    info "Installing Termux DAVE build tools (rust maturin)"
+    pkg install -y rust maturin </dev/null >/dev/null ||
+      pkg install -y rust maturin </dev/null ||
+      die "Failed to install rust and maturin — try: pkg install rust maturin"
+  fi
+  command -v rustc >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1 &&
+    command -v maturin >/dev/null 2>&1 &&
+    return 0
+  die "rust, cargo and maturin are required to build davey — try: pkg install rust maturin"
+}
+
 ensure_termux_build_tools() {
   is_termux || return 0
   if ! pkg list-installed 2>/dev/null | grep -q '^build-essential/'; then
@@ -98,20 +134,37 @@ install_requirements() {
   local requirements="$1"
   if is_termux; then
     TMP_REQUIREMENTS="$(mktemp)" || die "Could not create a temporary requirements file"
-    # Termux provides cryptography through pkg; pip cannot build the sdist
-    # without a Rust toolchain for the Android target.
+    # Termux provides cryptography and PyNaCl through pkg; pip cannot build
+    # cryptography 50 without a Rust toolchain for the Android target.
     awk '
       {
         line = $0
         sub(/^[[:space:]]+/, "", line)
-        if (line ~ /^cryptography([[:space:]]*[^A-Za-z0-9_-].*)?$/) next
+        name = tolower(line)
+        if (name ~ /^cryptography([[:space:]]*[^a-z0-9_-].*)?$/) next
+        if (name ~ /^pynacl([[:space:]]*[^a-z0-9_-].*)?$/) next
+        if (name ~ /^davey([[:space:]]*[^a-z0-9_-].*)?$/) next
         print
       }
     ' "$requirements" > "$TMP_REQUIREMENTS" ||
       die "Could not prepare the Termux requirements file"
-    info "Installing dependencies (Termux: python-cryptography comes from pkg)"
+    info "Installing dependencies (Termux: python-cryptography and python-pynacl come from pkg)"
     "$VENV_PY" -m pip install --quiet -r "$TMP_REQUIREMENTS" ||
       die "Failed to install dependencies — check your internet connection and try again"
+    awk '
+      {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        if (tolower(line) ~ /^davey([[:space:]]*[^a-z0-9_-].*)?$/) print line
+      }
+    ' "$requirements" > "$TMP_REQUIREMENTS" ||
+      die "Could not prepare the Termux davey requirements file"
+    if [ -s "$TMP_REQUIREMENTS" ]; then
+      info "Building davey from source for Discord DAVE voice support"
+      PYTHONPATH="$APP_DIR/scripts/termux/maturin_shim${PYTHONPATH:+:$PYTHONPATH}" \
+        "$VENV_PY" -m pip install --quiet --no-build-isolation -r "$TMP_REQUIREMENTS" ||
+        die "Failed to install davey — check the rust and maturin packages and try again"
+    fi
     rm -f "$TMP_REQUIREMENTS"
     TMP_REQUIREMENTS=""
   else
@@ -192,9 +245,11 @@ info "Updating pip"
 "$VENV_PY" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
 
 if is_termux; then
-  info "Using Termux packages python-cryptography and build-essential"
+  info "Using Termux packages python-cryptography, python-pynacl, rust, maturin and build-essential"
   ensure_termux_build_tools
   ensure_termux_crypto
+  ensure_termux_pynacl
+  ensure_termux_davey_tools
 fi
 
 info "Installing dependencies from requirements.txt (this may take a while)"

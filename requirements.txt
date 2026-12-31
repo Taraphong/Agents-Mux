@@ -5,6 +5,14 @@ python-dotenv==1.2.2
 # there. install.sh and update.sh require the system package to be >= 50.0.0
 # because pip skips this line on Termux.
 cryptography==50.0.0; platform_system != "Android"
-discord.py==2.4.0
+discord.py==2.7.1
+# discord.py 2.7.1 does not call the 0.2.x transition hooks yet; 0.2.x keeps
+# old keys after a membership change and listeners hear silence.
+davey==0.1.7
+# Termux reports platform_system=Linux, so a pip marker cannot detect it.
+# Termux must install PyNaCl from pkg (pkg install python-pynacl); install.sh and
+# update.sh filter this line out before pip.
+PyNaCl==1.5.0
+yt-dlp==2026.12.12
 audioop-lts==0.2.2; python_version >= '3.13'
 
