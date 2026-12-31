@@ -50,6 +50,7 @@ from services.discord_music import (
     MusicError,
     Track,
     format_timestamp,
+    refresh_stream_url,
     render_nowplaying,
     render_queue,
     resolve_related_track,
@@ -1178,11 +1179,15 @@ def start_discord_bot() -> None:
         ):
             _cancel_autoplay_prefetch(state)
             return
-        if (
-            state.autoplay_prefetch is not None
-            and state.autoplay_prefetch_source is track
-        ):
-            return
+        if state.autoplay_prefetch is not None:
+            source = state.autoplay_prefetch_source
+            if source is track or (
+                source is not None
+                and youtube_video_id(source.webpage_url)
+                == youtube_video_id(track.webpage_url)
+            ):
+                state.autoplay_prefetch_source = track
+                return
         _cancel_autoplay_prefetch(state)
         loop = state.event_loop or asyncio.get_running_loop()
 
@@ -1725,6 +1730,25 @@ def start_discord_bot() -> None:
                 ephemeral=True,
             )
             return
+        try:
+            seek_track = await asyncio.to_thread(
+                refresh_stream_url, track, int(seconds)
+            )
+        except MusicError as exc:
+            await interaction.response.send_message(
+                f"Could not seek in that track: {exc}", ephemeral=True
+            )
+            return
+        except Exception as exc:
+            log_event(
+                "discord.music",
+                "Could not refresh a stream URL for seeking",
+                error=str(exc)[:200],
+            )
+            await interaction.response.send_message(
+                "Could not seek in that track.", ephemeral=True
+            )
+            return
         was_paused = voice_client.is_paused()
         state.generation += 1
         if voice_client.is_playing() or was_paused:
@@ -1732,7 +1756,7 @@ def start_discord_bot() -> None:
         guild_id = int(interaction.guild.id)
         try:
             _play_track_on_client(
-                guild_id, state, voice_client, track, start_seconds=int(seconds)
+                guild_id, state, voice_client, seek_track, start_seconds=int(seconds)
             )
         except Exception as exc:
             log_event(

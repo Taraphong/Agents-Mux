@@ -400,6 +400,9 @@ def test_stream_url_playable_runs_ffmpeg_and_handles_missing_ffmpeg(
     assert music.stream_url_playable("https://cdn.test/audio") is True
     assert seen[0][0] == "/bin/ffmpeg"
     assert "https://cdn.test/audio" in seen[0]
+    assert "-ss" not in seen[0]
+    assert music.stream_url_playable("https://cdn.test/audio", start_seconds=105)
+    assert seen[1][seen[1].index("-ss") + 1] == "105"
 
     monkeypatch.setattr(
         music.subprocess, "run", lambda args, **kw: types.SimpleNamespace(returncode=1)
@@ -561,6 +564,104 @@ def test_state_remembers_played_tracks_and_clears_history():
     assert len(state.recently_played) == music.MAX_RECENT_TRACKS
     state.clear_recently_played()
     assert state.recently_played == []
+
+
+def test_refresh_stream_url_resolves_a_fresh_url_and_probes_at_position(
+    monkeypatch,
+):
+    calls: list[str] = []
+    probes: list[tuple[str, int]] = []
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/old",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        requester="Tester",
+    )
+
+    def resolve_tracks(query: str, requester: str = "", limit: int = 50):
+        calls.append(query)
+        return [
+            music.Track(
+                "Current Song",
+                "https://cdn.test/fresh",
+                webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                requester=requester,
+            )
+        ]
+
+    def playable(url: str, start_seconds: int = 0) -> bool:
+        probes.append((url, start_seconds))
+        return True
+
+    monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
+    monkeypatch.setattr(music, "stream_url_playable", playable)
+
+    fresh = music.refresh_stream_url(current, start_seconds=105)
+
+    assert fresh.stream_url == "https://cdn.test/fresh"
+    assert fresh.webpage_url == current.webpage_url
+    assert calls == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+    assert probes == [("https://cdn.test/fresh", 105)]
+
+
+def test_refresh_stream_url_falls_back_to_title_and_old_url(monkeypatch):
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/old",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        requester="Tester",
+    )
+    calls: list[str] = []
+
+    def resolve_tracks(query: str, requester: str = "", limit: int = 50):
+        calls.append(query)
+        if query.startswith("http"):
+            raise music.MusicError("ERROR: bot check")
+        return [
+            music.Track(
+                "Another Video",
+                "https://cdn.test/other",
+                webpage_url="https://www.youtube.com/watch?v=other123456",
+            )
+        ]
+
+    def playable(url: str, start_seconds: int = 0) -> bool:
+        return url == "https://cdn.test/old" and start_seconds == 90
+
+    monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
+    monkeypatch.setattr(music, "stream_url_playable", playable)
+
+    refreshed = music.refresh_stream_url(current, start_seconds=90)
+
+    assert refreshed is current
+    assert calls == [
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "Current Song",
+    ]
+
+
+def test_refresh_stream_url_raises_when_nothing_opens_at_position(monkeypatch):
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/old",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    monkeypatch.setattr(
+        music,
+        "resolve_tracks",
+        lambda q, requester="", limit=50: (_ for _ in ()).throw(
+            music.MusicError("missing")
+        ),
+    )
+    monkeypatch.setattr(
+        music, "stream_url_playable", lambda url, start_seconds=0: False
+    )
+    with pytest.raises(music.MusicError, match="reopen that stream"):
+        music.refresh_stream_url(current, start_seconds=30)
+
+    external = music.Track("External", "https://cdn.test/live", "https://cdn.test/live")
+    monkeypatch.setattr(music, "stream_url_playable", lambda url, start_seconds=0: True)
+    assert music.refresh_stream_url(external, start_seconds=5) is external
 
 
 def test_resolve_related_track_returns_none_for_non_youtube_tracks(monkeypatch):

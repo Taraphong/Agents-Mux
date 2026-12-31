@@ -488,6 +488,9 @@ def test_pause_resume_volume_loop_queue_and_nowplaying(monkeypatch: Any) -> None
 
 def test_shuffle_remove_skip_stop_leave_and_seek(monkeypatch: Any) -> None:
     bot, voice_client, guild = _music_bot(monkeypatch)
+    monkeypatch.setattr(
+        discord_bot, "refresh_stream_url", lambda track, start_seconds=0: track
+    )
     channel = types.SimpleNamespace(id=100, name="music")
     asyncio.run(
         bot["commands"]["play"](
@@ -708,6 +711,112 @@ def test_song_end_uses_the_track_prefetched_while_playing(monkeypatch):
         assert voice_client.playing
         assert calls[0] is current
         assert calls.count(current) == 1
+
+    asyncio.run(scenario())
+
+
+def test_seek_uses_a_fresh_stream_url_and_keeps_the_prefetch(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/old",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    fresh = Track(
+        "First Song",
+        "https://cdn.test/fresh",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    related = Track(
+        "Related Song",
+        "https://cdn.test/related",
+        webpage_url="https://www.youtube.com/watch?v=next1234567",
+        duration=120,
+        requester="Tester",
+    )
+    refresh_calls: list[tuple[Any, int]] = []
+    related_calls: list[Any] = []
+
+    def refresh(track, start_seconds=0):
+        refresh_calls.append((track, start_seconds))
+        return fresh
+
+    def resolve_related(track, requester="", exclude=()):
+        related_calls.append(track)
+        return related
+
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "refresh_stream_url", refresh)
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        for _ in range(100):
+            if state.autoplay_prefetch is not None and state.autoplay_prefetch.done():
+                break
+            await asyncio.sleep(0.01)
+        assert state.autoplay_prefetch is not None
+        assert related_calls == [current]
+        seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["seek"](seek, 105)
+        assert "1:45" in seek.response.messages[0][0]
+        assert refresh_calls == [(current, 105)]
+        assert state.current is fresh
+        assert voice_client.source.source.kwargs["before_options"].count("-ss 105")
+        assert "https://cdn.test/fresh" in voice_client.source.source.source
+        assert state.autoplay_prefetch_source is fresh
+        assert related_calls == [current]
+
+    asyncio.run(scenario())
+
+
+def test_seek_reports_when_no_stream_url_can_be_reopened(monkeypatch):
+    from services.discord_music import MusicError, Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/old",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "resolve_related_track", lambda *a, **k: None)
+
+    def refresh(track, start_seconds=0):
+        raise MusicError("Could not reopen that stream at that position.")
+
+    monkeypatch.setattr(discord_bot, "refresh_stream_url", refresh)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["seek"](seek, 105)
+        message, ephemeral = seek.response.messages[-1]
+        assert "Could not seek in that track" in message and ephemeral is True
+        assert state.current is current
+        assert voice_client.playing
 
     asyncio.run(scenario())
 

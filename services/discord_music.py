@@ -398,15 +398,19 @@ def track_identity(track: Track) -> str:
     return f"title:{normalize_track_title(track.title)}"
 
 
-def stream_url_playable(url: str) -> bool:
+def stream_url_playable(url: str, start_seconds: int = 0) -> bool:
     """Return True when FFmpeg can open the stream the same way playback does."""
     executable = shutil.which("ffmpeg")
     if executable is None:
         # Playback already reports a missing FFmpeg on its own.
         return True
+    command = [executable, "-v", "error"]
+    if start_seconds > 0:
+        command.extend(["-ss", str(int(start_seconds))])
+    command.extend(["-i", url, "-t", "2", "-f", "null", "-"])
     try:
         result = subprocess.run(
-            [executable, "-v", "error", "-i", url, "-t", "2", "-f", "null", "-"],
+            command,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=30,
@@ -415,6 +419,34 @@ def stream_url_playable(url: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return result.returncode == 0
+
+
+def refresh_stream_url(track: Track, start_seconds: int = 0) -> Track:
+    """Return *track* with a fresh stream URL that FFmpeg can open at a seek point.
+
+    Cached stream URLs can expire or reject a later connection, so seeking
+    resolves the video again and checks the new URL at the requested position.
+    The old URL is kept only when it still opens and no fresh URL is available.
+    """
+    video_id = youtube_video_id(track.webpage_url)
+    attempts: list[str] = []
+    if video_id:
+        attempts.append(track.webpage_url)
+        if track.title:
+            attempts.append(track.title)
+    for target in attempts:
+        try:
+            tracks = resolve_tracks(target, track.requester, 1)
+        except MusicError:
+            continue
+        for candidate in tracks:
+            if video_id and youtube_video_id(candidate.webpage_url) != video_id:
+                continue
+            if stream_url_playable(candidate.stream_url, start_seconds=start_seconds):
+                return candidate
+    if stream_url_playable(track.stream_url, start_seconds=start_seconds):
+        return track
+    raise MusicError("Could not reopen that stream at that position.")
 
 
 def resolve_related_track(
