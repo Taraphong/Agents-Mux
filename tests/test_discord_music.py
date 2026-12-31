@@ -1,5 +1,6 @@
 """Queue, resolution and formatting tests for the Discord music commands."""
 
+import subprocess
 import sys
 import time
 import types
@@ -190,7 +191,9 @@ def test_resolve_related_track_skips_current_video_and_resolves_candidate(monkey
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **kwargs: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **kwargs: music.ProbeResult.PLAYABLE
+    )
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -256,7 +259,9 @@ def test_resolve_related_track_falls_back_to_title_search_when_url_fails(
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **kwargs: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **kwargs: music.ProbeResult.PLAYABLE
+    )
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -319,7 +324,9 @@ def test_resolve_related_track_tries_next_candidate_when_first_fails(monkeypatch
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **kwargs: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **kwargs: music.ProbeResult.PLAYABLE
+    )
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -375,11 +382,15 @@ def test_resolve_related_track_rejects_a_stream_ffmpeg_cannot_open(monkeypatch):
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
     checked: list[str] = []
 
-    def playable(url: str, **kwargs: Any) -> bool:
+    def playable(url: str, **kwargs: Any) -> music.ProbeResult:
         checked.append(url)
-        return url != "https://cdn.test/bad"
+        return (
+            music.ProbeResult.REJECTED
+            if url == "https://cdn.test/bad"
+            else music.ProbeResult.PLAYABLE
+        )
 
-    monkeypatch.setattr(music, "stream_url_playable", playable)
+    monkeypatch.setattr(music, "probe_stream_url", playable)
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
@@ -395,9 +406,7 @@ def test_resolve_related_track_rejects_a_stream_ffmpeg_cannot_open(monkeypatch):
     assert calls[2] == "ytsearch1:Blocked Song"
 
 
-def test_stream_url_playable_runs_ffmpeg_and_handles_missing_ffmpeg(
-    monkeypatch,
-):
+def test_probe_stream_url_runs_ffmpeg_and_classifies_results(monkeypatch):
     seen: list[list[str]] = []
 
     def fake_run(args: list[str], **kwargs: Any) -> Any:
@@ -406,22 +415,57 @@ def test_stream_url_playable_runs_ffmpeg_and_handles_missing_ffmpeg(
 
     monkeypatch.setattr(music.shutil, "which", lambda name: "/bin/ffmpeg")
     monkeypatch.setattr(music.subprocess, "run", fake_run)
+    assert (
+        music.probe_stream_url("https://cdn.test/audio") is music.ProbeResult.PLAYABLE
+    )
+    assert seen[-1][0] == "/bin/ffmpeg"
+    assert "https://cdn.test/audio" in seen[-1]
+    assert "-ss" not in seen[-1]
     assert music.stream_url_playable("https://cdn.test/audio") is True
-    assert seen[0][0] == "/bin/ffmpeg"
-    assert "https://cdn.test/audio" in seen[0]
-    assert "-ss" not in seen[0]
-    assert music.stream_url_playable("https://cdn.test/audio", start_seconds=105)
-    assert seen[1][seen[1].index("-ss") + 1] == "105"
-    assert music.stream_url_playable("https://cdn.test/audio", user_agent="Browser/1.0")
-    assert seen[2][seen[2].index("-user_agent") + 1] == "Browser/1.0"
+    assert (
+        music.probe_stream_url("https://cdn.test/audio", start_seconds=105)
+        is music.ProbeResult.PLAYABLE
+    )
+    assert seen[-1][seen[-1].index("-ss") + 1] == "105"
+    assert (
+        music.probe_stream_url("https://cdn.test/audio", user_agent="Browser/1.0")
+        is music.ProbeResult.PLAYABLE
+    )
+    assert seen[-1][seen[-1].index("-user_agent") + 1] == "Browser/1.0"
 
     monkeypatch.setattr(
         music.subprocess, "run", lambda args, **kw: types.SimpleNamespace(returncode=1)
     )
+    assert (
+        music.probe_stream_url("https://cdn.test/audio") is music.ProbeResult.REJECTED
+    )
     assert music.stream_url_playable("https://cdn.test/audio") is False
 
+    def raise_timeout(args: list[str], **kwargs: Any) -> Any:
+        raise subprocess.TimeoutExpired(args, kwargs.get("timeout", 1))
+
+    monkeypatch.setattr(music.subprocess, "run", raise_timeout)
+    assert (
+        music.probe_stream_url("https://cdn.test/audio")
+        is music.ProbeResult.INCONCLUSIVE
+    )
+    assert music.stream_url_playable("https://cdn.test/audio") is False
+
+    def raise_os_error(args: list[str], **kwargs: Any) -> Any:
+        raise OSError("transient failure")
+
+    monkeypatch.setattr(music.subprocess, "run", raise_os_error)
+    assert (
+        music.probe_stream_url("https://cdn.test/audio")
+        is music.ProbeResult.INCONCLUSIVE
+    )
+
     monkeypatch.setattr(music.shutil, "which", lambda name: None)
-    assert music.stream_url_playable("https://cdn.test/audio") is True
+    assert (
+        music.probe_stream_url("https://cdn.test/audio")
+        is music.ProbeResult.INCONCLUSIVE
+    )
+    assert music.stream_url_playable("https://cdn.test/audio") is False
 
 
 def test_resolve_related_track_skips_recently_played_tracks_and_duplicate_titles(
@@ -480,7 +524,9 @@ def test_resolve_related_track_skips_recently_played_tracks_and_duplicate_titles
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **kwargs: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **kwargs: music.ProbeResult.PLAYABLE
+    )
     current = music.Track(
         "Current Song (Official Video)",
         "https://cdn.test/current",
@@ -549,7 +595,9 @@ def test_resolve_related_track_skips_resolved_duplicate_title(monkeypatch):
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **kwargs: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **kwargs: music.ProbeResult.PLAYABLE
+    )
     current = music.Track(
         "Current Song [Altare Remix]",
         "https://cdn.test/current",
@@ -600,12 +648,12 @@ def test_refresh_stream_url_resolves_a_fresh_url_and_probes_at_position(
             )
         ]
 
-    def playable(url: str, start_seconds: int = 0, **kwargs: Any) -> bool:
+    def playable(url: str, start_seconds: int = 0, **kwargs: Any) -> music.ProbeResult:
         probes.append((url, start_seconds))
-        return True
+        return music.ProbeResult.PLAYABLE
 
     monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
-    monkeypatch.setattr(music, "stream_url_playable", playable)
+    monkeypatch.setattr(music, "probe_stream_url", playable)
 
     fresh = music.refresh_stream_url(current, start_seconds=105)
 
@@ -636,11 +684,13 @@ def test_refresh_stream_url_falls_back_to_title_and_old_url(monkeypatch):
             )
         ]
 
-    def playable(url: str, start_seconds: int = 0, **kwargs: Any) -> bool:
-        return url == "https://cdn.test/old" and start_seconds == 90
+    def playable(url: str, start_seconds: int = 0, **kwargs: Any) -> music.ProbeResult:
+        if url == "https://cdn.test/old" and start_seconds == 90:
+            return music.ProbeResult.PLAYABLE
+        return music.ProbeResult.REJECTED
 
     monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
-    monkeypatch.setattr(music, "stream_url_playable", playable)
+    monkeypatch.setattr(music, "probe_stream_url", playable)
 
     refreshed = music.refresh_stream_url(current, start_seconds=90)
 
@@ -665,14 +715,18 @@ def test_refresh_stream_url_raises_when_nothing_opens_at_position(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        music, "stream_url_playable", lambda url, start_seconds=0, **k: False
+        music,
+        "probe_stream_url",
+        lambda url, start_seconds=0, **k: music.ProbeResult.REJECTED,
     )
     with pytest.raises(music.MusicError, match="reopen that stream"):
         music.refresh_stream_url(current, start_seconds=30)
 
     external = music.Track("External", "https://cdn.test/live", "https://cdn.test/live")
     monkeypatch.setattr(
-        music, "stream_url_playable", lambda url, start_seconds=0, **k: True
+        music,
+        "probe_stream_url",
+        lambda url, start_seconds=0, **k: music.ProbeResult.PLAYABLE,
     )
     assert music.refresh_stream_url(external, start_seconds=5) is external
 
@@ -898,7 +952,9 @@ def test_resolve_track_stream_caches_and_reuses_the_resolved_url(monkeypatch):
         ]
 
     monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **k: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **k: music.ProbeResult.PLAYABLE
+    )
     try:
         first = music.resolve_track_stream(stub)
         second = music.resolve_track_stream(
@@ -940,7 +996,9 @@ def test_resolve_track_stream_single_flights_concurrent_requests(monkeypatch):
         ]
 
     monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **k: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **k: music.ProbeResult.PLAYABLE
+    )
     results: list[music.Track] = []
     first = threading.Thread(
         target=lambda: results.append(music.resolve_track_stream(stub))
@@ -986,7 +1044,9 @@ def test_resolve_track_stream_falls_back_to_title_and_skips_other_videos(monkeyp
         ]
 
     monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
-    monkeypatch.setattr(music, "stream_url_playable", lambda url, **k: True)
+    monkeypatch.setattr(
+        music, "probe_stream_url", lambda url, **k: music.ProbeResult.PLAYABLE
+    )
     try:
         with pytest.raises(music.MusicError, match="playable stream"):
             music.resolve_track_stream(stub)
@@ -1026,12 +1086,14 @@ def test_resolve_track_stream_retries_when_the_stream_probe_fails(monkeypatch):
 
     probes: list[tuple[str, str]] = []
 
-    def playable(url: str, **kwargs: Any) -> bool:
+    def playable(url: str, **kwargs: Any) -> music.ProbeResult:
         probes.append((url, kwargs.get("user_agent", "")))
-        return url.endswith("stream-2")
+        if url.endswith("stream-2"):
+            return music.ProbeResult.PLAYABLE
+        return music.ProbeResult.REJECTED
 
     monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
-    monkeypatch.setattr(music, "stream_url_playable", playable)
+    monkeypatch.setattr(music, "probe_stream_url", playable)
     try:
         track = music.resolve_track_stream(stub)
     finally:
@@ -1043,3 +1105,169 @@ def test_resolve_track_stream_retries_when_the_stream_probe_fails(monkeypatch):
         ("https://cdn.test/stream-1", "Browser/1.0"),
         ("https://cdn.test/stream-2", "Browser/1.0"),
     ]
+
+
+def test_state_enqueue_advances_queue_generation_without_playback_generation():
+    state = music.GuildMusicState()
+    first = _track("First")
+    before = state.queue_generation
+    state.enqueue([first])
+    assert state.queue_generation == before + 1
+    assert state.generation == 0
+    state.next_track()
+    assert state.queue_generation == before + 2
+    assert state.generation == 0
+
+
+def test_lookup_track_stream_skips_a_rejected_candidate(monkeypatch):
+    stub = music.Track(
+        "First",
+        "",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        requester="Bob",
+    )
+    bad = music.Track(
+        "First, alternate",
+        "https://cdn.test/bad",
+        webpage_url=stub.webpage_url,
+    )
+    good = music.Track(
+        "First",
+        "https://cdn.test/good",
+        webpage_url=stub.webpage_url,
+    )
+    probes: list[str] = []
+
+    monkeypatch.setattr(
+        music, "resolve_tracks", lambda query, requester="", limit=1: [bad, good]
+    )
+
+    def probe(url: str, **kwargs: Any) -> music.ProbeResult:
+        probes.append(url)
+        if url == bad.stream_url:
+            return music.ProbeResult.REJECTED
+        return music.ProbeResult.PLAYABLE
+
+    monkeypatch.setattr(music, "probe_stream_url", probe)
+    result = music._lookup_track_stream(stub)
+
+    assert result.stream_url == "https://cdn.test/good"
+    assert result.requester == "Bob"
+    assert probes == ["https://cdn.test/bad", "https://cdn.test/good"]
+
+
+def test_lookup_track_stream_continues_after_an_inconclusive_candidate(monkeypatch):
+    stub = music.Track(
+        "First",
+        "",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    slow = music.Track(
+        "First",
+        "https://cdn.test/slow",
+        webpage_url=stub.webpage_url,
+    )
+    good = music.Track(
+        "First",
+        "https://cdn.test/good",
+        webpage_url=stub.webpage_url,
+    )
+    probes: list[str] = []
+
+    monkeypatch.setattr(
+        music, "resolve_tracks", lambda query, requester="", limit=1: [slow, good]
+    )
+
+    def probe(url: str, **kwargs: Any) -> music.ProbeResult:
+        probes.append(url)
+        if url == slow.stream_url:
+            return music.ProbeResult.INCONCLUSIVE
+        return music.ProbeResult.PLAYABLE
+
+    monkeypatch.setattr(music, "probe_stream_url", probe)
+    result = music._lookup_track_stream(stub)
+
+    assert result is good
+    assert probes[:2] == ["https://cdn.test/slow", "https://cdn.test/good"]
+
+
+def test_lookup_track_stream_returns_an_inconclusive_candidate_as_fallback(
+    monkeypatch,
+):
+    stub = music.Track(
+        "First",
+        "",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        requester="Bob",
+    )
+    candidate = music.Track(
+        "First",
+        "https://cdn.test/slow",
+        webpage_url=stub.webpage_url,
+    )
+    monkeypatch.setattr(
+        music, "resolve_tracks", lambda query, requester="", limit=1: [candidate]
+    )
+    monkeypatch.setattr(
+        music,
+        "probe_stream_url",
+        lambda url, **kwargs: music.ProbeResult.INCONCLUSIVE,
+    )
+
+    result = music._lookup_track_stream(stub)
+
+    assert result.stream_url == "https://cdn.test/slow"
+    assert result.requester == "Bob"
+
+
+def test_lookup_track_stream_stops_at_the_deadline(monkeypatch):
+    stub = music.Track(
+        "First",
+        "",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    candidate = music.Track(
+        "First",
+        "https://cdn.test/slow",
+        webpage_url=stub.webpage_url,
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(
+        music, "resolve_tracks", lambda query, requester="", limit=1: [candidate]
+    )
+
+    def probe(url: str, **kwargs: Any) -> music.ProbeResult:
+        calls.append(url)
+        time.sleep(0.03)
+        return music.ProbeResult.INCONCLUSIVE
+
+    monkeypatch.setattr(music, "probe_stream_url", probe)
+    deadline = time.monotonic() + 0.04
+    with pytest.raises(music.MusicError, match="Timed out"):
+        music._lookup_track_stream(stub, deadline=deadline)
+    assert 1 <= len(calls) <= 2
+
+
+def test_resolve_track_stream_caches_a_short_failure(monkeypatch):
+    music.clear_stream_cache()
+    calls: list[str] = []
+    stub = music.Track(
+        "First",
+        "",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+
+    def resolve_tracks(query: str, requester: str = "", limit: int = 1):
+        calls.append(query)
+        raise music.MusicError("missing")
+
+    monkeypatch.setattr(music, "resolve_tracks", resolve_tracks)
+    try:
+        with pytest.raises(music.MusicError):
+            music.resolve_track_stream(stub)
+        first_calls = len(calls)
+        with pytest.raises(music.MusicError):
+            music.resolve_track_stream(stub)
+        assert len(calls) == first_calls
+    finally:
+        music.clear_stream_cache()

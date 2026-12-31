@@ -16,15 +16,22 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+
+from core.log import log_event
 
 LOOP_MODES = ("off", "track", "queue")
 DEFAULT_VOLUME = 100
 MAX_SEARCH_RESULTS = 50
 MAX_PLAYLIST_TRACKS = 50
 MAX_CONCURRENT_EXTRACTIONS = 4
+MAX_CONCURRENT_PROBES = 2
 STREAM_CACHE_TTL = 600.0
+STREAM_FAILURE_CACHE_TTL = 30.0
+STREAM_PROBE_TIMEOUT = 6.0
+STREAM_RESOLUTION_BUDGET = 10.0
 MAX_QUEUE_DISPLAY = 10
 MAX_RECENT_TRACKS = 25
 _RELATED_MIX_LIMIT = 12
@@ -32,9 +39,19 @@ _MAX_RELATED_CANDIDATES = 5
 
 _URL_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 _STREAM_CACHE: dict[str, tuple[float, Track]] = {}
+_STREAM_FAILURE_CACHE: dict[str, tuple[float, str]] = {}
 _STREAM_CACHE_LOCK = threading.Lock()
 _STREAM_INFLIGHT: dict[str, threading.Event] = {}
 _EXTRACTION_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_EXTRACTIONS)
+_PROBE_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_PROBES)
+
+
+class ProbeResult(str, Enum):
+    """Outcome of checking whether FFmpeg can open a stream URL."""
+
+    PLAYABLE = "playable"
+    REJECTED = "rejected"
+    INCONCLUSIVE = "inconclusive"
 
 
 class MusicError(Exception):
@@ -65,6 +82,7 @@ class GuildMusicState:
     started_at: float = 0.0
     paused_at: float | None = None
     generation: int = 0
+    queue_generation: int = 0
     voice_client: Any = None
     event_loop: Any = None
     notify_channel_id: int | None = None
@@ -75,6 +93,7 @@ class GuildMusicState:
 
     def enqueue(self, tracks: list[Track]) -> None:
         """Add tracks to the end of the queue."""
+        self.queue_generation += 1
         self.queue.extend(tracks)
 
     def next_track(self, *, manual: bool = False) -> Track | None:
@@ -89,7 +108,12 @@ class GuildMusicState:
                 return self.current
             if self.loop == "queue":
                 self.queue.append(self.current)
-        self.current = self.queue.pop(0) if self.queue else None
+                self.queue_generation += 1
+        if self.queue:
+            self.queue_generation += 1
+            self.current = self.queue.pop(0)
+        else:
+            self.current = None
         return self.current
 
     def set_volume(self, percent: int) -> int:
@@ -116,6 +140,7 @@ class GuildMusicState:
     def shuffle(self) -> int:
         """Shuffle the queued tracks and return how many were shuffled."""
         random.shuffle(self.queue)
+        self.queue_generation += 1
         return len(self.queue)
 
     def remove(self, position: int) -> Track:
@@ -126,6 +151,7 @@ class GuildMusicState:
             raise MusicError("Queue position must be a whole number.")
         if position < 1 or position > len(self.queue):
             raise MusicError(f"Queue position must be between 1 and {len(self.queue)}.")
+        self.queue_generation += 1
         return self.queue.pop(position - 1)
 
     def remember_played(self, track: Track) -> None:
@@ -512,36 +538,93 @@ def track_stream_key(track: Track) -> str:
 
 
 def clear_stream_cache() -> None:
-    """Drop all cached stream URLs (used by tests)."""
+    """Drop all cached stream URLs and failures (used by tests)."""
     with _STREAM_CACHE_LOCK:
         _STREAM_CACHE.clear()
+        _STREAM_FAILURE_CACHE.clear()
+
+
+def _prune_stream_caches_locked(now: float) -> None:
+    expired = [
+        stored_key
+        for stored_key, (stored_at, _) in _STREAM_CACHE.items()
+        if now - stored_at >= STREAM_CACHE_TTL
+    ]
+    for stored_key in expired:
+        _STREAM_CACHE.pop(stored_key, None)
+    expired_failures = [
+        stored_key
+        for stored_key, (stored_at, _) in _STREAM_FAILURE_CACHE.items()
+        if now - stored_at >= STREAM_FAILURE_CACHE_TTL
+    ]
+    for stored_key in expired_failures:
+        _STREAM_FAILURE_CACHE.pop(stored_key, None)
 
 
 def _cached_stream(key: str, requester: str) -> Track | None:
     now = time.monotonic()
     with _STREAM_CACHE_LOCK:
+        _prune_stream_caches_locked(now)
         cached = _STREAM_CACHE.get(key)
         if cached is None:
             return None
-        stored_at, track = cached
-        if now - stored_at >= STREAM_CACHE_TTL:
-            _STREAM_CACHE.pop(key, None)
-            return None
+        _, track = cached
         if requester:
             return replace(track, requester=requester)
         return track
 
 
-def _lookup_track_stream(track: Track) -> Track:
+def _cached_stream_failure(key: str) -> str | None:
+    now = time.monotonic()
+    with _STREAM_CACHE_LOCK:
+        _prune_stream_caches_locked(now)
+        cached = _STREAM_FAILURE_CACHE.get(key)
+        return cached[1] if cached is not None else None
+
+
+def _resolution_deadline(deadline: float | None) -> float:
+    if deadline is None:
+        return time.monotonic() + STREAM_RESOLUTION_BUDGET
+    return float(deadline)
+
+
+def _probe_candidate(
+    url: str,
+    deadline: float,
+    *,
+    start_seconds: int = 0,
+    user_agent: str = "",
+) -> ProbeResult:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return ProbeResult.INCONCLUSIVE
+    return probe_stream_url(
+        url,
+        start_seconds=start_seconds,
+        user_agent=user_agent,
+        timeout=min(STREAM_PROBE_TIMEOUT, remaining),
+    )
+
+
+def _lookup_track_stream(track: Track, *, deadline: float | None = None) -> Track:
     """Resolve the stream URL for a lazily queued track."""
+    deadline = _resolution_deadline(deadline)
     video_id = youtube_video_id(track.webpage_url)
     attempts: list[str] = []
     if track.webpage_url.startswith(("http://", "https://")):
         attempts.append(track.webpage_url)
     if video_id and track.title:
         attempts.append(track.title)
+    fallback: Track | None = None
+    expired = False
     for target in attempts:
+        if time.monotonic() >= deadline:
+            expired = True
+            break
         for _ in range(3):
+            if time.monotonic() >= deadline:
+                expired = True
+                break
             try:
                 tracks = resolve_tracks(target, track.requester, 1)
             except MusicError:
@@ -557,62 +640,112 @@ def _lookup_track_stream(track: Track) -> Track:
             if not candidates:
                 break
             for candidate in candidates:
-                if not stream_url_playable(
-                    candidate.stream_url, user_agent=candidate.user_agent
-                ):
-                    continue
-                if track.requester:
-                    candidate = replace(candidate, requester=track.requester)
-                return candidate
+                if time.monotonic() >= deadline:
+                    expired = True
+                    break
+                result = _probe_candidate(
+                    candidate.stream_url,
+                    deadline,
+                    user_agent=candidate.user_agent,
+                )
+                if result is ProbeResult.PLAYABLE:
+                    if track.requester:
+                        candidate = replace(candidate, requester=track.requester)
+                    return candidate
+                if result is ProbeResult.INCONCLUSIVE:
+                    if fallback is None:
+                        fallback = candidate
+                    log_event(
+                        "discord.music",
+                        "Stream probe was inconclusive while resolving a track",
+                        stage="lookup",
+                    )
+            if expired:
+                break
+        if expired:
+            break
+    if expired:
+        log_event(
+            "discord.music",
+            "Stream resolution exceeded its time budget",
+            stage="lookup",
+        )
+        raise MusicError("Timed out resolving a playable stream for that track.")
+    if fallback is not None:
+        log_event(
+            "discord.music",
+            "Using an unverified stream after inconclusive probes",
+            stage="lookup",
+        )
+        if track.requester:
+            return replace(fallback, requester=track.requester)
+        return fallback
     raise MusicError("Could not resolve a playable stream for that track.")
 
 
-def resolve_track_stream(track: Track) -> Track:
+def resolve_track_stream(track: Track, *, deadline: float | None = None) -> Track:
     """Return *track* with a stream URL, resolving it once and caching briefly.
 
     A short in-memory cache with a per-track lock prevents duplicate yt-dlp
     calls when prefetch and playback ask for the same track at the same time.
+    Failures are cached briefly too so a retry does not repeat slow probes.
     """
+    deadline = _resolution_deadline(deadline)
     if track.stream_url.strip():
         return track
     key = track_stream_key(track)
     cached = _cached_stream(key, track.requester)
     if cached is not None:
         return cached
+    failure = _cached_stream_failure(key)
+    if failure is not None:
+        raise MusicError(failure)
     owner = False
     with _STREAM_CACHE_LOCK:
+        now = time.monotonic()
+        _prune_stream_caches_locked(now)
         cached = _STREAM_CACHE.get(key)
-        if cached is not None and time.monotonic() - cached[0] < STREAM_CACHE_TTL:
+        if cached is not None:
             stored = cached[1]
             return (
                 replace(stored, requester=track.requester)
                 if track.requester
                 else stored
             )
+        failure_entry = _STREAM_FAILURE_CACHE.get(key)
+        if failure_entry is not None:
+            raise MusicError(failure_entry[1])
         event = _STREAM_INFLIGHT.get(key)
         if event is None:
             event = threading.Event()
             _STREAM_INFLIGHT[key] = event
             owner = True
     if not owner:
-        event.wait(timeout=60)
+        remaining = max(0.0, deadline - time.monotonic())
+        if remaining > 0:
+            event.wait(timeout=min(60.0, remaining))
         cached = _cached_stream(key, track.requester)
         if cached is not None:
             return cached
-        return _lookup_track_stream(track)
+        failure = _cached_stream_failure(key)
+        if failure is not None:
+            raise MusicError(failure)
+        if time.monotonic() >= deadline:
+            raise MusicError("Timed out resolving a playable stream for that track.")
+        return _lookup_track_stream(track, deadline=deadline)
     try:
-        resolved = _lookup_track_stream(track)
+        resolved = _lookup_track_stream(track, deadline=deadline)
         with _STREAM_CACHE_LOCK:
             now = time.monotonic()
-            expired = [
-                stored_key
-                for stored_key, (stored_at, _) in _STREAM_CACHE.items()
-                if now - stored_at >= STREAM_CACHE_TTL
-            ]
-            for stored_key in expired:
-                _STREAM_CACHE.pop(stored_key, None)
+            _prune_stream_caches_locked(now)
             _STREAM_CACHE[key] = (now, resolved)
+            _STREAM_FAILURE_CACHE.pop(key, None)
         return resolved
+    except Exception as exc:
+        if isinstance(exc, MusicError):
+            with _STREAM_CACHE_LOCK:
+                _STREAM_FAILURE_CACHE[key] = (time.monotonic(), str(exc))
+        raise
     finally:
         with _STREAM_CACHE_LOCK:
             _STREAM_INFLIGHT.pop(key, None)
@@ -655,45 +788,92 @@ def track_identity(track: Track) -> str:
     return f"title:{normalize_track_title(track.title)}"
 
 
-def stream_url_playable(url: str, start_seconds: int = 0, user_agent: str = "") -> bool:
-    """Return True when FFmpeg can open the stream the same way playback does."""
+def probe_stream_url(
+    url: str,
+    start_seconds: int = 0,
+    user_agent: str = "",
+    timeout: float = STREAM_PROBE_TIMEOUT,
+) -> ProbeResult:
+    """Check whether FFmpeg can open the stream the same way playback does.
+
+    A non-zero FFmpeg exit is a clear rejection, while a missing executable,
+    timeout or OS error is inconclusive and must not discard the stream.
+    """
     executable = shutil.which("ffmpeg")
     if executable is None:
-        # Playback already reports a missing FFmpeg on its own.
-        return True
+        return ProbeResult.INCONCLUSIVE
+    budget = min(float(timeout), STREAM_PROBE_TIMEOUT)
+    if budget <= 0:
+        return ProbeResult.INCONCLUSIVE
     command = [executable, "-v", "error"]
     if start_seconds > 0:
         command.extend(["-ss", str(int(start_seconds))])
     if user_agent.strip():
         command.extend(["-user_agent", user_agent.strip()])
     command.extend(["-i", url, "-t", "2", "-f", "null", "-"])
+    started = time.monotonic()
+    if not _PROBE_SEMAPHORE.acquire(timeout=budget):
+        return ProbeResult.INCONCLUSIVE
     try:
+        remaining = budget - (time.monotonic() - started)
+        if remaining <= 0:
+            return ProbeResult.INCONCLUSIVE
         result = subprocess.run(
             command,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=30,
+            timeout=remaining,
             check=False,
         )
+    except subprocess.TimeoutExpired:
+        return ProbeResult.INCONCLUSIVE
     except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0
+        return ProbeResult.INCONCLUSIVE
+    finally:
+        _PROBE_SEMAPHORE.release()
+    return ProbeResult.PLAYABLE if result.returncode == 0 else ProbeResult.REJECTED
 
 
-def refresh_stream_url(track: Track, start_seconds: int = 0) -> Track:
+def stream_url_playable(
+    url: str,
+    start_seconds: int = 0,
+    user_agent: str = "",
+    timeout: float = STREAM_PROBE_TIMEOUT,
+) -> bool:
+    """Return True only when FFmpeg confirms that the stream is playable."""
+    return (
+        probe_stream_url(
+            url,
+            start_seconds=start_seconds,
+            user_agent=user_agent,
+            timeout=timeout,
+        )
+        is ProbeResult.PLAYABLE
+    )
+
+
+def refresh_stream_url(
+    track: Track, start_seconds: int = 0, *, deadline: float | None = None
+) -> Track:
     """Return *track* with a fresh stream URL that FFmpeg can open at a seek point.
 
     Cached stream URLs can expire or reject a later connection, so seeking
     resolves the video again and checks the new URL at the requested position.
     The old URL is kept only when it still opens and no fresh URL is available.
     """
+    deadline = _resolution_deadline(deadline)
     video_id = youtube_video_id(track.webpage_url)
     attempts: list[str] = []
     if video_id:
         attempts.append(track.webpage_url)
         if track.title:
             attempts.append(track.title)
+    fallback: Track | None = None
+    expired = False
     for target in attempts:
+        if time.monotonic() >= deadline:
+            expired = True
+            break
         try:
             tracks = resolve_tracks(target, track.requester, 1)
         except MusicError:
@@ -701,18 +881,63 @@ def refresh_stream_url(track: Track, start_seconds: int = 0) -> Track:
         for candidate in tracks:
             if video_id and youtube_video_id(candidate.webpage_url) != video_id:
                 continue
-            if stream_url_playable(
+            if not candidate.stream_url.strip():
+                continue
+            if time.monotonic() >= deadline:
+                expired = True
+                break
+            result = _probe_candidate(
                 candidate.stream_url,
+                deadline,
                 start_seconds=start_seconds,
                 user_agent=candidate.user_agent,
-            ):
+            )
+            if result is ProbeResult.PLAYABLE:
                 return candidate
-    if stream_url_playable(
-        track.stream_url,
-        start_seconds=start_seconds,
-        user_agent=track.user_agent,
-    ):
+            if result is ProbeResult.INCONCLUSIVE and fallback is None:
+                fallback = candidate
+                log_event(
+                    "discord.music",
+                    "Stream probe was inconclusive while refreshing a stream",
+                    stage="refresh",
+                )
+        if expired:
+            break
+    if expired:
+        log_event(
+            "discord.music",
+            "Stream refresh exceeded its time budget",
+            stage="refresh",
+        )
+        raise MusicError("Timed out reopening that stream at that position.")
+    old_result = ProbeResult.INCONCLUSIVE
+    if time.monotonic() >= deadline:
+        expired = True
+    elif track.stream_url.strip():
+        old_result = _probe_candidate(
+            track.stream_url,
+            deadline,
+            start_seconds=start_seconds,
+            user_agent=track.user_agent,
+        )
+    if old_result is ProbeResult.PLAYABLE:
         return track
+    if old_result is ProbeResult.INCONCLUSIVE and fallback is None:
+        fallback = track
+    if expired:
+        log_event(
+            "discord.music",
+            "Stream refresh exceeded its time budget",
+            stage="refresh",
+        )
+        raise MusicError("Timed out reopening that stream at that position.")
+    if fallback is not None:
+        log_event(
+            "discord.music",
+            "Using an unverified stream after inconclusive probes",
+            stage="refresh",
+        )
+        return fallback
     raise MusicError("Could not reopen that stream at that position.")
 
 
@@ -720,6 +945,8 @@ def resolve_related_track(
     track: Track,
     requester: str = "",
     exclude: list[Track] | tuple[Track, ...] = (),
+    *,
+    deadline: float | None = None,
 ) -> Track | None:
     """Resolve one related YouTube track for autoplay, or None when unavailable.
 
@@ -727,6 +954,7 @@ def resolve_related_track(
     autoplay does not loop the same song when a Mix or search returns another
     upload of it.
     """
+    deadline = _resolution_deadline(deadline)
     video_id = youtube_video_id(track.webpage_url)
     if not video_id:
         return None
@@ -804,7 +1032,12 @@ def resolve_related_track(
         if len(candidates) >= _MAX_RELATED_CANDIDATES:
             break
 
+    fallback: Track | None = None
+    expired = False
     for candidate_title, candidate_url in candidates:
+        if time.monotonic() >= deadline:
+            expired = True
+            break
         # Resolve the real video URL first: search results can return stream
         # URLs that FFmpeg rejects with 403.  Fall back to a title search for
         # videos whose direct page is blocked by a bot check.
@@ -812,6 +1045,9 @@ def resolve_related_track(
         if candidate_title:
             attempts.append(candidate_title)
         for target in attempts:
+            if time.monotonic() >= deadline:
+                expired = True
+                break
             try:
                 tracks = resolve_tracks(target, requester, 1)
             except MusicError:
@@ -822,9 +1058,35 @@ def resolve_related_track(
                     continue
                 if normalize_track_title(candidate.title) in excluded_titles:
                     continue
-                if not stream_url_playable(
-                    candidate.stream_url, user_agent=candidate.user_agent
-                ):
+                if not candidate.stream_url.strip():
                     continue
-                return candidate
+                if time.monotonic() >= deadline:
+                    expired = True
+                    break
+                result = _probe_candidate(
+                    candidate.stream_url,
+                    deadline,
+                    user_agent=candidate.user_agent,
+                )
+                if result is ProbeResult.PLAYABLE:
+                    return candidate
+                if result is ProbeResult.INCONCLUSIVE and fallback is None:
+                    fallback = candidate
+                    log_event(
+                        "discord.music",
+                        "Stream probe was inconclusive while resolving related music",
+                        stage="related",
+                    )
+            if expired:
+                break
+        if expired:
+            break
+    if expired:
+        log_event(
+            "discord.music",
+            "Related track resolution exceeded its time budget",
+            stage="related",
+        )
+    if fallback is not None:
+        return fallback
     return None

@@ -598,6 +598,40 @@ def test_music_environment_error_checks_ffmpeg_pynacl_and_restart(
     assert error is not None and "discord.py" in error
 
 
+def test_music_environment_error_tolerates_missing_internal_flags_and_orders_checks(
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.setattr(discord_bot.shutil, "which", lambda name: "/bin/ffmpeg")
+    monkeypatch.setattr(discord_bot.importlib.util, "find_spec", lambda name: object())
+
+    module = types.SimpleNamespace(FFmpegPCMAudio=object())
+    assert discord_bot.music_environment_error(module) is None
+
+    module.voice_client = types.SimpleNamespace()
+    assert discord_bot.music_environment_error(module) is None
+
+    module.FFmpegPCMAudio = None
+    module.voice_client = types.SimpleNamespace(has_nacl=False, has_dave=False)
+    error = discord_bot.music_environment_error(module)
+    assert error is not None
+    assert "discord.py" in error
+    assert "Restart" not in error
+
+    module.FFmpegPCMAudio = object()
+    error = discord_bot.music_environment_error(module)
+    assert error is not None
+    assert "PyNaCl" in error and "Restart" in error
+    assert "pkg install python-pynacl" in error
+    assert "pip install PyNaCl" in error
+
+    module.voice_client = types.SimpleNamespace(has_nacl=True, has_dave=False)
+    error = discord_bot.music_environment_error(module)
+    assert error is not None
+    assert "davey" in error and "Restart" in error
+    assert "install.sh" in error and "rust" in error and "maturin" in error
+    assert "pip install davey" in error
+
+
 def test_music_commands_require_a_server(monkeypatch: Any) -> None:
     bot = build_bot(monkeypatch)
     interaction = Interaction()
@@ -1143,5 +1177,161 @@ def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatc
             "added" in interaction.followup.messages[0].lower()
             or "now playing" in interaction.followup.messages[0].lower()
         )
+
+    asyncio.run(scenario())
+
+
+def test_play_enqueued_during_autoplay_resolution_is_played_not_cleared(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    first = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    added = Track("New Song", "https://cdn.test/new", duration=90, requester="Tester")
+    responses = [[first], [added]]
+    started = threading.Event()
+    release = threading.Event()
+    resolved_calls: list[str] = []
+
+    def resolve_music(query, requester, limit):
+        return responses.pop(0)
+
+    def resolve_related(track, requester="", exclude=()):
+        resolved_calls.append(track.title)
+        started.set()
+        assert release.wait(timeout=2)
+        return None
+
+    monkeypatch.setattr(discord_bot, "resolve_music_tracks", resolve_music)
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        try:
+            await bot["commands"]["play"](
+                music_interaction(voice_client, voice_channel=channel, guild=guild),
+                "first",
+            )
+            state = discord_bot.MUSIC_PLAYERS[99]
+            for _ in range(100):
+                if started.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert started.is_set()
+            voice_client.after(None)
+            for _ in range(100):
+                if state.current is None:
+                    break
+                await asyncio.sleep(0.01)
+            assert state.current is None
+            queue_generation = state.queue_generation
+
+            play = music_interaction(voice_client, voice_channel=channel, guild=guild)
+            await bot["commands"]["play"](play, "new")
+            assert state.queue_generation > queue_generation
+            assert [track.title for track in state.queue] == ["New Song"]
+            release.set()
+            for _ in range(200):
+                if state.current is not None and state.current.title == "New Song":
+                    break
+                await asyncio.sleep(0.01)
+            assert state.current is not None and state.current.title == "New Song"
+            assert state.queue == []
+            assert voice_client.playing and not voice_client.disconnected
+            assert resolved_calls == ["First Song"]
+        finally:
+            release.set()
+
+    asyncio.run(scenario())
+
+
+def test_enqueue_does_not_bump_the_playback_generation(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track(
+                "First Song",
+                "https://cdn.test/1",
+                webpage_url="https://www.youtube.com/watch?v=first123456",
+                duration=120,
+                requester=requester,
+            )
+        ],
+    )
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        generation = state.generation
+        state.enqueue([Track("Next", "https://cdn.test/next")])
+        assert state.queue_generation >= 1
+        assert state.generation == generation
+        assert state.current is not None and state.current.title == "First Song"
+
+    asyncio.run(scenario())
+
+
+def test_song_end_does_not_wait_indefinitely_for_autoplay(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "MUSIC_HANDOFF_TIMEOUT", 0.05)
+    started = threading.Event()
+    release = threading.Event()
+
+    def resolve_related(track, requester="", exclude=()):
+        started.set()
+        assert release.wait(timeout=2)
+        return None
+
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        try:
+            await bot["commands"]["play"](
+                music_interaction(voice_client, voice_channel=channel, guild=guild),
+                "first",
+            )
+            state = discord_bot.MUSIC_PLAYERS[99]
+            state.queue.clear()
+            for _ in range(100):
+                if started.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert started.is_set()
+            voice_client.after(None)
+            for _ in range(150):
+                if voice_client.disconnected:
+                    break
+                await asyncio.sleep(0.01)
+            assert voice_client.disconnected
+            assert state.current is None
+        finally:
+            release.set()
+            await asyncio.sleep(0.05)
 
     asyncio.run(scenario())

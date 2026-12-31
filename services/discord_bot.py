@@ -47,6 +47,7 @@ from core.settings import (
 from core.skills import list_skills
 from core.tools import parse_tool_request, run_local_tool
 from services.discord_music import (
+    STREAM_RESOLUTION_BUDGET,
     GuildMusicState,
     MusicError,
     Track,
@@ -73,6 +74,20 @@ DISCORD_THREAD: threading.Thread | None = None
 DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
 MUSIC_PLAYERS: dict[int, GuildMusicState] = {}
+MUSIC_HANDOFF_TIMEOUT = STREAM_RESOLUTION_BUDGET + 2.0
+_PYNACL_INSTALL_HINT = "Termux: pkg install python-pynacl; pip: pip install PyNaCl"
+_DAVEY_INSTALL_HINT = (
+    "Termux: ./install.sh (installs rust and maturin to build davey); "
+    "pip: pip install davey==0.1.7"
+)
+
+
+def _voice_restart_message(package: str, install_hint: str) -> str:
+    """Build the consistent stale-import message with install instructions."""
+    return (
+        f"{package} was installed after Discord started. Restart the app to load "
+        f"voice support. If needed, install it with: {install_hint}."
+    )
 
 
 def music_environment_error(discord_module: Any) -> str | None:
@@ -83,34 +98,34 @@ def music_environment_error(discord_module: Any) -> str | None:
             "(Termux: pkg install ffmpeg) and restart the app."
         )
     try:
-        if importlib.util.find_spec("nacl") is None:
-            return (
-                "Voice support needs PyNaCl on the host (Termux: pkg install python-pynacl; "
-                "pip: pip install PyNaCl) and a restart."
-            )
+        nacl_installed = importlib.util.find_spec("nacl") is not None
     except (ImportError, ValueError):
+        nacl_installed = False
+    if not nacl_installed:
         return (
-            "Voice support needs PyNaCl on the host (Termux: pkg install python-pynacl; "
-            "pip: pip install PyNaCl) and a restart."
+            f"Voice support needs PyNaCl on the host ({_PYNACL_INSTALL_HINT}) "
+            "and a restart."
         )
     try:
-        if importlib.util.find_spec("davey") is None:
-            return (
-                "Voice support needs davey for Discord DAVE encryption. "
-                "Install the dependencies and restart the app."
-            )
+        davey_installed = importlib.util.find_spec("davey") is not None
     except (ImportError, ValueError):
+        davey_installed = False
+    if not davey_installed:
         return (
-            "Voice support needs davey for Discord DAVE encryption. "
-            "Install the dependencies and restart the app."
+            "Voice support needs davey 0.1.x for Discord DAVE encryption "
+            f"({_DAVEY_INSTALL_HINT}) and a restart."
         )
-    voice_module = getattr(discord_module, "voice_client", None)
-    if voice_module is not None and not getattr(voice_module, "has_nacl", True):
-        return "PyNaCl was installed after Discord started. Restart the app to load voice support."
-    if voice_module is not None and not getattr(voice_module, "has_dave", True):
-        return "davey was installed after Discord started. Restart the app to load voice support."
     if getattr(discord_module, "FFmpegPCMAudio", None) is None:
         return "Voice support is not available in the installed discord.py package."
+    voice_module = getattr(discord_module, "voice_client", None)
+    if voice_module is not None:
+        # These flags are discord.py internals, so use them only as a best-effort
+        # stale-import hint when they explicitly exist and are False. The import
+        # checks and FFmpegPCMAudio check above remain authoritative.
+        if hasattr(voice_module, "has_nacl") and voice_module.has_nacl is False:
+            return _voice_restart_message("PyNaCl", _PYNACL_INSTALL_HINT)
+        if hasattr(voice_module, "has_dave") and voice_module.has_dave is False:
+            return _voice_restart_message("davey", _DAVEY_INSTALL_HINT)
     return None
 
 
@@ -1330,13 +1345,23 @@ def start_discord_bot() -> None:
             try:
                 track = pending
                 if not pending.stream_url.strip():
-                    track = await asyncio.to_thread(resolve_track_stream, pending)
+                    track = await asyncio.wait_for(
+                        asyncio.to_thread(resolve_track_stream, pending),
+                        timeout=MUSIC_HANDOFF_TIMEOUT,
+                    )
                     if state.current is not pending:
                         return None
                     state.current = track
                 _play_track_on_client(guild_id, state, voice_client, track)
                 _start_queue_prefetch(state)
                 return track
+            except asyncio.TimeoutError:
+                log_event(
+                    "discord.music",
+                    "Timed out starting a track",
+                    timeout=str(MUSIC_HANDOFF_TIMEOUT),
+                )
+                manual = True
             except Exception as exc:
                 log_event(
                     "discord.music",
@@ -1358,6 +1383,25 @@ def start_discord_bot() -> None:
         if track is not None:
             await _notify_music(guild_id, render_nowplaying(state))
             return
+        queue_generation = state.queue_generation
+
+        async def play_new_queue() -> bool:
+            """Start tracks added while a lookup was pending, keeping user order."""
+            if not state.queue:
+                return False
+            started = await _play_next(guild_id)
+            if started is not None:
+                await _notify_music(guild_id, render_nowplaying(state))
+                return True
+            if state.queue:
+                log_event(
+                    "discord.music",
+                    "Could not start queued tracks after playback ended",
+                    queued=str(len(state.queue)),
+                )
+                return True
+            return False
+
         if (
             finished is not None
             and state.loop == "off"
@@ -1374,7 +1418,16 @@ def start_discord_bot() -> None:
                         related = task.result()
                 else:
                     try:
-                        related = await task
+                        related = await asyncio.wait_for(
+                            task, timeout=MUSIC_HANDOFF_TIMEOUT
+                        )
+                    except asyncio.TimeoutError:
+                        related = None
+                        log_event(
+                            "discord.music",
+                            "Timed out waiting for an autoplay prefetch",
+                            timeout=str(MUSIC_HANDOFF_TIMEOUT),
+                        )
                     except asyncio.CancelledError:
                         related = None
                     except Exception as exc:
@@ -1391,11 +1444,26 @@ def start_discord_bot() -> None:
                         return
             else:
                 _cancel_autoplay_prefetch(state)
+            if await play_new_queue():
+                return
             if related is None:
                 try:
                     exclude = _autoplay_exclude(state)
-                    related = await asyncio.to_thread(
-                        resolve_related_track, finished, finished.requester, exclude
+                    related = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            resolve_related_track,
+                            finished,
+                            finished.requester,
+                            exclude,
+                        ),
+                        timeout=MUSIC_HANDOFF_TIMEOUT,
+                    )
+                except asyncio.TimeoutError:
+                    related = None
+                    log_event(
+                        "discord.music",
+                        "Timed out loading an autoplay track",
+                        timeout=str(MUSIC_HANDOFF_TIMEOUT),
                     )
                 except Exception as exc:
                     related = None
@@ -1406,10 +1474,12 @@ def start_discord_bot() -> None:
                     )
             if state.generation != token or state.voice_client is not voice_client:
                 return
+            if await play_new_queue():
+                return
             if state.current is None and related is not None:
                 connected = getattr(voice_client, "is_connected", lambda: False)
                 if connected():
-                    state.queue.append(related)
+                    state.enqueue([related])
                     started = await _play_next(guild_id)
                     if started is not None:
                         await _notify_music(
@@ -1418,6 +1488,10 @@ def start_discord_bot() -> None:
                         )
                         return
         if state.generation != token:
+            return
+        if await play_new_queue():
+            return
+        if state.queue_generation != queue_generation and state.queue:
             return
         _cancel_autoplay_prefetch(state)
         _cancel_queue_prefetch(state)

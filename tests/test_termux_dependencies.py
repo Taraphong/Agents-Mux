@@ -162,13 +162,14 @@ def test_requirements_marks_cryptography_android_only():
     assert 'platform_system != "Android"' in requirements
 
 
-def test_requirements_marks_pynacl_android_only():
+def test_requirements_include_pynacl_for_pip_hosts():
     requirements = REQUIREMENTS.read_text()
     assert re.search(
-        r'^PyNaCl==[0-9][^;\s]*\s*;\s*platform_system != "Android"\s*$',
+        r"^PyNaCl==[0-9][^;\s]*\s*$",
         requirements,
         re.M,
     )
+    assert 'PyNaCl==1.5.0; platform_system != "Android"' not in requirements
 
 
 def test_requirements_include_dave_for_discord_voice():
