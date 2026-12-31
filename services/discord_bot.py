@@ -9,6 +9,7 @@ import asyncio
 import importlib.util
 import json
 import re
+import shlex
 import shutil
 import threading
 import uuid
@@ -50,10 +51,13 @@ from services.discord_music import (
     MusicError,
     Track,
     format_timestamp,
+    is_playlist_url,
     refresh_stream_url,
     render_nowplaying,
     render_queue,
+    resolve_playlist,
     resolve_related_track,
+    resolve_track_stream,
     resolve_tracks as resolve_music_tracks,
     sanitize_discord_text,
     youtube_video_id,
@@ -1216,6 +1220,39 @@ def start_discord_bot() -> None:
             return
         _start_autoplay_prefetch(state, state.current)
 
+    def _cancel_queue_prefetch(state: GuildMusicState) -> None:
+        """Stop a background stream lookup for queued playlist tracks."""
+        task = state.queue_prefetch
+        state.queue_prefetch = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _start_queue_prefetch(state: GuildMusicState) -> None:
+        """Resolve stream URLs for the next queued tracks in the background."""
+        _cancel_queue_prefetch(state)
+        pending = [track for track in state.queue[:2] if not track.stream_url.strip()]
+        if not pending:
+            return
+        loop = state.event_loop or asyncio.get_running_loop()
+
+        async def worker() -> None:
+            for track in pending:
+                try:
+                    resolved = await asyncio.to_thread(resolve_track_stream, track)
+                except Exception as exc:
+                    log_event(
+                        "discord.music",
+                        "Could not prefetch a queued stream",
+                        error=str(exc)[:200],
+                    )
+                    continue
+                for index, item in enumerate(state.queue):
+                    if item is track:
+                        state.queue[index] = resolved
+                        break
+
+        state.queue_prefetch = loop.create_task(worker())
+
     def _play_track_on_client(
         guild_id: int,
         state: GuildMusicState,
@@ -1232,6 +1269,8 @@ def start_discord_bot() -> None:
         state.remember_played(track)
         state.mark_started(start_seconds)
         before_parts: list[str] = []
+        if track.user_agent.strip():
+            before_parts.append(f"-user_agent {shlex.quote(track.user_agent.strip())}")
         if start_seconds > 0:
             before_parts.append(f"-ss {int(start_seconds)}")
         before_parts.append("-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5")
@@ -1263,7 +1302,7 @@ def start_discord_bot() -> None:
         voice_client.play(source, after=after)
         _start_autoplay_prefetch(state, track)
 
-    def _play_next(guild_id: int, *, manual: bool = False) -> Track | None:
+    async def _play_next(guild_id: int, *, manual: bool = False) -> Track | None:
         """Advance the queue and start the next playable track."""
         state = MUSIC_PLAYERS.get(guild_id)
         if state is None:
@@ -1278,13 +1317,20 @@ def start_discord_bot() -> None:
             return None
         attempts = len(state.queue) + 2
         for _ in range(attempts):
-            track = state.next_track(manual=manual)
+            pending = state.next_track(manual=manual)
             manual = False
-            state.current = track
-            if track is None:
+            state.current = pending
+            if pending is None:
                 return None
             try:
+                track = pending
+                if not pending.stream_url.strip():
+                    track = await asyncio.to_thread(resolve_track_stream, pending)
+                    if state.current is not pending:
+                        return None
+                    state.current = track
                 _play_track_on_client(guild_id, state, voice_client, track)
+                _start_queue_prefetch(state)
                 return track
             except Exception as exc:
                 log_event(
@@ -1303,7 +1349,7 @@ def start_discord_bot() -> None:
             return
         voice_client = state.voice_client
         finished = state.current
-        track = _play_next(guild_id)
+        track = await _play_next(guild_id)
         if track is not None:
             await _notify_music(guild_id, render_nowplaying(state))
             return
@@ -1359,7 +1405,7 @@ def start_discord_bot() -> None:
                 connected = getattr(voice_client, "is_connected", lambda: False)
                 if connected():
                     state.queue.append(related)
-                    started = _play_next(guild_id)
+                    started = await _play_next(guild_id)
                     if started is not None:
                         await _notify_music(
                             guild_id,
@@ -1369,6 +1415,7 @@ def start_discord_bot() -> None:
         if state.generation != token:
             return
         _cancel_autoplay_prefetch(state)
+        _cancel_queue_prefetch(state)
         state.queue.clear()
         state.current = None
         state.clear_recently_played()
@@ -1417,10 +1464,14 @@ def start_discord_bot() -> None:
             or getattr(member, "id", "")
         )
         await interaction.response.defer()
+        text = str(query).strip()
         try:
-            tracks = await asyncio.to_thread(
-                resolve_music_tracks, str(query).strip(), requester, 50
-            )
+            if is_playlist_url(text):
+                tracks = await asyncio.to_thread(resolve_playlist, text, requester, 50)
+            else:
+                tracks = await asyncio.to_thread(
+                    resolve_music_tracks, text, requester, 50
+                )
         except MusicError as exc:
             await interaction.followup.send(f"Could not play that: {exc}")
             return
@@ -1442,12 +1493,14 @@ def start_discord_bot() -> None:
         state.enqueue(tracks)
         started: Track | None = None
         if not active:
-            started = _play_next(guild_id)
+            started = await _play_next(guild_id)
             if started is None and not state.queue:
                 await interaction.followup.send(
                     "Could not start playback for that track."
                 )
                 return
+        if active:
+            _start_queue_prefetch(state)
         if started is not None:
             await _send_music_notice(interaction, render_nowplaying(state))
             return
@@ -1510,9 +1563,10 @@ def start_discord_bot() -> None:
         skipped = state.current
         state.generation += 1
         voice_client.stop()
-        next_track = _play_next(guild_id, manual=True)
+        next_track = await _play_next(guild_id, manual=True)
         if next_track is None:
             _cancel_autoplay_prefetch(state)
+            _cancel_queue_prefetch(state)
             state.queue.clear()
             state.current = None
             state.clear_recently_played()
@@ -1548,6 +1602,7 @@ def start_discord_bot() -> None:
         if voice_client.is_playing() or voice_client.is_paused():
             voice_client.stop()
         _cancel_autoplay_prefetch(state)
+        _cancel_queue_prefetch(state)
         state.queue.clear()
         state.current = None
         state.loop = "off"
@@ -1584,6 +1639,7 @@ def start_discord_bot() -> None:
         if voice_client.is_playing() or voice_client.is_paused():
             voice_client.stop()
         _cancel_autoplay_prefetch(state)
+        _cancel_queue_prefetch(state)
         state.queue.clear()
         state.current = None
         state.loop = "off"

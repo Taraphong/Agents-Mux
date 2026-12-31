@@ -1067,3 +1067,64 @@ def test_stale_autoplay_result_does_not_restart_after_stop(monkeypatch):
         assert voice_client.connected and not voice_client.playing
 
     asyncio.run(scenario())
+
+
+def test_play_playlist_starts_first_track_and_prefetches_next_streams(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    names = ("First", "Second", "Third", "Fourth")
+    entries = [
+        Track(
+            name,
+            "",
+            webpage_url=f"https://www.youtube.com/watch?v=vid0000000{index}",
+        )
+        for index, name in enumerate(names)
+    ]
+    resolved: list[str] = []
+
+    def fake_resolve_playlist(query, requester, limit):
+        assert query.startswith("https://www.youtube.com/playlist?list=")
+        assert limit == 50
+        return entries
+
+    def fake_resolve_track_stream(track):
+        resolved.append(track.title)
+        return Track(
+            track.title,
+            f"https://cdn.test/{track.title}",
+            webpage_url=track.webpage_url,
+            requester=track.requester,
+        )
+
+    monkeypatch.setattr(discord_bot, "resolve_playlist", fake_resolve_playlist)
+    monkeypatch.setattr(discord_bot, "resolve_track_stream", fake_resolve_track_stream)
+
+    async def scenario() -> None:
+        interaction = music_interaction(
+            voice_client, voice_channel=channel, guild=guild
+        )
+        await bot["commands"]["play"](
+            interaction, "https://www.youtube.com/playlist?list=PL123"
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        assert state.current is not None and state.current.title == "First"
+        assert state.current.stream_url == "https://cdn.test/First"
+        assert len(state.queue) == 3
+        for _ in range(100):
+            if resolved.count("Second") >= 1 and resolved.count("Third") >= 1:
+                break
+            await asyncio.sleep(0.01)
+        assert resolved[:3] == ["First", "Second", "Third"]
+        assert [track.title for track in state.queue] == ["Second", "Third", "Fourth"]
+        assert state.queue[0].stream_url == "https://cdn.test/Second"
+        assert state.queue[1].stream_url == "https://cdn.test/Third"
+        assert state.queue[2].stream_url == ""
+        assert (
+            "added" in interaction.followup.messages[0].lower()
+            or "now playing" in interaction.followup.messages[0].lower()
+        )
+
+    asyncio.run(scenario())

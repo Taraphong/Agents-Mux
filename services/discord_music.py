@@ -13,20 +13,26 @@ import random
 import re
 import shutil
 import subprocess
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 LOOP_MODES = ("off", "track", "queue")
 DEFAULT_VOLUME = 100
 MAX_SEARCH_RESULTS = 50
+MAX_PLAYLIST_TRACKS = 50
+STREAM_CACHE_TTL = 600.0
 MAX_QUEUE_DISPLAY = 10
 MAX_RECENT_TRACKS = 25
 _RELATED_MIX_LIMIT = 12
 _MAX_RELATED_CANDIDATES = 5
 
 _URL_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+_STREAM_CACHE: dict[str, tuple[float, Track]] = {}
+_STREAM_CACHE_LOCK = threading.Lock()
+_STREAM_INFLIGHT: dict[str, threading.Event] = {}
 
 
 class MusicError(Exception):
@@ -43,6 +49,7 @@ class Track:
     duration: int | None = None
     requester: str = ""
     thumbnail: str = ""
+    user_agent: str = ""
 
 
 @dataclass
@@ -61,6 +68,7 @@ class GuildMusicState:
     notify_channel_id: int | None = None
     autoplay_prefetch: Any = None
     autoplay_prefetch_source: Any = None
+    queue_prefetch: Any = None
     recently_played: list[Track] = field(default_factory=list)
 
     def enqueue(self, tracks: list[Track]) -> None:
@@ -283,6 +291,12 @@ def track_from_info(info: Any, requester: str = "") -> Track | None:
     if not isinstance(thumbnail, str):
         thumbnail = ""
     title = str(info.get("title") or "Unknown title").strip() or "Unknown title"
+    headers = info.get("http_headers")
+    user_agent = ""
+    if isinstance(headers, dict):
+        raw_agent = headers.get("User-Agent") or headers.get("user-agent") or ""
+        if isinstance(raw_agent, str):
+            user_agent = raw_agent.strip()
     return Track(
         title=title[:300],
         stream_url=stream_url.strip(),
@@ -290,6 +304,7 @@ def track_from_info(info: Any, requester: str = "") -> Track | None:
         duration=duration,
         requester=str(requester or "").strip()[:100],
         thumbnail=thumbnail.strip(),
+        user_agent=user_agent,
     )
 
 
@@ -362,6 +377,240 @@ def resolve_tracks(
     return tracks
 
 
+def is_playlist_url(url: str) -> bool:
+    """Return True when *url* points to a playlist or multi-item collection."""
+    try:
+        parsed = urlsplit(str(url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").lower()
+    query = parse_qs(parsed.query)
+    if host == "youtube.com" or host.endswith(".youtube.com"):
+        if query.get("list"):
+            return True
+        path = parsed.path.rstrip("/")
+        if path == "/playlist":
+            return True
+        if path.startswith(("/channel/", "/c/", "/user/", "/@")):
+            return False
+    if "/sets/" in parsed.path:
+        return True
+    return False
+
+
+def _flat_entry_webpage_url(entry: dict[str, Any]) -> str:
+    """Return the webpage URL of one flat playlist entry."""
+    raw_url = entry.get("webpage_url") or entry.get("url") or ""
+    if isinstance(raw_url, str):
+        raw_url = raw_url.strip()
+        if raw_url.startswith(("http://", "https://")):
+            return raw_url
+    video_id = entry.get("id")
+    if isinstance(video_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id):
+        return f"https://www.youtube.com/watch?v={video_id}"
+    return ""
+
+
+def resolve_playlist(
+    query: str, requester: str = "", limit: int = MAX_PLAYLIST_TRACKS
+) -> list[Track]:
+    """Return playlist entries quickly without resolving each stream URL.
+
+    The tracks carry a webpage URL but an empty stream URL.  The stream URL is
+    resolved lazily only when the track is about to play.
+    """
+    text = str(query or "").strip()
+    if not text:
+        raise MusicError("Give a song name or a link.")
+    if len(text) > 500:
+        raise MusicError("That search is too long.")
+    if not text.lower().startswith(("http://", "https://")):
+        raise MusicError("Only http or https links are supported.")
+    if not is_safe_media_url(text):
+        raise MusicError("That link points to a local or unsupported address.")
+    try:
+        import yt_dlp  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise MusicError(
+            "YouTube support is not installed on the host (pip install yt-dlp)."
+        ) from exc
+
+    wanted = max(1, int(limit))
+    options: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": False,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+        "playlistend": wanted,
+        "socket_timeout": 20,
+        "retries": 2,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(text, download=False)
+    except Exception as exc:
+        message = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+        if message.lower().startswith("error:"):
+            message = message[6:].strip()
+        detail = f": {message[:180]}" if message else ""
+        raise MusicError(f"Could not find or load that playlist{detail}") from exc
+
+    if not isinstance(info, dict):
+        raise MusicError("No playable track was found.")
+    entries = info.get("entries")
+    if entries is None:
+        # A single item slipped through the playlist path; resolve it fully.
+        return resolve_tracks(text, requester, wanted)
+    tracks: list[Track] = []
+    for entry in entries:
+        if len(tracks) >= wanted:
+            break
+        if not isinstance(entry, dict):
+            continue
+        webpage_url = _flat_entry_webpage_url(entry)
+        if not webpage_url:
+            continue
+        title = str(entry.get("title") or "Unknown title").strip()[:300]
+        raw_duration = entry.get("duration")
+        try:
+            duration = int(float(raw_duration)) if raw_duration is not None else None
+        except (TypeError, ValueError):
+            duration = None
+        if duration is not None and duration < 0:
+            duration = None
+        thumbnail = entry.get("thumbnail") or ""
+        if not isinstance(thumbnail, str):
+            thumbnail = ""
+        tracks.append(
+            Track(
+                title=title or "Unknown title",
+                stream_url="",
+                webpage_url=webpage_url,
+                duration=duration,
+                requester=str(requester or "").strip()[:100],
+                thumbnail=thumbnail.strip(),
+            )
+        )
+    if not tracks:
+        raise MusicError("No playable track was found.")
+    return tracks
+
+
+def track_stream_key(track: Track) -> str:
+    """Return the cache key used for a track's resolved stream URL."""
+    video_id = youtube_video_id(track.webpage_url)
+    if video_id:
+        return f"yt:{video_id}"
+    if track.webpage_url:
+        return f"url:{track.webpage_url}"
+    return f"title:{normalize_track_title(track.title)}"
+
+
+def clear_stream_cache() -> None:
+    """Drop all cached stream URLs (used by tests)."""
+    with _STREAM_CACHE_LOCK:
+        _STREAM_CACHE.clear()
+
+
+def _cached_stream(key: str, requester: str) -> Track | None:
+    now = time.monotonic()
+    with _STREAM_CACHE_LOCK:
+        cached = _STREAM_CACHE.get(key)
+        if cached is None:
+            return None
+        stored_at, track = cached
+        if now - stored_at >= STREAM_CACHE_TTL:
+            _STREAM_CACHE.pop(key, None)
+            return None
+        if requester:
+            return replace(track, requester=requester)
+        return track
+
+
+def _lookup_track_stream(track: Track) -> Track:
+    """Resolve the stream URL for a lazily queued track."""
+    video_id = youtube_video_id(track.webpage_url)
+    attempts: list[str] = []
+    if track.webpage_url.startswith(("http://", "https://")):
+        attempts.append(track.webpage_url)
+    if video_id and track.title:
+        attempts.append(track.title)
+    for _ in range(3):
+        for target in attempts:
+            try:
+                tracks = resolve_tracks(target, track.requester, 1)
+            except MusicError:
+                continue
+            for candidate in tracks:
+                if video_id and youtube_video_id(candidate.webpage_url) != video_id:
+                    continue
+                if not candidate.stream_url.strip():
+                    continue
+                if not stream_url_playable(
+                    candidate.stream_url, user_agent=candidate.user_agent
+                ):
+                    continue
+                if track.requester:
+                    candidate = replace(candidate, requester=track.requester)
+                return candidate
+    raise MusicError("Could not resolve a playable stream for that track.")
+
+
+def resolve_track_stream(track: Track) -> Track:
+    """Return *track* with a stream URL, resolving it once and caching briefly.
+
+    A short in-memory cache with a per-track lock prevents duplicate yt-dlp
+    calls when prefetch and playback ask for the same track at the same time.
+    """
+    if track.stream_url.strip():
+        return track
+    key = track_stream_key(track)
+    cached = _cached_stream(key, track.requester)
+    if cached is not None:
+        return cached
+    owner = False
+    with _STREAM_CACHE_LOCK:
+        cached = _STREAM_CACHE.get(key)
+        if cached is not None and time.monotonic() - cached[0] < STREAM_CACHE_TTL:
+            stored = cached[1]
+            return (
+                replace(stored, requester=track.requester)
+                if track.requester
+                else stored
+            )
+        event = _STREAM_INFLIGHT.get(key)
+        if event is None:
+            event = threading.Event()
+            _STREAM_INFLIGHT[key] = event
+            owner = True
+    if not owner:
+        event.wait(timeout=60)
+        cached = _cached_stream(key, track.requester)
+        if cached is not None:
+            return cached
+        return _lookup_track_stream(track)
+    try:
+        resolved = _lookup_track_stream(track)
+        with _STREAM_CACHE_LOCK:
+            now = time.monotonic()
+            expired = [
+                stored_key
+                for stored_key, (stored_at, _) in _STREAM_CACHE.items()
+                if now - stored_at >= STREAM_CACHE_TTL
+            ]
+            for stored_key in expired:
+                _STREAM_CACHE.pop(stored_key, None)
+            _STREAM_CACHE[key] = (now, resolved)
+        return resolved
+    finally:
+        with _STREAM_CACHE_LOCK:
+            _STREAM_INFLIGHT.pop(key, None)
+        event.set()
+
+
 def youtube_video_id(url: str) -> str | None:
     """Return the YouTube video id in a watch or short URL, or None."""
     try:
@@ -398,7 +647,7 @@ def track_identity(track: Track) -> str:
     return f"title:{normalize_track_title(track.title)}"
 
 
-def stream_url_playable(url: str, start_seconds: int = 0) -> bool:
+def stream_url_playable(url: str, start_seconds: int = 0, user_agent: str = "") -> bool:
     """Return True when FFmpeg can open the stream the same way playback does."""
     executable = shutil.which("ffmpeg")
     if executable is None:
@@ -407,6 +656,8 @@ def stream_url_playable(url: str, start_seconds: int = 0) -> bool:
     command = [executable, "-v", "error"]
     if start_seconds > 0:
         command.extend(["-ss", str(int(start_seconds))])
+    if user_agent.strip():
+        command.extend(["-user_agent", user_agent.strip()])
     command.extend(["-i", url, "-t", "2", "-f", "null", "-"])
     try:
         result = subprocess.run(
@@ -442,9 +693,17 @@ def refresh_stream_url(track: Track, start_seconds: int = 0) -> Track:
         for candidate in tracks:
             if video_id and youtube_video_id(candidate.webpage_url) != video_id:
                 continue
-            if stream_url_playable(candidate.stream_url, start_seconds=start_seconds):
+            if stream_url_playable(
+                candidate.stream_url,
+                start_seconds=start_seconds,
+                user_agent=candidate.user_agent,
+            ):
                 return candidate
-    if stream_url_playable(track.stream_url, start_seconds=start_seconds):
+    if stream_url_playable(
+        track.stream_url,
+        start_seconds=start_seconds,
+        user_agent=track.user_agent,
+    ):
         return track
     raise MusicError("Could not reopen that stream at that position.")
 
@@ -555,7 +814,9 @@ def resolve_related_track(
                     continue
                 if normalize_track_title(candidate.title) in excluded_titles:
                     continue
-                if not stream_url_playable(candidate.stream_url):
+                if not stream_url_playable(
+                    candidate.stream_url, user_agent=candidate.user_agent
+                ):
                     continue
                 return candidate
     return None
