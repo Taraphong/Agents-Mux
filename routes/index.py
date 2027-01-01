@@ -3165,6 +3165,7 @@ def chat_compact():
             body={"compact_failed": True},
             event="chat.compact_failed",
             message="Could not reach the provider for compaction",
+            detail=status_message(language, "chat_provider_error"),
         )
     except (
         KeyError,
@@ -3183,6 +3184,7 @@ def chat_compact():
             body={"compact_failed": True},
             event="chat.compact_failed",
             message="Could not compress the conversation context",
+            detail=status_message(language, "chat_provider_error"),
         )
     finally:
         if cancel_token is not None:

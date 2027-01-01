@@ -10,7 +10,7 @@ import sys
 from contextlib import contextmanager
 from typing import IO, Iterator
 
-if sys.platform == "win32":
+if sys.platform == "win32":  # pragma: no cover - platform-specific branch
     import msvcrt
 
     def _lock(handle: IO[bytes], exclusive: bool = True, blocking: bool = True) -> None:
