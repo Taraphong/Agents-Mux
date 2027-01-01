@@ -956,7 +956,9 @@ def resolve_related_track(
 
     Videos and titles in *exclude* (recently played tracks) are skipped so
     autoplay does not loop the same song when a Mix or search returns another
-    upload of it.
+    upload of it.  An already resolved stream whose FFmpeg probe was merely
+    inconclusive is returned when the deadline expires; a rejected stream is
+    never returned.
     """
     deadline = _resolution_deadline(deadline)
     video_id = youtube_video_id(track.webpage_url)
@@ -1094,6 +1096,9 @@ def resolve_related_track(
             stage="related",
         )
         if fallback is not None:
+            # Unlike an explicitly rejected stream, an inconclusive probe can
+            # just mean FFmpeg ran out of time on a slow host. Prefer trying
+            # the resolved stream over ending autoplay.
             log_event(
                 "discord.music",
                 "Using an unverified related stream after the time budget expired",
