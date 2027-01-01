@@ -1273,9 +1273,135 @@ def test_resolve_track_stream_caches_a_short_failure(monkeypatch):
         music.clear_stream_cache()
 
 
-def test_resolve_related_track_returns_none_when_deadline_expires(monkeypatch):
+def test_resolve_related_track_uses_unverified_fallback_when_deadline_expires(
+    monkeypatch,
+):
     probes: list[str] = []
+    now = [100.0]
+    monkeypatch.setattr(music, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
 
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                        },
+                        {
+                            "id": "other123456",
+                            "url": "https://www.youtube.com/watch?v=other123456",
+                            "title": "Other Song",
+                        },
+                    ]
+                }
+            if target == "https://www.youtube.com/watch?v=next1234567":
+                return {
+                    "title": "Related Song",
+                    "url": "https://cdn.test/slow",
+                    "webpage_url": target,
+                    "duration": 100,
+                }
+            raise AssertionError("candidate should not be resolved after the deadline")
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+
+    def slow_probe(url: str, **kwargs: Any) -> music.ProbeResult:
+        probes.append(url)
+        now[0] = 120.0
+        return music.ProbeResult.INCONCLUSIVE
+
+    monkeypatch.setattr(music, "probe_stream_url", slow_probe)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    related = music.resolve_related_track(current, deadline=110.0)
+
+    assert probes == ["https://cdn.test/slow"]
+    assert related is not None
+    assert related.stream_url == "https://cdn.test/slow"
+
+
+def test_resolve_related_track_skips_rejected_stream_when_deadline_expires(
+    monkeypatch,
+):
+    probes: list[str] = []
+    now = [100.0]
+    monkeypatch.setattr(music, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Blocked Song",
+                        },
+                        {
+                            "id": "other123456",
+                            "url": "https://www.youtube.com/watch?v=other123456",
+                            "title": "Other Song",
+                        },
+                    ]
+                }
+            if target == "https://www.youtube.com/watch?v=next1234567":
+                return {
+                    "title": "Blocked Song",
+                    "url": "https://cdn.test/bad",
+                    "webpage_url": target,
+                    "duration": 100,
+                }
+            raise AssertionError("candidate should not be resolved after the deadline")
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+
+    def rejected_probe(url: str, **kwargs: Any) -> music.ProbeResult:
+        probes.append(url)
+        now[0] = 120.0
+        return music.ProbeResult.REJECTED
+
+    monkeypatch.setattr(music, "probe_stream_url", rejected_probe)
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+
+    assert music.resolve_related_track(current, deadline=110.0) is None
+    assert probes == ["https://cdn.test/bad"]
+
+
+def test_resolve_related_track_returns_none_when_deadline_expires_before_lookup(
+    monkeypatch,
+):
     class FakeYoutubeDL:
         def __init__(self, options: dict[str, Any]) -> None:
             pass
@@ -1297,30 +1423,15 @@ def test_resolve_related_track_returns_none_when_deadline_expires(monkeypatch):
                         }
                     ]
                 }
-            return {
-                "title": "Related Song",
-                "url": "https://cdn.test/slow",
-                "webpage_url": target,
-                "duration": 100,
-            }
+            raise AssertionError("candidate should not be resolved after the deadline")
 
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)
-
-    def slow_probe(url: str, **kwargs: Any) -> music.ProbeResult:
-        probes.append(url)
-        time.sleep(0.05)
-        return music.ProbeResult.INCONCLUSIVE
-
-    monkeypatch.setattr(music, "probe_stream_url", slow_probe)
     current = music.Track(
         "Current Song",
         "https://cdn.test/current",
         webpage_url="https://www.youtube.com/watch?v=current1234",
     )
 
-    related = music.resolve_related_track(current, deadline=time.monotonic() + 0.02)
-
-    assert probes == ["https://cdn.test/slow"]
-    assert related is None
+    assert music.resolve_related_track(current, deadline=time.monotonic() - 1.0) is None
