@@ -475,6 +475,11 @@ def test_light_sleep_filters_messages_and_records_merges(engine, monkeypatch):
         {"role": "user", "content": user_text},
         {"role": "assistant", "content": "assistant answer without a user turn before"},
     ]
+    frozen = memory_config.now_local().replace(
+        hour=12, minute=0, second=0, microsecond=0
+    )
+    monkeypatch.setattr(memory_config, "now_local", lambda: frozen)
+    monkeypatch.setattr(memory_light, "now_local", lambda: frozen)
     write_history(messages, conversation_id=conversation_id)
 
     with memory_index._session() as connection:
@@ -487,9 +492,7 @@ def test_light_sleep_filters_messages_and_records_merges(engine, monkeypatch):
         assert stats["messages"] >= 2
         assert stats["merged_candidates"] == 2
         assert stats["notes_written"] == 1
-        note_path = memory_light._day_note_path(
-            memory_config.now_local().strftime("%Y-%m-%d")
-        )
+        note_path = memory_light._day_note_path(frozen.strftime("%Y-%m-%d"))
         note_text = note_path.read_text(encoding="utf-8")
         assert note_text.count(user_text) == 1
         assert "/help" not in note_text
@@ -539,14 +542,14 @@ def test_light_sleep_dry_run_skips_notes_and_purges(engine, monkeypatch):
         [{"role": "user", "content": "A dry run should not write any note file"}],
         conversation_id=conversation_id,
     )
+    frozen = memory_config.now_local()
+    monkeypatch.setattr(memory_light, "now_local", lambda: frozen)
     with memory_index._session() as connection:
         stats = memory_light.light_sleep(
             connection, light_config(), "run-1", dry_run=True
         )
     assert stats["notes_written"] == 0
-    note_path = memory_light._day_note_path(
-        memory_config.now_local().strftime("%Y-%m-%d")
-    )
+    note_path = memory_light._day_note_path(frozen.strftime("%Y-%m-%d"))
     assert not note_path.exists()
 
 

@@ -133,14 +133,21 @@ def _load_unlocked() -> dict[str, dict[str, Any]]:
                     items.append(cleaned)
         running = _clean_running(entry.get("running"))
         paused = bool(entry.get("paused") and (items or running))
-        hold_until = float(entry.get("approval_hold_until") or 0)
+        try:
+            hold_until = float(entry.get("approval_hold_until") or 0)
+        except (TypeError, ValueError):
+            hold_until = 0.0
+        try:
+            updated_at = float(entry.get("updated_at") or 0)
+        except (TypeError, ValueError):
+            updated_at = 0.0
         if items or running:
             kept[conversation_id] = {
                 "items": items,
                 "paused": paused,
                 "running": running,
                 "approval_hold_until": hold_until,
-                "updated_at": float(entry.get("updated_at") or 0),
+                "updated_at": updated_at,
             }
     return kept
 
