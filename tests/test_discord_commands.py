@@ -487,6 +487,183 @@ def test_pause_resume_volume_loop_queue_and_nowplaying(monkeypatch: Any) -> None
     assert "Now playing" in "\n".join(nowplaying.followup.messages)
 
 
+def test_skip_with_empty_queue_autoplays_a_prefetched_related_track(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    related = Track(
+        "Related Song",
+        "https://cdn.test/related",
+        webpage_url="https://www.youtube.com/watch?v=next1234567",
+        duration=180,
+        requester="Tester",
+    )
+    calls: list[Any] = []
+
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
+        calls.append(track)
+        return related
+
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        for _ in range(100):
+            if state.autoplay_prefetch is not None and state.autoplay_prefetch.done():
+                break
+            await asyncio.sleep(0.01)
+        assert state.autoplay_prefetch is not None
+        assert state.autoplay_prefetch.done()
+        assert calls == [current]
+        skip = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["skip"](skip)
+        assert state.current is not None and state.current.title == "Related Song"
+        assert state.queue == []
+        assert voice_client.playing and not voice_client.disconnected
+        assert calls == [current]
+        message = "\n".join(skip.followup.messages)
+        assert "Skipped" in message and "Autoplay next" in message
+        assert "Related Song" in message
+        assert [track.title for track in state.recently_played] == [
+            "First Song",
+            "Related Song",
+        ]
+
+    asyncio.run(scenario())
+
+
+def test_skip_with_empty_queue_resolves_a_related_track_when_prefetch_is_missing(
+    monkeypatch,
+):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    queued = Track(
+        "Second Song",
+        "https://cdn.test/2",
+        webpage_url="https://www.youtube.com/watch?v=second12345",
+        duration=90,
+        requester="Tester",
+    )
+    related = Track(
+        "Related Song",
+        "https://cdn.test/related",
+        webpage_url="https://www.youtube.com/watch?v=next1234567",
+        duration=180,
+        requester="Tester",
+    )
+    calls: list[Any] = []
+
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
+        calls.append(track)
+        return related
+
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda q, requester, limit: [current, queued],
+    )
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        assert state.autoplay_prefetch is None
+        state.queue.clear()
+        skip = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["skip"](skip)
+        assert calls == [current]
+        assert state.current is not None and state.current.title == "Related Song"
+        assert voice_client.playing and not voice_client.disconnected
+        message = "\n".join(skip.followup.messages)
+        assert "Skipped" in message and "Autoplay next" in message
+
+    asyncio.run(scenario())
+
+
+def test_skip_with_empty_queue_leaves_when_no_related_track_is_available(
+    monkeypatch,
+):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    events: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        discord_bot,
+        "log_event",
+        lambda event, message, **details: events.append((message, details)),
+    )
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_related_track",
+        lambda track, requester="", exclude=(), **kwargs: None,
+    )
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        for _ in range(100):
+            if state.autoplay_prefetch is not None and state.autoplay_prefetch.done():
+                break
+            await asyncio.sleep(0.01)
+        skip = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["skip"](skip)
+        assert voice_client.disconnected
+        assert state.current is None and state.queue == []
+        assert "Skipped the last track. The queue is empty." in "\n".join(
+            skip.followup.messages
+        )
+        leave_logs = [
+            details
+            for message, details in events
+            if message == "Skipped the last track and left the voice channel"
+        ]
+        assert leave_logs
+        assert leave_logs[-1]["reason"] == "no_related_track"
+
+    asyncio.run(scenario())
+
+
 def test_shuffle_remove_skip_stop_leave_and_seek(monkeypatch: Any) -> None:
     bot, voice_client, guild = _music_bot(monkeypatch)
     monkeypatch.setattr(

@@ -1390,6 +1390,143 @@ def start_discord_bot() -> None:
         state.current = None
         return None
 
+    async def _wait_autoplay_prefetch(
+        state: GuildMusicState,
+        voice_client: Any,
+        finished: Track,
+        token: int,
+    ) -> tuple[Track | None, str | None]:
+        """Return a prefetched related track and the failure reason if any."""
+        task = state.autoplay_prefetch
+        if task is not None and state.autoplay_prefetch_source is finished:
+            state.autoplay_prefetch = None
+            state.autoplay_prefetch_source = None
+            if task.done():
+                if task.cancelled():
+                    log_event(
+                        "discord.music",
+                        "Autoplay prefetch was cancelled",
+                        reason="prefetch_cancelled",
+                    )
+                    return None, "prefetch_cancelled"
+                error = task.exception()
+                if error is not None:
+                    log_event(
+                        "discord.music",
+                        "Could not load an autoplay track",
+                        reason="prefetch_error",
+                        error=str(error)[:200],
+                    )
+                    return None, "prefetch_error"
+                related = task.result()
+                if related is None:
+                    log_event(
+                        "discord.music",
+                        "Autoplay prefetch returned no track",
+                        reason="prefetch_empty",
+                    )
+                    return None, "prefetch_empty"
+                return related, None
+            try:
+                related = await asyncio.wait_for(task, timeout=MUSIC_HANDOFF_TIMEOUT)
+            except asyncio.TimeoutError:
+                log_event(
+                    "discord.music",
+                    "Timed out waiting for an autoplay prefetch",
+                    timeout=str(MUSIC_HANDOFF_TIMEOUT),
+                    reason="prefetch_timeout",
+                )
+                if state.generation != token or state.voice_client is not voice_client:
+                    return None, "state_changed"
+                return None, "prefetch_timeout"
+            except asyncio.CancelledError:
+                log_event(
+                    "discord.music",
+                    "Autoplay prefetch was cancelled",
+                    reason="prefetch_cancelled",
+                )
+                return None, "prefetch_cancelled"
+            except Exception as exc:
+                log_event(
+                    "discord.music",
+                    "Could not load an autoplay track",
+                    reason="prefetch_error",
+                    error=str(exc)[:200],
+                )
+                if state.generation != token or state.voice_client is not voice_client:
+                    return None, "state_changed"
+                return None, "prefetch_error"
+            if state.generation != token or state.voice_client is not voice_client:
+                log_event(
+                    "discord.music",
+                    "Skipped autoplay because playback state changed",
+                    reason="state_changed",
+                )
+                return None, "state_changed"
+            if related is None:
+                log_event(
+                    "discord.music",
+                    "Autoplay prefetch returned no track",
+                    reason="prefetch_empty",
+                )
+                return None, "prefetch_empty"
+            return related, None
+        if task is not None:
+            log_event(
+                "discord.music",
+                "Dropped an autoplay prefetch for a different track",
+                reason="prefetch_source_mismatch",
+            )
+        _cancel_autoplay_prefetch(state)
+        log_event(
+            "discord.music",
+            "Started a new related track lookup",
+            reason="prefetch_missing",
+        )
+        return None, "prefetch_missing"
+
+    async def _lookup_related_autoplay(
+        state: GuildMusicState, finished: Track
+    ) -> tuple[Track | None, str | None]:
+        """Resolve a related track now and return the failure reason if any."""
+        timeout = MUSIC_HANDOFF_TIMEOUT
+        try:
+            exclude = _autoplay_exclude(state)
+            related = await asyncio.wait_for(
+                asyncio.to_thread(
+                    resolve_related_track,
+                    finished,
+                    finished.requester,
+                    exclude,
+                    deadline=time.monotonic() + timeout,
+                ),
+                timeout=timeout,
+            )
+        except asyncio.TimeoutError:
+            log_event(
+                "discord.music",
+                "Timed out loading an autoplay track",
+                timeout=str(timeout),
+                reason="autoplay_timeout",
+            )
+            return None, "autoplay_timeout"
+        except Exception as exc:
+            log_event(
+                "discord.music",
+                "Could not load an autoplay track",
+                reason="autoplay_error",
+                error=str(exc)[:200],
+            )
+            return None, "autoplay_error"
+        if related is None:
+            log_event(
+                "discord.music",
+                "No related autoplay track was available",
+                reason="no_related_track",
+            )
+            return None, "no_related_track"
+        return related, None
+
     async def _handle_track_end(guild_id: int, token: int) -> None:
         """Move to the next track, autoplay a related one, or disconnect."""
         state = MUSIC_PLAYERS.get(guild_id)
@@ -1433,132 +1570,19 @@ def start_discord_bot() -> None:
             and getattr(voice_client, "is_connected", lambda: False)()
         )
         if autoplay_allowed:
-            related: Track | None = None
-            task = state.autoplay_prefetch
-            if task is not None and state.autoplay_prefetch_source is finished:
-                state.autoplay_prefetch = None
-                state.autoplay_prefetch_source = None
-                if task.done():
-                    if task.cancelled():
-                        leave_reason = "prefetch_cancelled"
-                        log_event(
-                            "discord.music",
-                            "Autoplay prefetch was cancelled",
-                            reason=leave_reason,
-                        )
-                    else:
-                        error = task.exception()
-                        if error is not None:
-                            leave_reason = "prefetch_error"
-                            log_event(
-                                "discord.music",
-                                "Could not load an autoplay track",
-                                reason=leave_reason,
-                                error=str(error)[:200],
-                            )
-                        else:
-                            related = task.result()
-                            if related is None:
-                                leave_reason = "prefetch_empty"
-                                log_event(
-                                    "discord.music",
-                                    "Autoplay prefetch returned no track",
-                                    reason=leave_reason,
-                                )
-                else:
-                    try:
-                        related = await asyncio.wait_for(
-                            task, timeout=MUSIC_HANDOFF_TIMEOUT
-                        )
-                    except asyncio.TimeoutError:
-                        related = None
-                        leave_reason = "prefetch_timeout"
-                        log_event(
-                            "discord.music",
-                            "Timed out waiting for an autoplay prefetch",
-                            timeout=str(MUSIC_HANDOFF_TIMEOUT),
-                            reason=leave_reason,
-                        )
-                    except asyncio.CancelledError:
-                        related = None
-                        leave_reason = "prefetch_cancelled"
-                        log_event(
-                            "discord.music",
-                            "Autoplay prefetch was cancelled",
-                            reason=leave_reason,
-                        )
-                    except Exception as exc:
-                        related = None
-                        leave_reason = "prefetch_error"
-                        log_event(
-                            "discord.music",
-                            "Could not load an autoplay track",
-                            reason=leave_reason,
-                            error=str(exc)[:200],
-                        )
-                    if (
-                        state.generation != token
-                        or state.voice_client is not voice_client
-                    ):
-                        log_event(
-                            "discord.music",
-                            "Skipped autoplay because playback state changed",
-                            reason="state_changed",
-                        )
-                        return
-            else:
-                if task is not None:
-                    log_event(
-                        "discord.music",
-                        "Dropped an autoplay prefetch for a different track",
-                        reason="prefetch_source_mismatch",
-                    )
-                _cancel_autoplay_prefetch(state)
-                log_event(
-                    "discord.music",
-                    "Started a new related track lookup",
-                    reason="prefetch_missing",
-                )
+            related, reason = await _wait_autoplay_prefetch(
+                state, voice_client, finished, token
+            )
+            if reason == "state_changed":
+                return
+            if reason is not None:
+                leave_reason = reason
             if await play_new_queue():
                 return
             if related is None:
-                try:
-                    exclude = _autoplay_exclude(state)
-                    related = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            resolve_related_track,
-                            finished,
-                            finished.requester,
-                            exclude,
-                        ),
-                        timeout=MUSIC_HANDOFF_TIMEOUT,
-                    )
-                except asyncio.TimeoutError:
-                    related = None
-                    leave_reason = "autoplay_timeout"
-                    log_event(
-                        "discord.music",
-                        "Timed out loading an autoplay track",
-                        timeout=str(MUSIC_HANDOFF_TIMEOUT),
-                        reason=leave_reason,
-                    )
-                except Exception as exc:
-                    related = None
-                    leave_reason = "autoplay_error"
-                    log_event(
-                        "discord.music",
-                        "Could not load an autoplay track",
-                        reason=leave_reason,
-                        error=str(exc)[:200],
-                    )
-                else:
-                    if related is None:
-                        leave_reason = "no_related_track"
-                        log_event(
-                            "discord.music",
-                            "No related autoplay track was available",
-                            reason=leave_reason,
-                        )
+                related, reason = await _lookup_related_autoplay(state, finished)
+                if reason is not None:
+                    leave_reason = reason
             if state.generation != token or state.voice_client is not voice_client:
                 log_event(
                     "discord.music",
@@ -1785,9 +1809,72 @@ def start_discord_bot() -> None:
         guild_id = int(interaction.guild.id)
         skipped = state.current
         state.generation += 1
+        token = state.generation
         voice_client.stop()
         next_track = await _play_next(guild_id, manual=True)
+        autoplay_used = False
+        leave_reason: str | None = None
         if next_track is None:
+            related: Track | None = None
+            if (
+                skipped is not None
+                and getattr(voice_client, "is_connected", lambda: False)()
+            ):
+                state.queue.clear()
+                related, reason = await _wait_autoplay_prefetch(
+                    state, voice_client, skipped, token
+                )
+                if reason == "state_changed":
+                    skipped_title = sanitize_discord_text(skipped.title)
+                    await interaction.followup.send(f"Skipped **{skipped_title}**.")
+                    return
+                if reason is not None:
+                    leave_reason = reason
+                if related is None and state.generation == token:
+                    related, reason = await _lookup_related_autoplay(state, skipped)
+                    if reason is not None:
+                        leave_reason = reason
+                if state.generation != token or state.voice_client is not voice_client:
+                    log_event(
+                        "discord.music",
+                        "Skipped autoplay because playback state changed",
+                        reason="state_changed",
+                    )
+                    skipped_title = sanitize_discord_text(skipped.title)
+                    await interaction.followup.send(f"Skipped **{skipped_title}**.")
+                    return
+                if related is not None:
+                    connected = getattr(voice_client, "is_connected", lambda: False)
+                    if connected():
+                        state.enqueue([related])
+                        next_track = await _play_next(guild_id, manual=True)
+                        if next_track is not None:
+                            autoplay_used = True
+                        else:
+                            leave_reason = "autoplay_start_failed"
+                            log_event(
+                                "discord.music",
+                                "Could not start the related autoplay track",
+                                reason=leave_reason,
+                            )
+                    else:
+                        leave_reason = "voice_disconnected"
+                        log_event(
+                            "discord.music",
+                            "Autoplay stopped because the voice connection closed",
+                            reason=leave_reason,
+                        )
+            elif skipped is not None:
+                leave_reason = "voice_disconnected"
+            else:
+                leave_reason = "no_current_track"
+        if next_track is None:
+            log_event(
+                "discord.music",
+                "Skipped the last track and left the voice channel",
+                reason=leave_reason or "no_related_track",
+                loop=state.loop,
+            )
             _cancel_autoplay_prefetch(state)
             _cancel_queue_prefetch(state)
             state.queue.clear()
@@ -1809,6 +1896,13 @@ def start_discord_bot() -> None:
             )
             return
         skipped_title = sanitize_discord_text(skipped.title) if skipped else "track"
+        if autoplay_used:
+            await _send_music_notice(
+                interaction,
+                f"Skipped **{skipped_title}**.\n🎵 Autoplay next:\n"
+                f"{render_nowplaying(state)}",
+            )
+            return
         await _send_music_notice(
             interaction,
             f"Skipped **{skipped_title}**.\n{render_nowplaying(state)}",
