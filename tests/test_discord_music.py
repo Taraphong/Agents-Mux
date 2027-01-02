@@ -731,6 +731,110 @@ def test_refresh_stream_url_raises_when_nothing_opens_at_position(monkeypatch):
     assert music.refresh_stream_url(external, start_seconds=5) is external
 
 
+def test_resolve_related_track_logs_when_every_candidate_is_filtered(monkeypatch):
+    events: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        music,
+        "log_event",
+        lambda event, message, **details: events.append((message, details)),
+    )
+    _fake_yt_dlp(
+        monkeypatch,
+        {
+            "entries": [
+                {
+                    "id": "current1234",
+                    "url": "https://www.youtube.com/watch?v=current1234",
+                    "title": "Current Song",
+                },
+                {
+                    "id": "previous123",
+                    "url": "https://www.youtube.com/watch?v=previous123",
+                    "title": "Previous Song",
+                },
+            ]
+        },
+    )
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+    previous = music.Track(
+        "Previous Song",
+        "https://cdn.test/previous",
+        webpage_url="https://www.youtube.com/watch?v=previous123",
+    )
+    assert music.resolve_related_track(current, exclude=(previous,)) is None
+    assert any(
+        message == "No related autoplay candidates were found"
+        and details.get("reason") == "no_candidates"
+        and details.get("excluded") == "1"
+        for message, details in events
+    )
+
+
+def test_resolve_related_track_logs_when_no_candidate_is_playable(monkeypatch):
+    events: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        music,
+        "log_event",
+        lambda event, message, **details: events.append((message, details)),
+    )
+
+    def extract_track(target: str, download: bool = False) -> Any:
+        return {
+            "title": "Blocked Song",
+            "url": "https://cdn.test/bad",
+            "webpage_url": target,
+            "duration": 100,
+        }
+
+    class FakeYoutubeDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            pass
+
+        def __enter__(self) -> "FakeYoutubeDL":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def extract_info(self, target: str, download: bool = False) -> Any:
+            if "list=RD" in target:
+                return {
+                    "entries": [
+                        {
+                            "id": "next1234567",
+                            "url": "https://www.youtube.com/watch?v=next1234567",
+                            "title": "Blocked Song",
+                        }
+                    ]
+                }
+            return extract_track(target)
+
+    module = types.ModuleType("yt_dlp")
+    module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", module)
+    monkeypatch.setattr(
+        music,
+        "probe_stream_url",
+        lambda url, start_seconds=0, **kwargs: music.ProbeResult.REJECTED,
+    )
+    current = music.Track(
+        "Current Song",
+        "https://cdn.test/current",
+        webpage_url="https://www.youtube.com/watch?v=current1234",
+    )
+    assert music.resolve_related_track(current) is None
+    assert any(
+        message == "No playable related autoplay track was found"
+        and details.get("reason") == "no_playable_candidate"
+        and details.get("rejected_probes") == "2"
+        for message, details in events
+    )
+
+
 def test_resolve_related_track_returns_none_for_non_youtube_tracks(monkeypatch):
     monkeypatch.setitem(sys.modules, "yt_dlp", None)
     track = music.Track(

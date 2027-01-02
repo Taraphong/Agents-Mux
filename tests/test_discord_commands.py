@@ -3,6 +3,7 @@
 import asyncio
 import sys
 import threading
+import time
 import types
 from typing import Any
 
@@ -655,7 +656,7 @@ def test_song_end_autoplays_a_related_track_when_queue_is_empty(monkeypatch):
         requester="Tester",
     )
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         seen.setdefault("track", track)
         seen.setdefault("requester", requester)
         return related
@@ -712,7 +713,7 @@ def test_song_end_uses_the_track_prefetched_while_playing(monkeypatch):
     )
     calls: list[Any] = []
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         calls.append(track)
         return related
 
@@ -782,7 +783,7 @@ def test_seek_uses_a_fresh_stream_url_and_keeps_the_prefetch(monkeypatch):
         refresh_calls.append((track, start_seconds))
         return fresh
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         related_calls.append(track)
         return related
 
@@ -869,7 +870,7 @@ def test_autoplay_prefetch_excludes_recently_played_tracks(monkeypatch):
     )
     seen: list[tuple[Any, ...]] = []
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         seen.append(tuple(exclude))
         return Track(
             "Related Song",
@@ -921,7 +922,7 @@ def test_prefetch_is_cancelled_when_playback_stops(monkeypatch):
     started = threading.Event()
     release = threading.Event()
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         started.set()
         release.wait(timeout=2)
         return None
@@ -972,7 +973,7 @@ def test_switching_loop_back_to_off_starts_prefetch(monkeypatch):
     monkeypatch.setattr(
         discord_bot,
         "resolve_related_track",
-        lambda track, requester="", exclude=(): Track(
+        lambda track, requester="", exclude=(), **kwargs: Track(
             "Related Song", "https://cdn.test/related"
         ),
     )
@@ -998,13 +999,106 @@ def test_switching_loop_back_to_off_starts_prefetch(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_autoplay_prefetch_allows_time_for_slow_extraction(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    deadlines: list[float] = []
+
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
+        deadlines.append(kwargs["deadline"])
+        return None
+
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "AUTOPLAY_PREFETCH_BUDGET", 123.0)
+    monkeypatch.setattr(discord_bot, "resolve_related_track", resolve_related)
+
+    async def scenario() -> None:
+        started = time.monotonic()
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        finished = time.monotonic()
+        state = discord_bot.MUSIC_PLAYERS[99]
+        for _ in range(100):
+            if state.autoplay_prefetch is not None and state.autoplay_prefetch.done():
+                break
+            await asyncio.sleep(0.01)
+        assert deadlines
+        assert started + 123.0 - 1.0 <= deadlines[0] <= finished + 123.0 + 1.0
+        await bot["commands"]["stop"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild)
+        )
+
+    asyncio.run(scenario())
+
+
+def test_song_end_logs_why_it_leaves_when_no_related_track_is_available(
+    monkeypatch,
+):
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    events: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        discord_bot,
+        "log_event",
+        lambda event, message, **details: events.append((event, message, details)),
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_related_track",
+        lambda track, requester="", exclude=(), **kwargs: None,
+    )
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        state.queue.clear()
+        voice_client.after(None)
+        for _ in range(100):
+            if voice_client.disconnected:
+                break
+            await asyncio.sleep(0.01)
+        assert voice_client.disconnected
+        leave_logs = [
+            details
+            for _, message, details in events
+            if message == "Queue finished. Leaving the voice channel."
+        ]
+        assert leave_logs
+        assert leave_logs[-1]["reason"] == "no_related_track"
+        assert leave_logs[-1]["loop"] == "off"
+        assert leave_logs[-1]["queued"] == "0"
+        assert any(
+            message == "No related autoplay track was available"
+            and details.get("reason") == "no_related_track"
+            for _, message, details in events
+        )
+
+    asyncio.run(scenario())
+
+
 def test_song_end_leaves_when_no_related_track_is_available(monkeypatch):
     bot, voice_client, guild = _music_bot(monkeypatch)
     channel = types.SimpleNamespace(id=100, name="music")
     monkeypatch.setattr(
         discord_bot,
         "resolve_related_track",
-        lambda track, requester="", exclude=(): None,
+        lambda track, requester="", exclude=(), **kwargs: None,
     )
 
     async def scenario() -> None:
@@ -1031,7 +1125,7 @@ def test_song_end_loop_mode_skips_autoplay(monkeypatch):
     channel = types.SimpleNamespace(id=100, name="music")
     called = []
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         called.append(track)
         return None
 
@@ -1072,7 +1166,7 @@ def test_stale_autoplay_result_does_not_restart_after_stop(monkeypatch):
     started = threading.Event()
     release = threading.Event()
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         started.set()
         release.wait(timeout=2)
         return related
@@ -1202,7 +1296,7 @@ def test_play_enqueued_during_autoplay_resolution_is_played_not_cleared(monkeypa
     def resolve_music(query, requester, limit):
         return responses.pop(0)
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         resolved_calls.append(track.title)
         started.set()
         assert release.wait(timeout=2)
@@ -1303,7 +1397,7 @@ def test_song_end_does_not_wait_indefinitely_for_autoplay(monkeypatch):
     started = threading.Event()
     release = threading.Event()
 
-    def resolve_related(track, requester="", exclude=()):
+    def resolve_related(track, requester="", exclude=(), **kwargs: Any):
         started.set()
         assert release.wait(timeout=2)
         return None

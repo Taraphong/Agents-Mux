@@ -963,6 +963,12 @@ def resolve_related_track(
     deadline = _resolution_deadline(deadline)
     video_id = youtube_video_id(track.webpage_url)
     if not video_id:
+        log_event(
+            "discord.music",
+            "Autoplay skipped for a non-YouTube track",
+            stage="related",
+            reason="not_youtube",
+        )
         return None
     excluded_ids = {video_id}
     excluded_titles = {normalize_track_title(track.title)}
@@ -999,12 +1005,23 @@ def resolve_related_track(
         raise MusicError(f"Could not load related tracks{detail}") from exc
 
     if not isinstance(info, dict):
+        log_event(
+            "discord.music",
+            "Related autoplay lookup returned no playlist data",
+            stage="related",
+            reason="invalid_mix_response",
+        )
         return None
     entries = info.get("entries") or []
+    entry_count = len(entries) if isinstance(entries, (list, tuple)) else 0
     candidates: list[tuple[str, str]] = []
     seen = {video_id}
+    skipped_invalid = 0
+    skipped_duplicate = 0
+    skipped_excluded = 0
     for entry in entries:
         if not isinstance(entry, dict):
+            skipped_invalid += 1
             continue
         candidate_id = entry.get("id")
         if not isinstance(candidate_id, str) or not candidate_id.strip():
@@ -1023,23 +1040,46 @@ def resolve_related_track(
         if not raw_url and candidate_id:
             raw_url = f"https://www.youtube.com/watch?v={candidate_id}"
         if not raw_url.startswith(("http://", "https://")):
+            skipped_invalid += 1
             continue
-        if not candidate_id or candidate_id in seen:
+        if not candidate_id:
+            skipped_invalid += 1
+            continue
+        if candidate_id in seen:
+            skipped_duplicate += 1
             continue
         if candidate_id in excluded_ids:
+            skipped_excluded += 1
             continue
         if (
             candidate_title
             and normalize_track_title(candidate_title) in excluded_titles
         ):
+            skipped_excluded += 1
             continue
         seen.add(candidate_id)
         candidates.append((candidate_title, raw_url))
         if len(candidates) >= _MAX_RELATED_CANDIDATES:
             break
 
+    if not candidates:
+        log_event(
+            "discord.music",
+            "No related autoplay candidates were found",
+            stage="related",
+            reason="no_candidates",
+            entries=str(entry_count),
+            excluded=str(skipped_excluded),
+            duplicates=str(skipped_duplicate),
+            invalid=str(skipped_invalid),
+        )
+        return None
+
     fallback: Track | None = None
     expired = False
+    resolve_failures = 0
+    rejected_probes = 0
+    inconclusive_probes = 0
     for candidate_title, candidate_url in candidates:
         if time.monotonic() >= deadline:
             expired = True
@@ -1057,6 +1097,7 @@ def resolve_related_track(
             try:
                 tracks = resolve_tracks(target, requester, 1)
             except MusicError:
+                resolve_failures += 1
                 continue
             for candidate in tracks:
                 candidate_id = youtube_video_id(candidate.webpage_url) or ""
@@ -1076,13 +1117,17 @@ def resolve_related_track(
                 )
                 if result is ProbeResult.PLAYABLE:
                     return candidate
-                if result is ProbeResult.INCONCLUSIVE and fallback is None:
-                    fallback = candidate
-                    log_event(
-                        "discord.music",
-                        "Stream probe was inconclusive while resolving related music",
-                        stage="related",
-                    )
+                if result is ProbeResult.INCONCLUSIVE:
+                    inconclusive_probes += 1
+                    if fallback is None:
+                        fallback = candidate
+                        log_event(
+                            "discord.music",
+                            "Stream probe was inconclusive while resolving related music",
+                            stage="related",
+                        )
+                else:
+                    rejected_probes += 1
             if expired:
                 break
         if expired:
@@ -1094,6 +1139,12 @@ def resolve_related_track(
             "discord.music",
             "Related track resolution exceeded its time budget",
             stage="related",
+            reason="time_budget_expired",
+            candidates=str(len(candidates)),
+            resolve_failures=str(resolve_failures),
+            rejected_probes=str(rejected_probes),
+            inconclusive_probes=str(inconclusive_probes),
+            fallback=str(fallback is not None),
         )
         if fallback is not None:
             # Unlike an explicitly rejected stream, an inconclusive probe can
@@ -1103,9 +1154,20 @@ def resolve_related_track(
                 "discord.music",
                 "Using an unverified related stream after the time budget expired",
                 stage="related",
+                reason="unverified_fallback",
             )
             return fallback
         return None
     if fallback is not None:
         return fallback
+    log_event(
+        "discord.music",
+        "No playable related autoplay track was found",
+        stage="related",
+        reason="no_playable_candidate",
+        candidates=str(len(candidates)),
+        resolve_failures=str(resolve_failures),
+        rejected_probes=str(rejected_probes),
+        inconclusive_probes=str(inconclusive_probes),
+    )
     return None

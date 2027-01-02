@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import threading
+import time
 import uuid
 from collections import deque
 from typing import Any
@@ -75,6 +76,7 @@ DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
 MUSIC_PLAYERS: dict[int, GuildMusicState] = {}
 MUSIC_HANDOFF_TIMEOUT = STREAM_RESOLUTION_BUDGET + 2.0
+AUTOPLAY_PREFETCH_BUDGET = 45.0
 _PYNACL_INSTALL_HINT = "Termux: pkg install python-pynacl; pip: pip install PyNaCl"
 _DAVEY_INSTALL_HINT = (
     "Termux: ./install.sh (installs rust and maturin to build davey); "
@@ -1215,7 +1217,11 @@ def start_discord_bot() -> None:
         async def prefetch() -> Track | None:
             try:
                 return await asyncio.to_thread(
-                    resolve_related_track, track, track.requester, exclude
+                    resolve_related_track,
+                    track,
+                    track.requester,
+                    exclude,
+                    deadline=time.monotonic() + AUTOPLAY_PREFETCH_BUDGET,
                 )
             except Exception as exc:
                 log_event(
@@ -1388,6 +1394,11 @@ def start_discord_bot() -> None:
         """Move to the next track, autoplay a related one, or disconnect."""
         state = MUSIC_PLAYERS.get(guild_id)
         if state is None or state.generation != token:
+            log_event(
+                "discord.music",
+                "Ignored a stale track-end callback",
+                reason="missing_state" if state is None else "stale_generation",
+            )
             return
         voice_client = state.voice_client
         finished = state.current
@@ -1396,6 +1407,7 @@ def start_discord_bot() -> None:
             await _notify_music(guild_id, render_nowplaying(state))
             return
         queue_generation = state.queue_generation
+        leave_reason = "queue_empty"
 
         async def play_new_queue() -> bool:
             """Start tracks added while a lookup was pending, keeping user order."""
@@ -1414,20 +1426,45 @@ def start_discord_bot() -> None:
                 return True
             return False
 
-        if (
+        autoplay_allowed = (
             finished is not None
             and state.loop == "off"
             and voice_client is not None
             and getattr(voice_client, "is_connected", lambda: False)()
-        ):
+        )
+        if autoplay_allowed:
             related: Track | None = None
             task = state.autoplay_prefetch
             if task is not None and state.autoplay_prefetch_source is finished:
                 state.autoplay_prefetch = None
                 state.autoplay_prefetch_source = None
                 if task.done():
-                    if not task.cancelled() and task.exception() is None:
-                        related = task.result()
+                    if task.cancelled():
+                        leave_reason = "prefetch_cancelled"
+                        log_event(
+                            "discord.music",
+                            "Autoplay prefetch was cancelled",
+                            reason=leave_reason,
+                        )
+                    else:
+                        error = task.exception()
+                        if error is not None:
+                            leave_reason = "prefetch_error"
+                            log_event(
+                                "discord.music",
+                                "Could not load an autoplay track",
+                                reason=leave_reason,
+                                error=str(error)[:200],
+                            )
+                        else:
+                            related = task.result()
+                            if related is None:
+                                leave_reason = "prefetch_empty"
+                                log_event(
+                                    "discord.music",
+                                    "Autoplay prefetch returned no track",
+                                    reason=leave_reason,
+                                )
                 else:
                     try:
                         related = await asyncio.wait_for(
@@ -1435,27 +1472,53 @@ def start_discord_bot() -> None:
                         )
                     except asyncio.TimeoutError:
                         related = None
+                        leave_reason = "prefetch_timeout"
                         log_event(
                             "discord.music",
                             "Timed out waiting for an autoplay prefetch",
                             timeout=str(MUSIC_HANDOFF_TIMEOUT),
+                            reason=leave_reason,
                         )
                     except asyncio.CancelledError:
                         related = None
+                        leave_reason = "prefetch_cancelled"
+                        log_event(
+                            "discord.music",
+                            "Autoplay prefetch was cancelled",
+                            reason=leave_reason,
+                        )
                     except Exception as exc:
                         related = None
+                        leave_reason = "prefetch_error"
                         log_event(
                             "discord.music",
                             "Could not load an autoplay track",
+                            reason=leave_reason,
                             error=str(exc)[:200],
                         )
                     if (
                         state.generation != token
                         or state.voice_client is not voice_client
                     ):
+                        log_event(
+                            "discord.music",
+                            "Skipped autoplay because playback state changed",
+                            reason="state_changed",
+                        )
                         return
             else:
+                if task is not None:
+                    log_event(
+                        "discord.music",
+                        "Dropped an autoplay prefetch for a different track",
+                        reason="prefetch_source_mismatch",
+                    )
                 _cancel_autoplay_prefetch(state)
+                log_event(
+                    "discord.music",
+                    "Started a new related track lookup",
+                    reason="prefetch_missing",
+                )
             if await play_new_queue():
                 return
             if related is None:
@@ -1472,19 +1535,36 @@ def start_discord_bot() -> None:
                     )
                 except asyncio.TimeoutError:
                     related = None
+                    leave_reason = "autoplay_timeout"
                     log_event(
                         "discord.music",
                         "Timed out loading an autoplay track",
                         timeout=str(MUSIC_HANDOFF_TIMEOUT),
+                        reason=leave_reason,
                     )
                 except Exception as exc:
                     related = None
+                    leave_reason = "autoplay_error"
                     log_event(
                         "discord.music",
                         "Could not load an autoplay track",
+                        reason=leave_reason,
                         error=str(exc)[:200],
                     )
+                else:
+                    if related is None:
+                        leave_reason = "no_related_track"
+                        log_event(
+                            "discord.music",
+                            "No related autoplay track was available",
+                            reason=leave_reason,
+                        )
             if state.generation != token or state.voice_client is not voice_client:
+                log_event(
+                    "discord.music",
+                    "Skipped autoplay because playback state changed",
+                    reason="state_changed",
+                )
                 return
             if await play_new_queue():
                 return
@@ -1499,12 +1579,64 @@ def start_discord_bot() -> None:
                             f"🎵 Autoplay next:\n{render_nowplaying(state)}",
                         )
                         return
+                    leave_reason = "autoplay_start_failed"
+                    log_event(
+                        "discord.music",
+                        "Could not start the related autoplay track",
+                        reason=leave_reason,
+                    )
+                else:
+                    leave_reason = "voice_disconnected"
+                    log_event(
+                        "discord.music",
+                        "Autoplay stopped because the voice connection closed",
+                        reason=leave_reason,
+                    )
+            elif related is not None:
+                leave_reason = "playback_already_active"
+                log_event(
+                    "discord.music",
+                    "Autoplay skipped because another track is active",
+                    reason=leave_reason,
+                )
+        else:
+            if finished is None:
+                leave_reason = "no_current_track"
+            elif state.loop != "off":
+                leave_reason = "loop_mode_enabled"
+            elif voice_client is None:
+                leave_reason = "no_voice_client"
+            else:
+                leave_reason = "voice_disconnected"
+            log_event(
+                "discord.music",
+                "Autoplay skipped",
+                reason=leave_reason,
+                loop=state.loop,
+            )
         if state.generation != token:
+            log_event(
+                "discord.music",
+                "Ignored track end after playback changed",
+                reason="stale_generation",
+            )
             return
         if await play_new_queue():
             return
         if state.queue_generation != queue_generation and state.queue:
+            log_event(
+                "discord.music",
+                "Playback handed off to newly queued tracks",
+                reason="queue_changed",
+            )
             return
+        log_event(
+            "discord.music",
+            "Queue finished. Leaving the voice channel.",
+            reason=leave_reason,
+            loop=state.loop,
+            queued=str(len(state.queue)),
+        )
         _cancel_autoplay_prefetch(state)
         _cancel_queue_prefetch(state)
         state.queue.clear()
