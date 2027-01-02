@@ -112,9 +112,11 @@ class Response:
 class Followup:
     def __init__(self) -> None:
         self.messages: list[str] = []
+        self.ephemeral: list[bool] = []
 
-    async def send(self, content: str) -> None:
+    async def send(self, content: str, ephemeral: bool = False) -> None:
         self.messages.append(content)
+        self.ephemeral.append(ephemeral)
 
 
 class Interaction:
@@ -683,8 +685,10 @@ def test_shuffle_remove_skip_stop_leave_and_seek(monkeypatch: Any) -> None:
     assert "1" in shuffle.response.messages[0][0]
 
     seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
-    asyncio.run(bot["commands"]["seek"](seek, 30))
-    assert "0:30" in seek.response.messages[0][0]
+    asyncio.run(bot["commands"]["seek"](seek, "30"))
+    assert seek.response.deferred
+    assert seek.response.messages == []
+    assert "0:30" in seek.followup.messages[0]
     assert "-ss 30" in voice_client.source.source.kwargs["before_options"]
 
     skip = music_interaction(voice_client, voice_channel=channel, guild=guild)
@@ -927,6 +931,24 @@ def test_song_end_uses_the_track_prefetched_while_playing(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_seek_rejects_an_invalid_time_before_deferring(monkeypatch):
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["seek"](seek, "1:60")
+        assert not seek.response.deferred
+        message, ephemeral = seek.response.messages[-1]
+        assert "Use seconds or mm:ss" in message and ephemeral is True
+
+    asyncio.run(scenario())
+
+
 def test_seek_uses_a_fresh_stream_url_and_keeps_the_prefetch(monkeypatch):
     from services.discord_music import Track
 
@@ -954,10 +976,13 @@ def test_seek_uses_a_fresh_stream_url_and_keeps_the_prefetch(monkeypatch):
         requester="Tester",
     )
     refresh_calls: list[tuple[Any, int]] = []
+    deferred_at_refresh: list[bool] = []
     related_calls: list[Any] = []
+    seek_interactions: list[Any] = []
 
     def refresh(track, start_seconds=0):
         refresh_calls.append((track, start_seconds))
+        deferred_at_refresh.append(seek_interactions[0].response.deferred)
         return fresh
 
     def resolve_related(track, requester="", exclude=(), **kwargs: Any):
@@ -983,8 +1008,12 @@ def test_seek_uses_a_fresh_stream_url_and_keeps_the_prefetch(monkeypatch):
         assert state.autoplay_prefetch is not None
         assert related_calls == [current]
         seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
-        await bot["commands"]["seek"](seek, 105)
-        assert "1:45" in seek.response.messages[0][0]
+        seek_interactions.append(seek)
+        await bot["commands"]["seek"](seek, "1:45")
+        assert seek.response.deferred
+        assert deferred_at_refresh == [True]
+        assert seek.response.messages == []
+        assert "1:45" in seek.followup.messages[0]
         assert refresh_calls == [(current, 105)]
         assert state.current is fresh
         assert voice_client.source.source.kwargs["before_options"].count("-ss 105")
@@ -1024,9 +1053,10 @@ def test_seek_reports_when_no_stream_url_can_be_reopened(monkeypatch):
         )
         state = discord_bot.MUSIC_PLAYERS[99]
         seek = music_interaction(voice_client, voice_channel=channel, guild=guild)
-        await bot["commands"]["seek"](seek, 105)
-        message, ephemeral = seek.response.messages[-1]
-        assert "Could not seek in that track" in message and ephemeral is True
+        await bot["commands"]["seek"](seek, "1:45")
+        assert seek.response.deferred
+        assert "Could not seek in that track" in seek.followup.messages[-1]
+        assert seek.followup.ephemeral[-1] is True
         assert state.current is current
         assert voice_client.playing
 

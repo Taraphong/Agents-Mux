@@ -54,6 +54,7 @@ from services.discord_music import (
     Track,
     format_timestamp,
     is_playlist_url,
+    parse_timestamp,
     refresh_stream_url,
     render_nowplaying,
     render_queue,
@@ -2093,9 +2094,10 @@ def start_discord_bot() -> None:
         await interaction.response.send_message(f"Removed **{title}** from the queue.")
 
     @command_tree.command(
-        name="seek", description="Jump to a time in the current song (in seconds)"
+        name="seek",
+        description="Jump to a time in the current song (seconds or mm:ss)",
     )
-    async def seek_command(interaction: Any, seconds: int) -> None:
+    async def seek_command(interaction: Any, time: str) -> None:
         """Handle the /seek slash command."""
         state = await _ensure_music_voice(interaction, join=False)
         if state is None:
@@ -2107,10 +2109,10 @@ def start_discord_bot() -> None:
                 "Nothing is playing right now.", ephemeral=True
             )
             return
-        if seconds < 0:
-            await interaction.response.send_message(
-                "The time must be zero or more seconds.", ephemeral=True
-            )
+        try:
+            seconds = parse_timestamp(time)
+        except MusicError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
             return
         if track.duration is not None and seconds > track.duration:
             await interaction.response.send_message(
@@ -2118,12 +2120,11 @@ def start_discord_bot() -> None:
                 ephemeral=True,
             )
             return
+        await interaction.response.defer()
         try:
-            seek_track = await asyncio.to_thread(
-                refresh_stream_url, track, int(seconds)
-            )
+            seek_track = await asyncio.to_thread(refresh_stream_url, track, seconds)
         except MusicError as exc:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Could not seek in that track: {exc}", ephemeral=True
             )
             return
@@ -2133,7 +2134,7 @@ def start_discord_bot() -> None:
                 "Could not refresh a stream URL for seeking",
                 error=str(exc)[:200],
             )
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Could not seek in that track.", ephemeral=True
             )
             return
@@ -2144,7 +2145,7 @@ def start_discord_bot() -> None:
         guild_id = int(interaction.guild.id)
         try:
             _play_track_on_client(
-                guild_id, state, voice_client, seek_track, start_seconds=int(seconds)
+                guild_id, state, voice_client, seek_track, start_seconds=seconds
             )
         except Exception as exc:
             log_event(
@@ -2153,16 +2154,14 @@ def start_discord_bot() -> None:
                 error=str(exc)[:200],
             )
             state.current = None
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Could not seek in that track.", ephemeral=True
             )
             return
         if was_paused:
             voice_client.pause()
             state.mark_paused()
-        await interaction.response.send_message(
-            f"Seeked to `{format_timestamp(int(seconds))}`."
-        )
+        await interaction.followup.send(f"Seeked to `{format_timestamp(seconds)}`.")
 
     @command_tree.command(name="help", description="Show the AI agent commands")
     async def help_command(interaction: Any) -> None:
@@ -2192,7 +2191,7 @@ def start_discord_bot() -> None:
             "`/loop [off|track|queue]` shows or sets the repeat mode\n"
             "`/shuffle` shuffles the queue\n"
             "`/remove position` removes a queued song\n"
-            "`/seek seconds` jumps to a time in the current song\n\n"
+            "`/seek time` jumps to a time in the current song (`seconds` or `mm:ss`)\n\n"
             f"You can also mention the bot or type `{prefix} message`."
         )
 

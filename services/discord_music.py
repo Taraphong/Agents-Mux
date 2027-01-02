@@ -216,6 +216,31 @@ def format_timestamp(seconds: int | None) -> str:
     return f"{minutes}:{secs:02d}"
 
 
+def parse_timestamp(value: str) -> int:
+    """Parse seconds, mm:ss or hh:mm:ss into a non-negative number of seconds."""
+    text = str(value or "").strip()
+    error = MusicError("Use seconds or mm:ss, for example 90 or 1:30.")
+    if not text:
+        raise error
+    if re.fullmatch(r"\d+", text):
+        return int(text)
+    parts = text.split(":")
+    if len(parts) not in (2, 3) or any(
+        not re.fullmatch(r"\d+", part) for part in parts
+    ):
+        raise error
+    numbers = [int(part) for part in parts]
+    if len(numbers) == 2:
+        minutes, seconds = numbers
+        if seconds >= 60:
+            raise error
+        return minutes * 60 + seconds
+    hours, minutes, seconds = numbers
+    if minutes >= 60 or seconds >= 60:
+        raise error
+    return hours * 3600 + minutes * 60 + seconds
+
+
 def format_track_line(track: Track, *, prefix: str = "") -> str:
     """Format one track as a short Discord line."""
     title = sanitize_discord_text(track.title)

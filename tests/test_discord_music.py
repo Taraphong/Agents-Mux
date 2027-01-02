@@ -922,6 +922,31 @@ def test_state_volume_remove_shuffle_and_elapsed():
     assert state.elapsed(now=131.0) == 17
 
 
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [
+        ("0", 0),
+        ("90", 90),
+        ("0:30", 30),
+        ("01:30", 90),
+        ("1:45", 105),
+        ("1:45:03", 6303),
+        (" 1:05 ", 65),
+    ],
+)
+def test_parse_timestamp_accepts_seconds_and_clock_formats(text, seconds):
+    assert music.parse_timestamp(text) == seconds
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "   ", "abc", "-1", "1:60", "1:-5", "1:2:60", "1:2:3:4", ":30", "1:"],
+)
+def test_parse_timestamp_rejects_invalid_formats(text):
+    with pytest.raises(music.MusicError, match="Use seconds or mm:ss"):
+        music.parse_timestamp(text)
+
+
 def test_formatting_sanitizes_mentions_and_shows_progress():
     assert music.format_timestamp(None) == "--:--"
     assert music.format_timestamp(65) == "1:05"
