@@ -76,7 +76,8 @@ DISCORD_LOOP: Any = None
 DISCORD_ACTIVE_TOKEN = ""
 MUSIC_PLAYERS: dict[int, GuildMusicState] = {}
 MUSIC_HANDOFF_TIMEOUT = STREAM_RESOLUTION_BUDGET + 2.0
-AUTOPLAY_PREFETCH_BUDGET = 45.0
+AUTOPLAY_LOOKUP_TIMEOUT = 45.0
+AUTOPLAY_PREFETCH_BUDGET = AUTOPLAY_LOOKUP_TIMEOUT
 _PYNACL_INSTALL_HINT = "Termux: pkg install python-pynacl; pip: pip install PyNaCl"
 _DAVEY_INSTALL_HINT = (
     "Termux: ./install.sh (installs rust and maturin to build davey); "
@@ -1427,13 +1428,14 @@ def start_discord_bot() -> None:
                     )
                     return None, "prefetch_empty"
                 return related, None
+            timeout = AUTOPLAY_LOOKUP_TIMEOUT
             try:
-                related = await asyncio.wait_for(task, timeout=MUSIC_HANDOFF_TIMEOUT)
+                related = await asyncio.wait_for(task, timeout=timeout)
             except asyncio.TimeoutError:
                 log_event(
                     "discord.music",
                     "Timed out waiting for an autoplay prefetch",
-                    timeout=str(MUSIC_HANDOFF_TIMEOUT),
+                    timeout=str(timeout),
                     reason="prefetch_timeout",
                 )
                 if state.generation != token or state.voice_client is not voice_client:
@@ -1489,7 +1491,7 @@ def start_discord_bot() -> None:
         state: GuildMusicState, finished: Track
     ) -> tuple[Track | None, str | None]:
         """Resolve a related track now and return the failure reason if any."""
-        timeout = MUSIC_HANDOFF_TIMEOUT
+        timeout = AUTOPLAY_LOOKUP_TIMEOUT
         try:
             exclude = _autoplay_exclude(state)
             related = await asyncio.wait_for(
@@ -1891,8 +1893,21 @@ def start_discord_bot() -> None:
                         "Could not leave the voice channel",
                         error=str(exc)[:200],
                     )
+            skipped_title = sanitize_discord_text(skipped.title) if skipped else "track"
+            reason = leave_reason or "no_related_track"
+            if reason in {"autoplay_timeout", "prefetch_timeout"}:
+                detail = "autoplay timed out"
+            elif reason in {"no_related_track", "prefetch_empty"}:
+                detail = "no related track was found"
+            elif reason == "not_youtube":
+                detail = "the track has no YouTube autoplay source"
+            elif reason == "voice_disconnected":
+                detail = "the voice connection closed"
+            else:
+                detail = "no autoplay track could be started"
             await interaction.followup.send(
-                "Skipped the last track. The queue is empty."
+                f"Skipped **{skipped_title}**. The queue is empty and {detail}, "
+                "so I left the voice channel."
             )
             return
         skipped_title = sanitize_discord_text(skipped.title) if skipped else "track"

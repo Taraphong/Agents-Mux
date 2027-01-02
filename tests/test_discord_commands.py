@@ -650,9 +650,9 @@ def test_skip_with_empty_queue_leaves_when_no_related_track_is_available(
         await bot["commands"]["skip"](skip)
         assert voice_client.disconnected
         assert state.current is None and state.queue == []
-        assert "Skipped the last track. The queue is empty." in "\n".join(
-            skip.followup.messages
-        )
+        message = "\n".join(skip.followup.messages)
+        assert "Skipped **First Song**." in message
+        assert "no related track was found" in message
         leave_logs = [
             details
             for message, details in events
@@ -1555,6 +1555,52 @@ def test_enqueue_does_not_bump_the_playback_generation(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_skip_waits_for_slow_autoplay_prefetch_beyond_stream_timeout(monkeypatch):
+    from services.discord_music import Track
+
+    bot, voice_client, guild = _music_bot(monkeypatch)
+    channel = types.SimpleNamespace(id=100, name="music")
+    current = Track(
+        "First Song",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=first123456",
+        duration=120,
+        requester="Tester",
+    )
+    related = Track(
+        "Related Song",
+        "https://cdn.test/related",
+        webpage_url="https://www.youtube.com/watch?v=next1234567",
+        duration=180,
+        requester="Tester",
+    )
+
+    def slow_resolve(track, requester="", exclude=(), **kwargs: Any):
+        time.sleep(0.15)
+        return related
+
+    monkeypatch.setattr(
+        discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
+    )
+    monkeypatch.setattr(discord_bot, "resolve_related_track", slow_resolve)
+    monkeypatch.setattr(discord_bot, "MUSIC_HANDOFF_TIMEOUT", 0.05)
+    monkeypatch.setattr(discord_bot, "AUTOPLAY_LOOKUP_TIMEOUT", 1.0)
+
+    async def scenario() -> None:
+        await bot["commands"]["play"](
+            music_interaction(voice_client, voice_channel=channel, guild=guild),
+            "first",
+        )
+        state = discord_bot.MUSIC_PLAYERS[99]
+        skip = music_interaction(voice_client, voice_channel=channel, guild=guild)
+        await bot["commands"]["skip"](skip)
+        assert state.current is not None and state.current.title == "Related Song"
+        assert voice_client.playing and not voice_client.disconnected
+        assert "Autoplay next" in "\n".join(skip.followup.messages)
+
+    asyncio.run(scenario())
+
+
 def test_song_end_does_not_wait_indefinitely_for_autoplay(monkeypatch):
     from services.discord_music import Track
 
@@ -1570,7 +1616,7 @@ def test_song_end_does_not_wait_indefinitely_for_autoplay(monkeypatch):
     monkeypatch.setattr(
         discord_bot, "resolve_music_tracks", lambda q, requester, limit: [current]
     )
-    monkeypatch.setattr(discord_bot, "MUSIC_HANDOFF_TIMEOUT", 0.05)
+    monkeypatch.setattr(discord_bot, "AUTOPLAY_LOOKUP_TIMEOUT", 0.05)
     started = threading.Event()
     release = threading.Event()
 
