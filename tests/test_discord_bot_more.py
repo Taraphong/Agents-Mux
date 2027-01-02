@@ -1255,3 +1255,347 @@ def test_ask_agent_cross_provider_fallback_and_parse_error(monkeypatch):
     parsed = FakeMessage("!ai hello")
     asyncio.run(env_parse.client.on_message(parsed))
     assert parsed.replies == ["plain answer"]
+
+
+def test_models_command_requires_admin_for_model_and_music_command_guards(monkeypatch):
+    env = build_bot(monkeypatch)
+    non_admin = Interaction()
+    non_admin.user = types.SimpleNamespace(
+        id=8, guild_permissions=types.SimpleNamespace(administrator=False)
+    )
+    asyncio.run(env.commands["models"](non_admin, "openai", "gpt-4.1-mini"))
+    assert "administrators only" in non_admin.response.messages[0][0]
+
+    for name in ("resume", "skip", "stop"):
+        interaction = _music_interaction(None)
+        asyncio.run(env.commands[name](interaction))
+        assert "not in a voice channel" in interaction.response.messages[0][0]
+
+
+def test_music_notify_track_end_and_fetch_send_failures(monkeypatch):
+    env = build_bot(monkeypatch)
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track("First", "https://cdn.test/1", duration=60, requester=requester)
+        ],
+    )
+    logs: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        discord_bot, "log_event", lambda *args, **kwargs: logs.append(args)
+    )
+
+    def run_next(notify_channel_id, *, get_channel=None, fetch_channel=None):
+        async def scenario():
+            discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+            voice = FakeVoiceClient()
+            guild = types.SimpleNamespace(id=99, voice_client=voice)
+            interaction = _music_interaction(
+                voice, voice_channel=FakeVoiceChannel(), guild=guild
+            )
+            await env.commands["play"](interaction, "song")
+            state = discord_bot.MUSIC_PLAYERS[99]
+            state.queue.append(
+                Track("Next", "https://cdn.test/2", duration=60, requester="Tester")
+            )
+            state.notify_channel_id = notify_channel_id
+            if get_channel is not None:
+                env.client.get_channel = get_channel
+            if fetch_channel is not None:
+                env.client.fetch_channel = fetch_channel
+            voice.after(None)
+            await asyncio.sleep(0.05)
+            return state
+
+        return asyncio.run(scenario())
+
+    state = run_next(None)
+    assert state.current.title == "Next"
+
+    sent: list[str] = []
+
+    async def send(content):
+        sent.append(content)
+
+    channel = types.SimpleNamespace(send=send)
+    env.client.get_channel = lambda cid: channel
+    state = run_next(42)
+    assert state.current.title == "Next"
+    assert sent
+
+    sent.clear()
+    env.client.get_channel = lambda cid: None
+
+    async def fetch(cid):
+        return channel
+
+    env.client.fetch_channel = fetch
+    run_next(42)
+    assert sent
+
+    logs.clear()
+    env.client.get_channel = lambda cid: None
+
+    async def bad_fetch(cid):
+        raise RuntimeError("no channel")
+
+    env.client.fetch_channel = bad_fetch
+    run_next(42)
+    assert not any("Could not send a music notice" in item[1] for item in logs)
+
+    async def bad_send(content):
+        raise RuntimeError("send failed")
+
+    env.client.get_channel = lambda cid: types.SimpleNamespace(send=bad_send)
+    run_next(42)
+    assert any("Could not send a music notice" in item[1] for item in logs)
+
+
+def test_music_autoplay_and_queue_prefetch_errors(monkeypatch):
+    env = build_bot(monkeypatch)
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    logs: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        discord_bot, "log_event", lambda *args, **kwargs: logs.append(args)
+    )
+
+    yt_track = Track(
+        "Yt",
+        "https://cdn.test/yt",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        duration=60,
+        requester="Tester",
+    )
+    monkeypatch.setattr(discord_bot, "resolve_music_tracks", lambda *a: [yt_track])
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_related_track",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("related failed")),
+    )
+
+    async def autoplay_scenario():
+        discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+        voice = FakeVoiceClient()
+        guild = types.SimpleNamespace(id=99, voice_client=voice)
+        interaction = _music_interaction(
+            voice, voice_channel=FakeVoiceChannel(), guild=guild
+        )
+        await env.commands["play"](interaction, "yt")
+        await asyncio.sleep(0.05)
+        return discord_bot.MUSIC_PLAYERS[99]
+
+    state = asyncio.run(autoplay_scenario())
+    assert any("Could not prefetch an autoplay track" in item[1] for item in logs)
+    assert state.autoplay_prefetch is not None and state.autoplay_prefetch.done()
+
+    logs.clear()
+    tracks = iter(
+        [
+            Track("First", "https://cdn.test/1", duration=60, requester="Tester"),
+            Track("Pending", "", duration=60, requester="Tester"),
+        ]
+    )
+    monkeypatch.setattr(discord_bot, "resolve_music_tracks", lambda *a: [next(tracks)])
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_track_stream",
+        lambda track: (_ for _ in ()).throw(RuntimeError("stream failed")),
+    )
+
+    async def queue_scenario():
+        discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+        voice = FakeVoiceClient()
+        guild = types.SimpleNamespace(id=99, voice_client=voice)
+        interaction = _music_interaction(
+            voice, voice_channel=FakeVoiceChannel(), guild=guild
+        )
+        await env.commands["play"](interaction, "first")
+        await env.commands["play"](interaction, "pending")
+        await asyncio.sleep(0.05)
+        return discord_bot.MUSIC_PLAYERS[99]
+
+    state = asyncio.run(queue_scenario())
+    assert any("Could not prefetch a queued stream" in item[1] for item in logs)
+    assert state.queue and state.queue[0].title == "Pending"
+
+
+def test_music_remove_stop_prefetch_and_play_failure(monkeypatch):
+    env = build_bot(monkeypatch)
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    logs: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        discord_bot, "log_event", lambda *args, **kwargs: logs.append(args)
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track("Song", "https://cdn.test/1", duration=60, requester=requester)
+        ],
+    )
+
+    discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+    voice = FakeVoiceClient()
+    guild = types.SimpleNamespace(id=99, voice_client=voice)
+    interaction = _music_interaction(
+        voice, voice_channel=FakeVoiceChannel(), guild=guild
+    )
+    asyncio.run(env.commands["play"](interaction, "song"))
+    voice.after(RuntimeError("playback boom"))
+    assert any("Playback stopped with an error" in item[1] for item in logs)
+
+    state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+    state.current = None
+    state.queue = [Track("Remove", "https://cdn.test/r", duration=60)]
+    remove_interaction = _music_interaction(None, guild=types.SimpleNamespace(id=99))
+    asyncio.run(env.commands["remove"](remove_interaction, 1))
+    assert "Removed" in remove_interaction.response.messages[0][0]
+
+    class FakeTask:
+        def __init__(self):
+            self.cancelled = False
+
+        def done(self):
+            return False
+
+        def cancel(self):
+            self.cancelled = True
+
+    stop_state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+    stop_voice = FakeVoiceClient()
+    stop_state.voice_client = stop_voice
+    pending_task = FakeTask()
+    stop_state.queue_prefetch = pending_task
+    stop = _music_interaction(
+        stop_voice, guild=types.SimpleNamespace(id=99, voice_client=stop_voice)
+    )
+    asyncio.run(env.commands["stop"](stop))
+    assert pending_task.cancelled is True
+
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track("Fail", "", duration=60, requester=requester)
+        ],
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_track_stream",
+        lambda track: (_ for _ in ()).throw(RuntimeError("bad stream")),
+    )
+
+    async def play_fail_scenario():
+        fail_state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+
+        def fake_next(*, manual=False):
+            if fail_state.queue:
+                return fail_state.queue.pop(0)
+            return Track("Retry", "", duration=60, requester="Tester")
+
+        fail_state.next_track = fake_next
+        fail_voice = FakeVoiceClient()
+        fail_guild = types.SimpleNamespace(id=99, voice_client=fail_voice)
+        fail_interaction = _music_interaction(
+            fail_voice, voice_channel=FakeVoiceChannel(), guild=fail_guild
+        )
+        await env.commands["play"](fail_interaction, "fail")
+        return fail_interaction
+
+    failed = asyncio.run(play_fail_scenario())
+    assert "Could not start playback" in failed.followup.messages[0]
+
+
+def test_music_track_end_autoplay_failure_and_disconnect_error(monkeypatch):
+    env = build_bot(monkeypatch)
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    logs: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        discord_bot, "log_event", lambda *args, **kwargs: logs.append(args)
+    )
+    yt_track = Track(
+        "Finished",
+        "https://cdn.test/1",
+        webpage_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        duration=60,
+        requester="Tester",
+    )
+    monkeypatch.setattr(discord_bot, "resolve_music_tracks", lambda *a: [yt_track])
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_related_track",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("related failed")),
+    )
+
+    async def scenario():
+        state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+        voice = FakeVoiceClient()
+        guild = types.SimpleNamespace(id=99, voice_client=voice)
+        interaction = _music_interaction(
+            voice, voice_channel=FakeVoiceChannel(), guild=guild
+        )
+        await env.commands["play"](interaction, "song")
+        await asyncio.sleep(0.05)
+        state.queue.clear()
+        state.notify_channel_id = None
+        state.loop = "off"
+        voice.connected = True
+        voice.disconnect_error = RuntimeError("socket closed")
+        token_generation = state.generation
+        state.generation = token_generation + 1
+        voice.after(None)
+        await asyncio.sleep(0.02)
+        state.generation = token_generation
+        voice.after(None)
+        await asyncio.sleep(0.05)
+        return state
+
+    state = asyncio.run(scenario())
+    assert any("Could not load an autoplay track" in item[1] for item in logs)
+    assert any("Could not leave the voice channel" in item[1] for item in logs)
+    assert state.voice_client is None
+
+    async def cancelled_scenario():
+        state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+        voice = FakeVoiceClient()
+        guild = types.SimpleNamespace(id=99, voice_client=voice)
+        interaction = _music_interaction(
+            voice, voice_channel=FakeVoiceChannel(), guild=guild
+        )
+        await env.commands["play"](interaction, "song")
+        await asyncio.sleep(0.05)
+        state.queue.clear()
+        state.notify_channel_id = None
+        state.loop = "off"
+
+        async def cancelled_task():
+            await asyncio.sleep(0.01)
+            raise asyncio.CancelledError()
+
+        state.autoplay_prefetch = asyncio.create_task(cancelled_task())
+        state.autoplay_prefetch_source = state.current
+        voice.after(None)
+        await asyncio.sleep(0.05)
+        return state
+
+    cancelled_state = asyncio.run(cancelled_scenario())
+    assert cancelled_state.voice_client is None
+
+
+def test_run_client_logs_start_failure(monkeypatch):
+    env = build_bot(monkeypatch)
+    logs: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        discord_bot, "log_event", lambda *args, **kwargs: logs.append(args)
+    )
+
+    async def failing_start(token):
+        raise RuntimeError("login failed")
+
+    env.client.start = failing_start
+    target = getattr(discord_bot.DISCORD_THREAD, "_target", None)
+    assert callable(target)
+    target()
+    assert any("Discord bot stopped" in item[1] for item in logs)
