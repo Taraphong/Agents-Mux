@@ -1043,3 +1043,215 @@ def test_seek_branches_for_missing_track_bad_time_and_errors(monkeypatch):
     asyncio.run(env.commands["seek"](failed_play, 10))
     assert failed_play.response.messages[0][1] is True
     assert state.current is None
+
+
+def test_model_and_fallback_commands_admin_display_and_changes(monkeypatch):
+    env = build_bot(
+        monkeypatch,
+        provider="openai",
+        model="gpt-4.1-mini",
+        fallback_enabled=True,
+        fallback_provider="openai",
+        fallback_model="fb",
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "provider_readiness",
+        lambda probe, lang="en": {"ready": False, "reason": "no key"},
+    )
+
+    non_admin = Interaction()
+    non_admin.user = types.SimpleNamespace(
+        id=8, guild_permissions=types.SimpleNamespace(administrator=False)
+    )
+    asyncio.run(env.commands["model"](non_admin, "new-model"))
+    assert "administrators only" in non_admin.response.messages[0][0]
+    assert non_admin.response.messages[0][1] is True
+
+    non_admin_fallback = Interaction()
+    non_admin_fallback.user = types.SimpleNamespace(
+        id=8, guild_permissions=types.SimpleNamespace(administrator=False)
+    )
+    asyncio.run(env.commands["fallback"](non_admin_fallback, "new-model"))
+    assert "administrators only" in non_admin_fallback.response.messages[0][0]
+
+    admin = Interaction()
+    asyncio.run(env.commands["model"](admin))
+    assert "Provider:" in admin.followup.messages[0]
+    assert "not ready: no key" in admin.followup.messages[0]
+
+    env.settings["discord_fallback_models"] = "bad"
+    saved: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        discord_bot, "save_settings", lambda settings: saved.append(settings)
+    )
+    set_model = Interaction()
+    asyncio.run(env.commands["fallback"](set_model, "fb2"))
+    assert saved[-1]["discord_fallback_models"]["42"] == "fb2"
+    assert "not available yet: no key" in set_model.followup.messages[0]
+
+    off = Interaction()
+    asyncio.run(env.commands["fallback"](off, "off"))
+    assert "off for this channel" in off.followup.messages[0]
+
+    monkeypatch.setattr(discord_bot, "unticked_model_message", lambda *a: "refused")
+    refused = Interaction()
+    asyncio.run(env.commands["fallback"](refused, "hidden"))
+    assert refused.followup.messages[0] == "refused"
+
+
+def test_on_ready_guild_cleanup_reports_failed_guilds(monkeypatch):
+    env = build_bot(monkeypatch)
+    env.client.guilds = [
+        types.SimpleNamespace(id=7),
+        types.SimpleNamespace(id=8),
+    ]
+    logs: list[tuple[Any, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        discord_bot, "log_event", lambda *args, **kwargs: logs.append((args, kwargs))
+    )
+
+    async def failing_guild_sync(**kwargs):
+        if kwargs:
+            raise RuntimeError("still failing")
+        return []
+
+    async def fast_sleep(_delay):
+        return None
+
+    monkeypatch.setattr(env.tree, "sync", failing_guild_sync)
+    monkeypatch.setattr(discord_bot.asyncio, "sleep", fast_sleep)
+    asyncio.run(env.client.on_ready())
+    assert any(
+        "Cleared duplicate guild slash commands" in args[1] and kwargs.get("failed")
+        for args, kwargs in logs
+    )
+    assert any(
+        "Could not clear guild slash commands" in args[1]
+        and kwargs.get("uncleared") == 2
+        for args, kwargs in logs
+    )
+
+
+def test_music_user_agent_skip_last_leave_and_paused_seek(monkeypatch):
+    env = build_bot(monkeypatch)
+    monkeypatch.setattr(discord_bot, "music_environment_error", lambda module: None)
+    monkeypatch.setattr(
+        discord_bot,
+        "resolve_music_tracks",
+        lambda query, requester, limit: [
+            Track(
+                "Song",
+                "https://cdn.test/1",
+                duration=60,
+                requester=requester,
+                user_agent="MyAgent",
+            )
+        ],
+    )
+    discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+    voice = FakeVoiceClient()
+    guild = types.SimpleNamespace(id=99, voice_client=voice)
+    play = _music_interaction(voice, voice_channel=FakeVoiceChannel(), guild=guild)
+    play.channel_id = "not-a-number"
+    asyncio.run(env.commands["play"](play, "song"))
+    state = discord_bot.MUSIC_PLAYERS[99]
+    assert "MyAgent" in voice.source.source.kwargs["before_options"]
+    assert state.notify_channel_id is None
+
+    state.current = Track("Only", "https://cdn.test/2", duration=60)
+    state.queue.clear()
+    state.loop = "off"
+    voice.playing = True
+    voice.paused = False
+    voice.connected = True
+    voice.disconnect_error = RuntimeError("socket closed")
+    state.voice_client = voice
+    skip = _music_interaction(voice, guild=guild)
+    asyncio.run(env.commands["skip"](skip))
+    assert "Skipped the last track" in skip.followup.messages[0]
+    assert state.current is None
+    assert state.voice_client is None
+
+    leave_state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+    leave_voice = FakeVoiceClient()
+    leave_voice.playing = True
+    leave_state.voice_client = leave_voice
+    leave_state.current = Track("Song", "https://cdn.test/3", duration=60)
+    leave_state.queue = [Track("Next", "https://cdn.test/4", duration=60)]
+    leave_guild = types.SimpleNamespace(id=99, voice_client=leave_voice)
+    leave = _music_interaction(leave_voice, guild=leave_guild)
+    asyncio.run(env.commands["leave"](leave))
+    assert leave_voice.stop_calls == 1
+    assert "Left the voice channel" in leave.response.messages[0][0]
+
+    seek_state = discord_bot.MUSIC_PLAYERS[99] = discord_bot.GuildMusicState()
+    seek_voice = FakeVoiceClient()
+    seek_voice.playing = True
+    seek_voice.paused = True
+    seek_state.voice_client = seek_voice
+    seek_state.current = Track("Song", "https://cdn.test/5", duration=60)
+    seek_guild = types.SimpleNamespace(id=99, voice_client=seek_voice)
+    refreshed = Track("Song", "https://cdn.test/new", duration=60)
+    monkeypatch.setattr(
+        discord_bot, "refresh_stream_url", lambda track, start_seconds=0: refreshed
+    )
+    seek = _music_interaction(seek_voice, guild=seek_guild)
+    asyncio.run(env.commands["seek"](seek, 10))
+    assert seek_voice.paused is True
+    assert seek_state.paused_at is not None
+    assert "Seeked" in seek.response.messages[0][0]
+
+
+def test_ask_agent_cross_provider_fallback_and_parse_error(monkeypatch):
+    env = build_bot(
+        monkeypatch,
+        provider="openai",
+        model="m",
+        base_url="https://old.example",
+        fallback_enabled=True,
+        fallback_provider="gemini",
+        fallback_model="gf",
+    )
+    calls: list[dict[str, Any]] = []
+
+    def provider(messages, settings):
+        calls.append(dict(settings))
+        if len(calls) == 1:
+            raise requests.HTTPError(
+                "down", response=types.SimpleNamespace(status_code=500)
+            )
+        return ("fallback ok", {})
+
+    monkeypatch.setattr(discord_bot, "call_provider", provider)
+    monkeypatch.setattr(discord_bot, "discord_access_allowed", lambda *a: True)
+    message = FakeMessage("!ai hello")
+    asyncio.run(env.client.on_message(message))
+    assert message.replies == ["fallback ok"]
+    assert calls[1]["provider"] == "gemini"
+    assert calls[1]["base_url"] == ""
+
+    env_no_fallback = build_bot(monkeypatch)
+    monkeypatch.setattr(
+        discord_bot,
+        "call_provider",
+        lambda *a: (_ for _ in ()).throw(
+            requests.HTTPError("down", response=types.SimpleNamespace(status_code=500))
+        ),
+    )
+    failed = FakeMessage("!ai hello")
+    asyncio.run(env_no_fallback.client.on_message(failed))
+    assert "could not be reached" in failed.replies[0]
+
+    env_parse = build_bot(monkeypatch)
+    monkeypatch.setattr(
+        discord_bot, "call_provider", lambda messages, settings: ("plain answer", {})
+    )
+    monkeypatch.setattr(
+        discord_bot,
+        "parse_tool_request",
+        lambda answer: (_ for _ in ()).throw(ValueError("bad")),
+    )
+    parsed = FakeMessage("!ai hello")
+    asyncio.run(env_parse.client.on_message(parsed))
+    assert parsed.replies == ["plain answer"]
