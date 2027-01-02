@@ -41,6 +41,7 @@ def error_response(
     body: dict[str, Any] | None = None,
     event: str = "api.error",
     message: str,
+    detail: str | None = None,
     **details: Any,
 ):
     """Log the failure detail and return a generic, localized error body.
@@ -59,7 +60,12 @@ def error_response(
         details.setdefault("error", redact_secrets(str(exc))[:300])
     if details:
         log_event(event, message, **details)
-    payload: dict[str, Any] = {**(body or {}), "error": status_message(language, key)}
+    payload: dict[str, Any] = {
+        **(body or {}),
+        "error": status_message(
+            language, key, **({"detail": detail} if detail is not None else {})
+        ),
+    }
     return jsonify(payload), status
 
 
